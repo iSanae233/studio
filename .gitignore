@@ -1,0 +1,25 @@
+# build output: see desktop/.gitignore and web/.gitignore
+*.exe
+
+# local secrets
+.env
+.env.*
+!.env.example
+
+# editor / OS cruft
+*~
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# local agent tooling
+.claude/
+.zcode/
+.agents/
+
+# release build artifacts
+release-out/
+

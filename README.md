@@ -1,0 +1,68 @@
+<p align="center">
+  <img src="./assets/sandclave-banner.svg" alt="Sandclave" height="64" />
+</p>
+
+# Sandclave Studio
+
+Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Configure models, channels, memory, and safety rules, edit TypeScript loops with diagnostics, hot-reload running sessions, and inspect turn-by-turn traces and Event Center outcomes.
+
+## Repository Layout
+
+| Path | Contents |
+| --- | --- |
+| [`web/`](web/README.md) | React 19, TypeScript, Vite, Tailwind CSS 4, CodeMirror 6 frontend and loopback HTTP proxy |
+| [`desktop/`](desktop/README.md) | Wails v2 desktop shell embedding `web/`, OS keychain integration, and auto-updater |
+| [`docs/`](docs/getting-started.md) | Configuration, loop authoring, and architecture guides (English, 简体中文, 繁體中文) |
+| [`examples/`](examples/README.md) | Runnable QQ and Telegram bot deployments (FTS5 and vector memory) |
+| [`i18n/`](i18n/README.md) | Shared translation catalogues (`en`, `zh-Hans`, `zh-Hant`) |
+
+## Development & Builds
+
+### Web App
+
+Requires **Node.js 22+**:
+
+```bash
+cd web
+npm ci
+npm run dev     # Vite dev server on http://127.0.0.1:5173
+```
+
+Production build with the included loopback proxy:
+
+```bash
+cd web
+npm run build
+npm start       # Serves http://127.0.0.1:4173 (override via PORT)
+```
+
+### Desktop App
+
+Requires **Go 1.27+** and **Node.js 22+** (Linux also requires `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; macOS requires Xcode Command Line Tools; Windows requires Go only):
+
+```bash
+make desktop    # installs web dependencies, builds web/, compiles desktop/sandclave-studio
+```
+
+For Windows cross-compilation (`make -C desktop windows`) and platform installers, see [`desktop/README.md`](desktop/README.md).
+
+### Tests & Contract Sync
+
+```bash
+make test       # runs web typecheck + Vitest and desktop Go tests
+make docs-sync  # syncs api/openapi/users.yaml and api/ts/af.d.ts from ../sandclave
+```
+
+## Connecting to a Runtime
+
+Studio talks to a Sandclave runtime's `/admin/api/` endpoints using a runtime address and an admin token (`ADMIN_TOKEN`, an operator token, or the per-boot token printed at startup):
+
+- Supported transports: TCP (`http://127.0.0.1:8080`), Unix socket (`unix:///run/sandclave/admin.sock`), and Windows named pipe (`npipe://sandclave-admin`).
+- Proxy behavior: both `npm run dev` / `npm start` and the desktop app proxy `/admin/` over loopback so no runtime CORS configuration is required. Serving `web/dist` as static files without the proxy requires `runtime.admin.cors_origins` on the runtime.
+- Credential persistence: remembered tokens are saved in the OS keychain on desktop (Credential Manager, macOS Keychain, Linux Secret Service) or `localStorage` in the browser; session-only logins stay in memory or `sessionStorage`.
+
+## License & Contributing
+
+Sandclave Studio is licensed under **FSL-1.1-ALv2** (Functional Source License, Version 1.1, Apache-2.0 Future License), converting to Apache-2.0 two years after each release. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Contributors must agree to the CLA in [`.github/CLA.md`](.github/CLA.md).

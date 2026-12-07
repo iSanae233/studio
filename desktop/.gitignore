@@ -1,0 +1,8 @@
+/sandclave-studio
+/sandclave-studio.exe
+/sandclave-studio-*.exe
+/packaging/windows/app.ico
+/packaging/dist/
+# the web build, copied in by `make web`
+/frontend/dist/*
+!/frontend/dist/.gitkeep

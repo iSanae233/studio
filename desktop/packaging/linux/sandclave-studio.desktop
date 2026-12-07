@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sandclave Studio
+Comment=Build, run and trace Sandclave LLM agents
+Exec=sandclave-studio
+Icon=sandclave-studio
+Terminal=false
+Categories=Development;Utility;
+StartupWMClass=sandclave-studio
