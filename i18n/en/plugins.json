@@ -46,7 +46,7 @@
   "plugins.discardMessage": "You have unsaved changes in this script file. Discard them?",
   "plugins.revertMessage": "Revert your edits to the last loaded copy?",
   "plugins.statusUnsaved": "Unsaved changes",
-  "plugins.editorHint": "TypeScript (Goja) · Ctrl+Space completion · saves apply live to sessions/router",
+  "plugins.editorHint": "TypeScript (QuickJS-NG) · Ctrl+Space completion · saves apply live to sessions/router",
   "plugins.whatSource": "Script source",
   "plugins.selectPrompt": "Select a built-in chunk or shared package file from the list.",
   "plugins.dialogNewPackageTitle": "New shared script package",

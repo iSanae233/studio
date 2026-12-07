@@ -93,7 +93,7 @@ export function BackendEditor({
             <Input
               mono
               type="password"
-              autoComplete="off"
+              autoComplete="new-password"
               value={form.url}
               onChange={(e) => set('url', e.target.value)}
               placeholder={form.provider === 'qdrant' ? 'http://localhost:6334' : form.provider.startsWith('redis') ? 'redis://localhost:6379/0' : '${PG_URL}'}
@@ -105,7 +105,7 @@ export function BackendEditor({
             label={t('memory.backend.apiKey')}
             hint={existing && !providerChanged ? storedSecret(existing.has_api_key, existing.api_key_ref, undefined) : t('memory.backend.optional')}
           >
-            <Input mono type="password" autoComplete="off" value={form.apiKey} onChange={(e) => set('apiKey', e.target.value)} placeholder="cred:qdrant" />
+            <Input mono type="password" autoComplete="new-password" value={form.apiKey} onChange={(e) => set('apiKey', e.target.value)} placeholder="cred:qdrant" />
             {existing?.has_api_key && !providerChanged && (
               <Checkbox className="mt-1" checked={form.clearApiKey} onChange={(v) => set('clearApiKey', v)} label={t('memory.backend.clearApiKey')} />
             )}

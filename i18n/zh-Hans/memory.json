@@ -55,6 +55,7 @@
   "memory.target.unbounded": "不限",
   "memory.target.urlSet": "已设置 URL",
   "memory.target.noUrl": "未设置 URL",
+  "memory.target.platform": "平台托管",
   "memory.usedBy.builtin": "{name}（内置：{agents}）",
   "memory.usedBy.profiles": "方案：{list}",
   "memory.usedBy.agents": "智能体：{list}",

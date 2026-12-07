@@ -33,6 +33,9 @@ export interface BuilderForm {
   skills: string[]
   canContact: string
   credentials: string
+  /** '' is default ACL; NET_INLINE keeps the definition's inline ACL block. */
+  net: string
+  netInline: Record<string, unknown> | null
   shell: string
   ssh: string
   /** '' is no memory; MEMORY_INLINE keeps the definition's inline profile. */
@@ -45,6 +48,23 @@ export interface BuilderForm {
 /** The memory picker's value for an inline profile the form keeps as it is. */
 export const MEMORY_INLINE = '(inline)'
 export const MEMORY_BUILTIN = 'conversational'
+/** The network ACL picker's value for an inline ACL block kept verbatim. */
+export const NET_INLINE = '(inline)'
+
+export function netOptions(catalog: Catalog, current: string): { value: string; label: string }[] {
+  const opts = [{ value: '', label: t('common.default') }]
+  const named = catalog.net_profiles ?? []
+  for (const p of named) opts.push({ value: p, label: p })
+  if (current === NET_INLINE) opts.push({ value: NET_INLINE, label: t('builder.netInline') })
+  else if (current !== '' && !named.includes(current)) {
+    opts.push({ value: current, label: t('builder.notInCatalog', { name: current }) })
+  }
+  return opts
+}
+
+export function loopHasToolDefs(source: string): boolean {
+  return /\btool\s*\.\s*def\s*\(/.test(source)
+}
 
 /**
  * The memory picker's choices: none, the built-in profile, the deployment's
@@ -175,6 +195,7 @@ export function initialForm(name: string, detail: AgentDetail | null, tpl: Templ
 
   const extras = ag.extras ?? null
   const memoryInline = ag.memory_inline && Object.keys(ag.memory_inline).length > 0 ? ag.memory_inline : null
+  const netInline = ag.net_inline && Object.keys(ag.net_inline).length > 0 ? ag.net_inline : null
   return {
     name,
     model: ag.model ?? '',
@@ -185,6 +206,8 @@ export function initialForm(name: string, detail: AgentDetail | null, tpl: Templ
     skills: checkLabels(catalog.tools, ag.skills ?? []).filter((l) => (ag.skills ?? []).includes(l)),
     canContact: (ag.can_contact ?? []).join(', '),
     credentials: (ag.credentials ?? []).join(', '),
+    net: netInline ? NET_INLINE : (ag.net ?? ''),
+    netInline,
     shell: ag.shell ?? '',
     ssh: ag.ssh ?? '',
     memory: memoryInline ? MEMORY_INLINE : (ag.memory ?? ''),
@@ -219,6 +242,12 @@ export function buildYAML(form: BuilderForm, detail: AgentDetail | null): string
   if (contacts.length > 0) write('can_contact', contacts)
   const creds = splitList(form.credentials)
   if (creds.length > 0) write('credentials', creds)
+  if (form.net === NET_INLINE) {
+    const inlineNet = form.netInline ?? detail?.agent?.net_inline
+    if (inlineNet) write('net', inlineNet)
+  } else if (form.net.trim() !== '') {
+    write('net', form.net.trim())
+  }
   const shell = form.shell.trim()
   if (shell !== '') write('shell', shell)
   const ssh = form.ssh.trim()
@@ -263,11 +292,11 @@ export function effectiveCapabilities(selected: string[], catalog: Catalog): str
 }
 
 /** The title line's one short, unambiguous state. */
-export function headerStatus(dirty: boolean, detail: AgentDetail | null): Notice {
+export function headerStatus(dirty: boolean, detail: AgentDetail | null, unpersisted = false): Notice {
   if (dirty) return { text: t('builder.statusUnsaved'), tone: 'accent' }
   if (!detail) return { text: t('builder.statusNotApplied'), tone: 'warning' }
-  if (detail.persisted) return { text: t('builder.statusSaved'), tone: 'success' }
-  return { text: t('builder.statusLive'), tone: 'accent' }
+  if (unpersisted || !detail.persisted) return { text: t('builder.statusLive'), tone: unpersisted ? 'warning' : 'accent' }
+  return { text: t('builder.statusSaved'), tone: 'success' }
 }
 
 /** Checks the name the way validate and apply do; returns the message key or ''. */

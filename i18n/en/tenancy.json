@@ -101,5 +101,9 @@
   "tenancy.pools.ownerGroupPlaceholder": "group (name or uuid)",
   "tenancy.pools.ownerTenantAria": "Owner tenant",
   "tenancy.pools.ownerTenantPlaceholder": "owner tenant uuid",
-  "tenancy.pools.namesNote": "Names are global and are what config stores bind to. Retention is immutable once set: extending it means a new pool."
+  "tenancy.pools.namesNote": "Names are global and are what config stores bind to. Retention is immutable once set: extending it means a new pool.",
+  "tenancy.filterPlaceholder": "Filter by name, owner, or uuid…",
+  "tenancy.pools.deleteTitle": "Delete memory pool?",
+  "tenancy.pools.deleteMessage": "Delete memory pool \"{name}\" and revoke all grants to it? Existing data in the store is removed.",
+  "tenancy.pools.deleted": "pool \"{name}\" deleted"
 }

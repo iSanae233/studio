@@ -8,7 +8,7 @@ import { Kbd, cx } from '@/components/ui'
 import { ALT, digitShortcut, visibleNav } from '@/nav'
 import { useAppearance } from '@/state/appearance'
 import { useSession } from '@/state/session'
-import { useUI } from '@/state/ui'
+import { confirmDiscardIfDirty, useUI } from '@/state/ui'
 import { t, useLang } from '@/i18n'
 
 interface Command {
@@ -76,6 +76,7 @@ export function CommandPalette() {
       out.push({ title: t('shell.palette.editAgent', { name }), hint: t('shell.palette.editAgentHint', { name }), icon: Bot, run: () => navigate('/agents/' + encodeURIComponent(name)) })
       out.push({ title: t('shell.palette.chatWith', { name }), hint: t('shell.palette.chatWithHint', { name }), icon: FlaskConical, run: () => navigate('/playground?agent=' + encodeURIComponent(name)) })
     }
+    const cloudManaged = useUI.getState().embedded || Boolean(useUI.getState().cloudSession)
     const hideInvite = runtime?.cell?.hidden_screens?.includes('users') ?? false
     out.push(
       { title: t('shell.newAgent'), hint: t('shell.palette.newAgentHint'), shortcut: `${ALT}+N`, icon: Plus, run: () => useUI.getState().setNewAgent(true) },
@@ -84,7 +85,20 @@ export function CommandPalette() {
       { title: t('shell.toggleRail'), hint: t('shell.palette.toggleRailHint'), icon: PanelLeft, run: () => useUI.getState().toggleRail() },
       { title: t('shell.palette.shortcuts'), hint: t('shell.palette.shortcutsHint'), shortcut: '?', icon: Keyboard, run: () => useUI.getState().setShortcuts(true) },
       ...(hideInvite ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/users?invite=1') }]),
-      { title: t('shell.palette.lock'), hint: t('shell.palette.lockHint'), icon: Lock, run: () => useSession.getState().lock() },
+      ...(cloudManaged
+        ? []
+        : [
+            {
+              title: t('shell.palette.lock'),
+              hint: t('shell.palette.lockHint'),
+              icon: Lock,
+              run: () => {
+                void confirmDiscardIfDirty().then((ok) => {
+                  if (ok) useSession.getState().lock()
+                })
+              },
+            },
+          ]),
     )
     return out
     // lang is a dependency: the titles and hints are translated text.
@@ -121,7 +135,18 @@ export function CommandPalette() {
         if (e.target === e.currentTarget) setOpen(false)
       }}
     >
-      <div role="dialog" aria-label={t('shell.palette.title')} className="flex max-h-[70vh] w-[600px] max-w-full animate-pop-in flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-float">
+      <div
+        role="dialog"
+        aria-label={t('shell.palette.title')}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            setOpen(false)
+          }
+        }}
+        className="flex max-h-[70vh] w-[600px] max-w-full animate-pop-in flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-float"
+      >
         <div className="flex items-center gap-2 border-b border-line px-3.5">
           <Search className="size-4 shrink-0 text-faint" />
           <input

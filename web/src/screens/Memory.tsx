@@ -80,7 +80,7 @@ export default function Memory() {
     setActionError('')
     setData(next)
     void useSession.getState().reloadCatalog()
-    toast(status, 'warning')
+    toast(status, next.restart_required ? 'warning' : 'success')
   }
 
   const reloadForEditor = async () => {
@@ -102,7 +102,7 @@ export default function Memory() {
     try {
       const next = kind === 'profile' ? await client.deleteMemoryProfile(name, mtime) : await client.deleteMemoryBackend(name, mtime)
       if (!mounted.current) return
-      applied(next, kind === 'profile' ? t('memory.profileDeleted') : t('memory.backendDeleted'))
+      applied(next, next.saved_note || (kind === 'profile' ? t('memory.profileDeleted') : t('memory.backendDeleted')))
     } catch (err) {
       if (mounted.current) setActionError(errorMessage(err))
     } finally {
@@ -155,7 +155,7 @@ export default function Memory() {
             {!editable ? (
               <Banner tone="warning">{list.note || t('memory.readOnlyBanner')}</Banner>
             ) : (
-              pendingNote && <Banner tone="warning">{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
+              pendingNote && <Banner tone={restart ? 'warning' : 'success'}>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
             )}
           </>
         ) : undefined

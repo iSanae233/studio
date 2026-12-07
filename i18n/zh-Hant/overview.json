@@ -24,7 +24,7 @@
   "overview.counterLlmTokens": "LLM Token",
   "overview.counterIngress": "傳入訊息",
   "overview.counterSafetyDrops": "安全攔截",
-  "overview.counterDelta": "取樣區間內 +{delta}",
+  "overview.counterDelta": "取樣區間內 {delta}",
   "overview.countersUnavailable": "計數器無法使用：{message}",
   "overview.sessionsSubtitle": "每個（代理，工作階段鍵）對應一個 actor；「忙碌」表示正在跑一輪。",
   "overview.sessionsEmpty": "沒有作用中工作階段。代理收到第一則訊息時才會建立工作階段。",

@@ -74,6 +74,7 @@ export default function Plugins() {
   const client = useClient()
   const navigate = useNavigate()
   const catalog = useCatalog()
+  const isCellMode = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   useLang()
   const alive = useAlive()
 
@@ -178,8 +179,9 @@ export default function Plugins() {
     })
   }
 
-  const applyListUpdate = (next: PluginsList, nextSel?: Selection | null) => {
+  const applyListUpdate = (next: PluginsList, nextSel?: Selection | null, preserveEditor = false) => {
     setData(next)
+    if (preserveEditor) return
     const target = nextSel ?? selected
     if (target) {
       setSelected(target)
@@ -204,7 +206,12 @@ export default function Plugins() {
         toast(t('plugins.validationPassed'), 'success')
       }
     } catch (err) {
-      if (alive.current) setNotice({ tone: 'danger', text: errorMessage(err) })
+      if (!alive.current) return
+      if (err instanceof ApiError && err.status === 409) {
+        setNotice({ tone: 'warning', text: t('plugins.conflict'), conflict: true })
+      } else {
+        setNotice({ tone: 'danger', text: errorMessage(err) })
+      }
     } finally {
       if (alive.current) setBusy('')
     }
@@ -329,13 +336,18 @@ export default function Plugins() {
     try {
       const next = await client.deleteScriptPackage(pkgName)
       if (!alive.current) return
-      const nextSel = selected?.kind === 'package' && selected.pkg === pkgName ? defaultSelection(next) : selected
-      setLoadedKey('')
-      applyListUpdate(next, nextSel)
+      const deletingSelected = selected?.kind === 'package' && selected.pkg === pkgName
+      const nextSel = deletingSelected ? defaultSelection(next) : selected
+      applyListUpdate(next, nextSel, !deletingSelected)
       void useSession.getState().reloadCatalog()
       toast(t('plugins.packageDeleted', { name: pkgName }), 'success')
     } catch (err) {
-      if (alive.current) setNotice({ tone: 'danger', text: errorMessage(err) })
+      if (!alive.current) return
+      if (err instanceof ApiError && err.status === 409) {
+        setNotice({ tone: 'warning', text: t('plugins.conflict'), conflict: true })
+      } else {
+        setNotice({ tone: 'danger', text: errorMessage(err) })
+      }
     } finally {
       if (alive.current) setBusy('')
     }
@@ -367,7 +379,12 @@ export default function Plugins() {
       applyListUpdate(next, nextSel)
       toast(t('plugins.fileDeleted', { file: file.name }), 'success')
     } catch (err) {
-      if (alive.current) setNotice({ tone: 'danger', text: errorMessage(err) })
+      if (!alive.current) return
+      if (err instanceof ApiError && err.status === 409) {
+        setNotice({ tone: 'warning', text: t('plugins.conflict'), conflict: true })
+      } else {
+        setNotice({ tone: 'danger', text: errorMessage(err) })
+      }
     } finally {
       if (alive.current) setBusy('')
     }
@@ -595,47 +612,49 @@ export default function Plugins() {
             className="min-h-0 flex-1"
             left={
               <aside className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto rounded-card border border-line bg-surface p-3">
-                <div>
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">
-                    {t('plugins.builtinsSection')}
+                {(!isCellMode || (list.builtins?.length ?? 0) > 0) && (
+                  <div>
+                    <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">
+                      {t('plugins.builtinsSection')}
+                    </div>
+                    <p className="mb-2 text-xs text-muted">
+                      {list.plugin_dir_configured
+                        ? t('plugins.builtinsHintConfigured', { dir: list.plugin_dir || './plugins' })
+                        : t('plugins.builtinsHintAuto')}
+                    </p>
+                    <ul className="space-y-1">
+                      {(list.builtins ?? []).map((b) => {
+                        const active = selected?.kind === 'builtin' && selected.name === b.name
+                        return (
+                          <li key={b.name}>
+                            <button
+                              type="button"
+                              onClick={() => pick({ kind: 'builtin', name: b.name })}
+                              className={cx(
+                                'flex w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left text-sm transition-colors',
+                                active ? 'bg-accent/15 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+                              )}
+                            >
+                              <FileCode className="size-3.5 shrink-0 text-faint" />
+                              <span className="min-w-0 flex-1 truncate font-mono text-xs">{b.name}</span>
+                              <Chip tone={b.shadowed ? 'warning' : 'neutral'}>
+                                {b.shadowed ? t('plugins.overridden') : b.kind === 'route' ? t('plugins.kindRoute') : t('plugins.kindSupport')}
+                              </Chip>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
                   </div>
-                  <p className="mb-2 text-xs text-muted">
-                    {list.plugin_dir_configured
-                      ? t('plugins.builtinsHintConfigured', { dir: list.plugin_dir || './plugins' })
-                      : t('plugins.builtinsHintAuto')}
-                  </p>
-                  <ul className="space-y-1">
-                    {(list.builtins ?? []).map((b) => {
-                      const active = selected?.kind === 'builtin' && selected.name === b.name
-                      return (
-                        <li key={b.name}>
-                          <button
-                            type="button"
-                            onClick={() => pick({ kind: 'builtin', name: b.name })}
-                            className={cx(
-                              'flex w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left text-sm transition-colors',
-                              active ? 'bg-accent/15 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
-                            )}
-                          >
-                            <FileCode className="size-3.5 shrink-0 text-faint" />
-                            <span className="min-w-0 flex-1 truncate font-mono text-xs">{b.name}</span>
-                            <Chip tone={b.shadowed ? 'warning' : 'neutral'}>
-                              {b.shadowed ? t('plugins.overridden') : b.kind === 'route' ? t('plugins.kindRoute') : t('plugins.kindSupport')}
-                            </Chip>
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </div>
+                )}
 
-                <div className="border-t border-line pt-3">
+                <div className={(!isCellMode || (list.builtins?.length ?? 0) > 0) ? 'border-t border-line pt-3' : ''}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-faint">
                       {t('plugins.packagesSection')}
                     </span>
                     {editable && (
-                      <Button size="sm" icon={Plus} onClick={() => setNewPkgOpen(true)}>
+                      <Button size="sm" icon={Plus} onClick={() => void leave(() => setNewPkgOpen(true))}>
                         {t('plugins.newPackage')}
                       </Button>
                     )}
@@ -659,7 +678,7 @@ export default function Plugins() {
                                     size="sm"
                                     icon={FilePlus}
                                     label={t('plugins.newFile')}
-                                    onClick={() => setNewFilePkg(pkg.name)}
+                                    onClick={() => void leave(() => setNewFilePkg(pkg.name))}
                                   />
                                   <IconButton
                                     size="sm"

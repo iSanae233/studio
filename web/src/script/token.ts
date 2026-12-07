@@ -1,4 +1,4 @@
-// Sandclave's TypeScript/JS (Goja + Prelude v2) language service:
+// Sandclave's TypeScript/JS (QuickJS-NG + Prelude v2) language service:
 // lexing, diagnostics, completion and hover data for loop source.
 //
 // Positions are zero-based lines and Unicode code-point columns. CodeMirror

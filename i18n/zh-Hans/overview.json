@@ -24,7 +24,7 @@
   "overview.counterLlmTokens": "LLM Token",
   "overview.counterIngress": "入站消息",
   "overview.counterSafetyDrops": "安全拦截",
-  "overview.counterDelta": "采样窗口内 +{delta}",
+  "overview.counterDelta": "采样窗口内 {delta}",
   "overview.countersUnavailable": "计数器不可用：{message}",
   "overview.sessionsSubtitle": "每个（智能体，会话键）对应一个 actor；“忙碌”表示正在跑一轮。",
   "overview.sessionsEmpty": "没有活跃会话。智能体收到第一条消息时才会创建会话。",

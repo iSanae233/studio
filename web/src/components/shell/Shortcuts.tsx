@@ -23,6 +23,7 @@ export function Shortcuts() {
       const key = e.key.toLowerCase()
 
       if (mod && !e.altKey && (key === 'k' || (e.shiftKey && key === 'p'))) {
+        if (ui.dialog || ui.newAgentOpen || ui.shortcutsOpen) return
         e.preventDefault()
         ui.setPalette(!ui.paletteOpen)
         return

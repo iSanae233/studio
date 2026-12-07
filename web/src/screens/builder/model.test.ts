@@ -308,6 +308,48 @@ describe('starter settings schema and template seeding', () => {
     })
   })
 
+  it('preserves agent net ACL profile or inline net block across form round-trip', () => {
+    const namedDetail: AgentDetail = {
+      ok: true,
+      name: 'bot',
+      source: '',
+      agent_yaml: '',
+      agent: {
+        loop: './bot.ts',
+        model: 'default',
+        history_budget: 6000,
+        safety: 'default',
+        net: 'strict_acl',
+        skills: [],
+        capabilities: [],
+        can_contact: [],
+        persistent: false,
+        credentials: [],
+      },
+      loop: '// af-prelude-version: 2\nfunction loop() {}\n',
+      instructions: '',
+      files: { mode: 'single', profile_path: '', loop_path: '', instructions_path: '', managed: true },
+      persisted: true,
+      spawn: false,
+      persistent: false,
+      model: 'default',
+      capabilities: [],
+      skills: [],
+      sessions: 0,
+    }
+    const namedForm = initialForm('bot', namedDetail, null, { ...catalog, net_profiles: ['strict_acl'] })
+    expect(namedForm.net).toBe('strict_acl')
+    expect(buildYAML(namedForm, namedDetail)).toContain('net: "strict_acl"')
+
+    const inlineDetail: AgentDetail = {
+      ...namedDetail,
+      agent: { ...namedDetail.agent, net: '', net_inline: { deny_hosts: ['evil.example'] } },
+    }
+    const inlineForm = initialForm('bot', inlineDetail, null, catalog)
+    expect(inlineForm.net).toBe('(inline)')
+    expect(buildYAML(inlineForm, inlineDetail)).toContain('net: {"deny_hosts":["evil.example"]}')
+  })
+
   it('picks the best-matching starter template when presets share common setting keys', () => {
     const qqTpl: Template = {
       name: 'qq-group-bot-fts',

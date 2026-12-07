@@ -19,15 +19,15 @@ Sandclave runs LLM-powered agents that can remember, use tools, execute shell co
 | Decision | Choice | Rationale |
 | --- | --- | --- |
 | Runtime | Go (`CGO_ENABLED=0`) | Pure-Go single binary; goroutine-per-actor; trivial cross-compilation |
-| Script & External APIs | TypeScript/JS (`goja`) + Wasm (`wazero`) | Pure Go (no cgo); TypeScript loops & extensions; isolated Wasm External API modules |
+| Script & External APIs | TypeScript/JS (`QuickJS-NG` / `wazero`) + Wasm (`wazero`) | Pure Go (no cgo); TypeScript loops & extensions; isolated Wasm External API modules |
 | Concurrency | Actors + worker pool | Script VM states park on async ops; no OS threads burned |
 | UI & Docs | Sandclave Studio | Headless runtime serves `/admin/api/`; Studio provides the desktop/web workbench and offline docs |
 
 **Current runtime overview**
 
-- **Core & concurrency**: Actor-per-session runtime (`CGO_ENABLED=0`), embedded `goja` loops, `wazero` External APIs, scheduler triggers, budgets, safety filters, and Prometheus-style metrics.
+- **Core & concurrency**: Actor-per-session runtime (`CGO_ENABLED=0`), embedded `QuickJS-NG` (over `wazero`) loops, `wazero` External APIs, scheduler triggers, budgets, safety filters, and Prometheus-style metrics.
 - **Storage & vector search**: SQLite, Redis, and PostgreSQL for key/value and document rows, an in-memory volatile store, and vector search across pgvector, Qdrant, Redis Stack/RediSearch, PostgreSQL (`vector`), or SQLite.
-- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, and `rerank` providers; MCP (stdio / Streamable HTTP), declarative HTTP tools, web search, browser rendering, and sandboxed shell/file builtins.
+- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, and `rerank` providers; MCP (stdio / Streamable HTTP), declarative HTTP tools, script-declared tools (`tool.def`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs.
 - **Channels & delivery**: Webhook (sync/async), GitHub webhooks (`ghhook`), Telegram, QQ Bot, Feishu/Lark, WeCom, Discord, Slack, Email (IMAP/SMTP), `openai` Chat Completions, and HMAC-signed `bridge` adapters sharing one listener.
 - **Operations & tenancy**: Unified media/files store with snapshot versioning, user/group identity and quota layers, encrypted credentials, append-only log plane, disaggregated remote workers (`sandclave worker`) with isolated per-job netstack, regional fleet mode, and the headless Studio Admin API (`/admin/api/`).
 

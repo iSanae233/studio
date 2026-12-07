@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Plus, Trash2, Users, X } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { Group, Membership } from '@/api/types'
-import { Banner, Button, Chip, ComboInput, EmptyState, Field, IconButton, Input, KV, Loading, Panel, Section, StatusChip, Table } from '@/components/ui'
+import { Banner, Button, Chip, ComboInput, EmptyState, Field, IconButton, Input, KV, Loading, Panel, SearchBox, Section, StatusChip, Table } from '@/components/ui'
 import { Split } from '@/components/ui/Split'
 import { useAsync } from '@/lib/hooks'
 import { t } from '@/i18n'
@@ -19,15 +19,24 @@ const disbandedAt = (g: Group) => g.disbanded_at ?? 0
 
 export function GroupsPane({ dir, selected, onSelect, rev, reloadAll, notify }: PaneProps) {
   const [creating, setCreating] = useState(false)
+  const [filter, setFilter] = useState('')
   const group = dir.groups.find((g) => g.uuid === selected)
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    if (!q) return dir.groups
+    return dir.groups.filter((g) => `${g.name} ${g.uuid} ${dir.who(g.master)}`.toLowerCase().includes(q))
+  }, [dir, filter])
 
   const left = (
     <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-card border border-line bg-surface p-2.5">
-      <Button icon={Plus} className="self-start" onClick={() => setCreating(true)}>
-        {t('tenancy.groups.new')}
-      </Button>
+      <div className="flex items-center gap-2">
+        <Button icon={Plus} className="shrink-0" onClick={() => setCreating(true)}>
+          {t('tenancy.groups.new')}
+        </Button>
+      </div>
+      <SearchBox value={filter} onChange={setFilter} placeholder={t('tenancy.filterPlaceholder')} />
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-        {dir.groups.map((g) => (
+        {shown.map((g) => (
           <RailRow
             key={g.uuid}
             icon={Users}
@@ -232,7 +241,7 @@ function GroupDetail({ id, dir, rev, reloadAll, notify }: { id: string; dir: Dir
               <ComboInput
                 mono
                 aria-label={t('tenancy.groups.addAria')}
-                options={dir.userIDs}
+                options={dir.userOptions}
                 placeholder={t('tenancy.groups.addPlaceholder')}
                 value={adding}
                 onChange={(e) => setAdding(e.target.value)}
@@ -294,7 +303,7 @@ function NewGroupDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: 
       <Field label={t('tenancy.creator')} hint={t('tenancy.groups.creatorHint')}>
         <ComboInput
           mono
-          options={dir.userIDs}
+          options={dir.userOptions}
           placeholder={t('tenancy.groups.creatorPlaceholder')}
           value={creator}
           onChange={(e) => setCreator(e.target.value)}

@@ -8,6 +8,7 @@ import { useDesktopShell, useDesktopVersion } from '@/lib/desktop'
 import { orDash } from '@/lib/format'
 import { useAppearance } from '@/state/appearance'
 import { useCatalog, useSession } from '@/state/session'
+import { useUI } from '@/state/ui'
 import { AppearanceSection } from './settings/Appearance'
 import { t } from '@/i18n'
 import { ConnectionSection } from './settings/Connection'
@@ -54,12 +55,14 @@ function AboutSection() {
 }
 
 export default function Settings() {
+  const embedded = useUI((s) => s.embedded)
+  const cloudSession = useUI((s) => s.cloudSession)
   return (
     <Page title={t('nav.settings')} subtitle={t('settings.subtitle')}>
       <div className="flex max-w-[1080px] flex-col gap-3">
         <AppearanceSection />
         <LanguageSection />
-        <ConnectionSection />
+        {!embedded && !cloudSession && <ConnectionSection />}
         <UpdatesSection />
         <ShortcutsSection />
         <AboutSection />

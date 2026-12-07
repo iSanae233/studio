@@ -1,6 +1,7 @@
 // The Config tab: the definition as a form. Every change goes through
 // `patch`, which is what marks the builder dirty.
-import { Banner, Button, Checkbox, Field, Input, Section, Select, Textarea, type Option } from '@/components/ui'
+import { useState } from 'react'
+import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Section, Select, Textarea, type Option } from '@/components/ui'
 import type { Catalog } from '@/api/types'
 import { t } from '@/i18n'
 import {
@@ -12,6 +13,7 @@ import {
   historyValid,
   matchingTemplateSettings,
   memoryOptions,
+  netOptions,
   parseExtrasObject,
   safetyOptions,
   settingDescription,
@@ -53,6 +55,10 @@ export function ConfigTab({
   patch,
   catalog,
   isNew,
+  isVirtualCell = false,
+  rawDirty = false,
+  onRebuild,
+  hasToolDefs = false,
   capLabels,
   skillLabels,
   onConfigureModel,
@@ -61,10 +67,15 @@ export function ConfigTab({
   patch: (p: Partial<BuilderForm>) => void
   catalog: Catalog
   isNew: boolean
+  isVirtualCell?: boolean
+  rawDirty?: boolean
+  onRebuild?: () => void
+  hasToolDefs?: boolean
   capLabels: string[]
   skillLabels: string[]
   onConfigureModel?: () => void
 }) {
+  const [draftNums, setDraftNums] = useState<Record<string, string>>({})
   const models = catalog.models ?? []
   const modelOptions: Option[] = [{ value: '', label: t(DEFAULT_MODEL_LABEL_KEY) }, ...models]
   // A model or profile the definition names but the catalog no longer lists
@@ -87,6 +98,18 @@ export function ConfigTab({
 
   return (
     <div className="flex flex-col gap-3 pb-6 pt-3">
+      {rawDirty && (
+        <Banner tone="warning">
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{t('builder.overridesFormTitle')}</span>
+            {onRebuild && (
+              <Button size="sm" onClick={onRebuild}>
+                {t('builder.rebuild')}
+              </Button>
+            )}
+          </span>
+        </Banner>
+      )}
       {models.length === 0 && (
         <Banner tone="warning">
           <span className="flex flex-wrap items-center gap-2">
@@ -156,7 +179,8 @@ export function ConfigTab({
                 )
               }
               if (setting.type === 'number') {
-                const numStr = rawVal === undefined || rawVal === null ? '' : String(rawVal)
+                const stored = rawVal === undefined || rawVal === null ? '' : String(rawVal)
+                const numStr = setting.key in draftNums ? draftNums[setting.key] : stored
                 return (
                   <Field key={setting.key} label={label} hint={description}>
                     <Input
@@ -166,10 +190,21 @@ export function ConfigTab({
                       max={setting.max}
                       value={numStr}
                       onChange={(e) => {
-                        const n = Number(e.target.value)
-                        if (e.target.value !== '' && Number.isFinite(n)) {
+                        const raw = e.target.value
+                        setDraftNums((d) => ({ ...d, [setting.key]: raw }))
+                        if (raw === '' || raw === '-') return
+                        const n = Number(raw)
+                        if (Number.isFinite(n)) {
                           patch({ extras: updateExtrasSetting(form.extras, setting.key, n) })
                         }
+                      }}
+                      onBlur={() => {
+                        setDraftNums((d) => {
+                          if (!(setting.key in d)) return d
+                          const next = { ...d }
+                          delete next[setting.key]
+                          return next
+                        })
                       }}
                     />
                   </Field>
@@ -218,9 +253,13 @@ export function ConfigTab({
         />
       </Section>
 
-      <Section title={t('builder.tools')} subtitle={t('builder.toolsSubtitle')}>
+      <Section
+        title={t('builder.tools')}
+        subtitle={t('builder.toolsSubtitle')}
+        action={hasToolDefs ? <Chip tone="accent">{t('builder.toolDefBadge')}</Chip> : undefined}
+      >
         {skillLabels.length === 0 ? (
-          <p className="text-xs text-muted">{t('builder.noTools')}</p>
+          <p className="text-xs text-muted">{hasToolDefs ? t('builder.toolDefOnlyHint') : t('builder.noTools')}</p>
         ) : (
           <div className={skillLabels.length > 8 ? 'max-h-[180px] overflow-y-auto pr-1' : undefined}>
             <CheckGrid
@@ -242,12 +281,31 @@ export function ConfigTab({
             <Field label={t('builder.credentials')}>
               <Input mono value={form.credentials} placeholder="openai, stripe" onChange={(e) => patch({ credentials: e.target.value })} />
             </Field>
-            <Field label={t('builder.shellProfile')}>
-              <Input mono value={form.shell} placeholder={t('builder.noneParen')} onChange={(e) => patch({ shell: e.target.value })} />
+            <Field label={t('builder.netProfile')}>
+              <Select value={form.net} onChange={(net) => patch({ net })} options={netOptions(catalog, form.net)} />
             </Field>
-            <Field label={t('builder.sshProfile')}>
-              <Input mono value={form.ssh} placeholder={t('builder.noneParen')} onChange={(e) => patch({ ssh: e.target.value })} />
-            </Field>
+            {!isVirtualCell && (
+              <>
+                <Field label={t('builder.shellProfile')}>
+                  <ComboInput
+                    mono
+                    options={catalog.shell_profiles ?? []}
+                    value={form.shell}
+                    placeholder={t('builder.noneParen')}
+                    onChange={(e) => patch({ shell: e.target.value })}
+                  />
+                </Field>
+                <Field label={t('builder.sshProfile')}>
+                  <ComboInput
+                    mono
+                    options={catalog.ssh_profiles ?? []}
+                    value={form.ssh}
+                    placeholder={t('builder.noneParen')}
+                    onChange={(e) => patch({ ssh: e.target.value })}
+                  />
+                </Field>
+              </>
+            )}
             <div className="col-span-2 pt-1">
               <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
             </div>

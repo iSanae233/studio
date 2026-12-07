@@ -55,6 +55,7 @@
   "memory.target.unbounded": "unbounded",
   "memory.target.urlSet": "URL set",
   "memory.target.noUrl": "no URL",
+  "memory.target.platform": "platform managed",
   "memory.usedBy.builtin": "{name} (built-in: {agents})",
   "memory.usedBy.profiles": "profiles: {list}",
   "memory.usedBy.agents": "agents: {list}",

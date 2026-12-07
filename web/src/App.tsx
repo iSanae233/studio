@@ -1,9 +1,11 @@
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Moon, Sun } from 'lucide-react'
 import { ApiError, errorMessage } from '@/api/client'
 import { Button, IconButton, Loading, Logo, cx } from '@/components/ui'
+import { navForPath, visibleNav } from '@/nav'
 import { parseConnectHash } from '@/lib/handoff'
+import { mintCloudTicket, readStoredCloudSession } from '@/lib/cloudBridge'
 import { useUI } from '@/state/ui'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { Overlays } from '@/components/ui/Overlays'
@@ -82,6 +84,25 @@ function OfflineDocsShell({ children }: { children: ReactNode }) {
   )
 }
 
+function firstVisiblePath(): string {
+  const visible = visibleNav(useSession.getState().runtime)
+  return visible[0]?.path ?? '/docs'
+}
+
+function isRouteVisible(path: string): boolean {
+  const nav = navForPath(path)
+  if (!nav) return true
+  const visible = visibleNav(useSession.getState().runtime)
+  return visible.some((it) => it.id === nav.id)
+}
+
+function VisibleRoute({ id, children }: { id: string; children: ReactNode }) {
+  const runtime = useSession((s) => s.runtime)
+  const visible = visibleNav(runtime)
+  if (visible.some((it) => it.id === id)) return <>{children}</>
+  return <Navigate to={visible[0]?.path ?? '/docs'} replace />
+}
+
 export default function App() {
   const client = useSession((s) => s.client)
   const restoring = useSession((s) => s.restoring)
@@ -89,6 +110,8 @@ export default function App() {
   const navigate = useNavigate()
   const [booted, setBooted] = useState(false)
   const embedded = useUI((s) => s.embedded)
+  const cloudSession = useUI((s) => s.cloudSession)
+  const bootTaskRef = useRef<{ promise: Promise<void> } | null>(null)
   // Subscribing keeps the document's theme attributes in step with the store.
   useAppearance((s) => s.mode)
   // Subscribing re-renders the whole tree when the language changes; t() reads
@@ -99,37 +122,70 @@ export default function App() {
 
   // Connect via control-plane hash handoff (#connect=...&token=...&tour=1),
   // or reconnect automatically when a URL and token were remembered.
+  // Cached in bootTaskRef so React.StrictMode double-invocation attaches to the same task.
   useEffect(() => {
     let live = true
-    const handoff = parseConnectHash(window.location.hash, window.location.origin)
-    if (handoff) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
-      useUI.getState().setGuidedTour(handoff.tour)
-      useUI.getState().setEmbedded(handoff.embed)
-      useSession
-        .getState()
-        .connect(handoff.url, handoff.token, { remember: !handoff.embed, viaProxy: handoff.viaProxy })
-        .then(() => {
-          if (!live) return
-          if (handoff.route) navigate(handoff.route, { replace: true })
-          if (handoff.embed && window.parent !== window) {
-            window.parent.postMessage({ type: 'sandclave:ready' }, window.location.origin)
-          }
-        })
-        .catch((err: unknown) => {
-          useSession.setState({ restoreError: errorMessage(err), restoreCause: err })
-        })
-        .finally(() => {
-          if (live) setBooted(true)
-        })
-    } else {
-      useSession
-        .getState()
-        .restore()
-        .finally(() => {
-          if (live) setBooted(true)
-        })
+    if (!bootTaskRef.current) {
+      const handoff = parseConnectHash(window.location.hash, window.location.origin)
+      if (handoff) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+        useUI.getState().setGuidedTour(handoff.tour)
+        useUI.getState().setEmbedded(handoff.embed)
+        if (handoff.theme) {
+          useAppearance.getState().setMode(handoff.theme)
+        }
+        if (handoff.cloud) {
+          useUI.getState().setCloudSession({
+            scope: handoff.scope,
+            cellId: handoff.cellId,
+            returnTo: handoff.returnTo,
+            origin: handoff.url,
+          })
+        } else {
+          useUI.getState().setCloudSession(null)
+        }
+        const promise = useSession
+          .getState()
+          .connect(handoff.url, handoff.token, { remember: !(handoff.embed || handoff.cloud), viaProxy: handoff.viaProxy })
+          .then(() => {
+            if (handoff.route && isRouteVisible(handoff.route)) {
+              navigate(handoff.route, { replace: true })
+            }
+            if (handoff.embed && window.parent !== window) {
+              window.parent.postMessage({ type: 'sandclave:ready' }, window.location.origin)
+            }
+          })
+          .catch((err: unknown) => {
+            useSession.setState({ restoreError: errorMessage(err), restoreCause: err })
+          })
+        bootTaskRef.current = { promise }
+      } else {
+        const storedCloud = readStoredCloudSession()
+        if (storedCloud) {
+          useUI.getState().setCloudSession(storedCloud)
+          const routeHint = window.location.pathname.replace(/^\/studio/, '') || '/overview'
+          const promise = mintCloudTicket(storedCloud, routeHint + window.location.search)
+            .then((minted) =>
+              useSession.getState().connect(storedCloud.origin || window.location.origin, minted.ticket, {
+                remember: false,
+                viaProxy: true,
+              }),
+            )
+            .then(() => undefined)
+            .catch(() => {
+              useUI.getState().setCloudSession(null)
+              return useSession.getState().restore().then(() => undefined)
+            })
+          bootTaskRef.current = { promise }
+        } else {
+          const promise = useSession.getState().restore().then(() => undefined)
+          bootTaskRef.current = { promise }
+        }
+      }
     }
+    void bootTaskRef.current.promise.finally(() => {
+      if (live) setBooted(true)
+    })
     return () => {
       live = false
     }
@@ -142,9 +198,11 @@ export default function App() {
       const msg = event.data
       if (!msg || typeof msg !== 'object') return
       if (msg.type === 'sandclave:refresh-token' && typeof msg.token === 'string' && msg.token.trim()) {
-        useSession.getState().client?.setToken(msg.token)
+        const sess = useSession.getState()
+        sess.client?.setToken(msg.token)
+        void sess.ping()
       } else if (msg.type === 'sandclave:navigate' && typeof msg.path === 'string' && msg.path.startsWith('/') && !msg.path.startsWith('//')) {
-        navigate(msg.path)
+        if (isRouteVisible(msg.path)) navigate(msg.path)
       } else if (msg.type === 'sandclave:theme' && (msg.mode === 'dark' || msg.mode === 'light' || msg.mode === 'system')) {
         useAppearance.getState().setMode(msg.mode)
       }
@@ -152,6 +210,21 @@ export default function App() {
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [embedded, navigate])
+
+  // In standalone Cloud tab mode, silently renew the short-lived Studio ticket every 10 minutes.
+  useEffect(() => {
+    if (!cloudSession || embedded) return
+    const timer = setInterval(() => {
+      void mintCloudTicket(cloudSession, location.pathname + location.search)
+        .then((minted) => {
+          const sess = useSession.getState()
+          sess.client?.setToken(minted.ticket)
+          void sess.ping()
+        })
+        .catch(() => {})
+    }, 10 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [cloudSession, embedded, location.pathname, location.search])
 
   // Also while switching to another saved connection: the welcome screen
   // mounts once the attempt is over, so it can say why one failed.
@@ -199,31 +272,31 @@ export default function App() {
           <Suspense fallback={<Loading />}>
             {/* Keyed by connection: switching runtimes remounts every screen. */}
             <Routes key={client.displayURL}>
-              <Route path="/" element={<Navigate to="/overview" replace />} />
-              <Route path="/overview" element={<Overview />} />
-              <Route path="/agents" element={<Agents />} />
+              <Route path="/" element={<Navigate to={firstVisiblePath()} replace />} />
+              <Route path="/overview" element={<VisibleRoute id="overview"><Overview /></VisibleRoute>} />
+              <Route path="/agents" element={<VisibleRoute id="agents"><Agents /></VisibleRoute>} />
               {/* Creating has its own path so an agent may be called anything, "new" included. */}
-              <Route path="/new-agent" element={<Builder />} />
-              <Route path="/agents/:name" element={<Builder />} />
-              <Route path="/playground" element={<Playground />} />
-              <Route path="/plugins" element={<Plugins />} />
-              <Route path="/channels" element={<Channels />} />
-              <Route path="/models" element={<Models />} />
-              <Route path="/memory" element={<Memory />} />
-              <Route path="/credentials" element={<Credentials />} />
-              <Route path="/safety" element={<Safety />} />
-              <Route path="/users" element={<Users />} />
-              <Route path="/users/:id" element={<Users />} />
-              <Route path="/tenancy" element={<Tenancy />} />
-              <Route path="/events" element={<Events />} />
-              <Route path="/workers" element={<Workers />} />
-              <Route path="/usage" element={<Usage />} />
-              <Route path="/logs" element={<Logs />} />
-              <Route path="/config" element={<Config />} />
-              <Route path="/docs" element={<Docs />} />
-              <Route path="/docs/:slug" element={<Docs />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="*" element={<Navigate to="/overview" replace />} />
+              <Route path="/new-agent" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
+              <Route path="/agents/:name" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
+              <Route path="/playground" element={<VisibleRoute id="playground"><Playground /></VisibleRoute>} />
+              <Route path="/plugins" element={<VisibleRoute id="plugins"><Plugins /></VisibleRoute>} />
+              <Route path="/channels" element={<VisibleRoute id="channels"><Channels /></VisibleRoute>} />
+              <Route path="/models" element={<VisibleRoute id="models"><Models /></VisibleRoute>} />
+              <Route path="/memory" element={<VisibleRoute id="memory"><Memory /></VisibleRoute>} />
+              <Route path="/credentials" element={<VisibleRoute id="credentials"><Credentials /></VisibleRoute>} />
+              <Route path="/safety" element={<VisibleRoute id="safety"><Safety /></VisibleRoute>} />
+              <Route path="/users" element={<VisibleRoute id="users"><Users /></VisibleRoute>} />
+              <Route path="/users/:id" element={<VisibleRoute id="users"><Users /></VisibleRoute>} />
+              <Route path="/tenancy" element={<VisibleRoute id="tenancy"><Tenancy /></VisibleRoute>} />
+              <Route path="/events" element={<VisibleRoute id="events"><Events /></VisibleRoute>} />
+              <Route path="/workers" element={<VisibleRoute id="workers"><Workers /></VisibleRoute>} />
+              <Route path="/usage" element={<VisibleRoute id="usage"><Usage /></VisibleRoute>} />
+              <Route path="/logs" element={<VisibleRoute id="logs"><Logs /></VisibleRoute>} />
+              <Route path="/config" element={<VisibleRoute id="config"><Config /></VisibleRoute>} />
+              <Route path="/docs" element={<VisibleRoute id="docs"><Docs /></VisibleRoute>} />
+              <Route path="/docs/:slug" element={<VisibleRoute id="docs"><Docs /></VisibleRoute>} />
+              <Route path="/settings" element={<VisibleRoute id="settings"><Settings /></VisibleRoute>} />
+              <Route path="*" element={<Navigate to={firstVisiblePath()} replace />} />
             </Routes>
           </Suspense>
         </ErrorBoundary>

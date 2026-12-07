@@ -1,10 +1,10 @@
 // Memory pools: named shared stores owned by exactly one tenant or group, and
 // the per-(agent, tenant) grants that open them.
 import { useMemo, useState } from 'react'
-import { Check, Database, Plus, X } from 'lucide-react'
+import { Check, Database, Plus, Trash2, X } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { Grant, Pool, PoolDraft } from '@/api/types'
-import { Banner, Button, Chip, ComboInput, CopyButton, EmptyState, Field, IconButton, Input, KV, Loading, Panel, Section, Segmented, Select, Table } from '@/components/ui'
+import { Banner, Button, Chip, ComboInput, CopyButton, EmptyState, Field, IconButton, Input, KV, Loading, Panel, SearchBox, Section, Segmented, Select, Table } from '@/components/ui'
 import { Split } from '@/components/ui/Split'
 import { useAsync } from '@/lib/hooks'
 import { t } from '@/i18n'
@@ -26,16 +26,31 @@ const everyMember = (tenant: string | undefined) => tenant === '*' || !tenant
 
 export function PoolsPane({ dir, selected, onSelect, rev, reloadAll, notify }: PaneProps) {
   const [creating, setCreating] = useState(false)
+  const [filter, setFilter] = useState('')
   const pool = dir.pools.find((p) => p.uuid === selected)
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase()
+    if (!q) return dir.pools
+    return dir.pools.filter((p) => {
+      const ownerLabel = p.owner?.group
+        ? (dir.groups.find((g) => g.uuid === p.owner?.group)?.name ?? p.owner.group)
+        : dir.who(p.owner?.tenant)
+      return `${p.name} ${p.uuid} ${ownerLabel}`.toLowerCase().includes(q)
+    })
+  }, [dir, filter])
 
   const left = (
     <div className="flex min-h-0 flex-1 flex-col gap-2 rounded-card border border-line bg-surface p-2.5">
       <Button icon={Plus} className="self-start" onClick={() => setCreating(true)}>
         {t('tenancy.pools.new')}
       </Button>
+      <SearchBox value={filter} onChange={setFilter} placeholder={t('tenancy.filterPlaceholder')} />
       <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-        {dir.pools.map((p) => {
-          const owner = p.owner?.group ? t('tenancy.pools.ownerGroup', { id: shortID(p.owner.group) }) : t('tenancy.pools.ownerTenant', { id: shortID(p.owner?.tenant) })
+        {shown.map((p) => {
+          const ownerGroup = p.owner?.group ? dir.groups.find((g) => g.uuid === p.owner?.group) : undefined
+          const owner = p.owner?.group
+            ? t('tenancy.pools.ownerGroup', { id: ownerGroup ? ownerGroup.name : shortID(p.owner.group) })
+            : t('tenancy.pools.ownerTenant', { id: dir.who(p.owner?.tenant) })
           return (
             <RailRow
               key={p.uuid}
@@ -54,7 +69,15 @@ export function PoolsPane({ dir, selected, onSelect, rev, reloadAll, notify }: P
   const right = (
     <div className="min-h-0 flex-1 overflow-y-auto">
       {pool ? (
-        <PoolDetail key={pool.uuid} pool={pool} dir={dir} rev={rev} notify={notify} />
+        <PoolDetail
+          key={pool.uuid}
+          pool={pool}
+          dir={dir}
+          rev={rev}
+          reloadAll={reloadAll}
+          onDeleted={() => onSelect('')}
+          notify={notify}
+        />
       ) : (
         <PaneNote lowered>{t('tenancy.pools.selectHint')}</PaneNote>
       )}
@@ -90,7 +113,21 @@ export function PoolsPane({ dir, selected, onSelect, rev, reloadAll, notify }: P
   )
 }
 
-function PoolDetail({ pool: p, dir, rev, notify }: { pool: Pool; dir: Directory; rev: number; notify: PaneProps['notify'] }) {
+function PoolDetail({
+  pool: p,
+  dir,
+  rev,
+  reloadAll,
+  onDeleted,
+  notify,
+}: {
+  pool: Pool
+  dir: Directory
+  rev: number
+  reloadAll: () => void
+  onDeleted: () => void
+  notify: PaneProps['notify']
+}) {
   const client = useClient()
   const alive = useAlive()
   const { data, error, loading, reload } = useAsync((signal) => client.grants(p.uuid, signal), [client, p.uuid, rev])
@@ -156,6 +193,21 @@ function PoolDetail({ pool: p, dir, rev, notify }: { pool: Pool; dir: Directory;
     await run(`revoke:${g.agent}:${g.tenant}`, () => client.removeGrant(p.uuid, g.agent, tenantID), t('tenancy.pools.grantRevoked'), 'warning')
   }
 
+  const deletePool = async () => {
+    const ok = await confirm({
+      title: t('tenancy.pools.deleteTitle'),
+      message: t('tenancy.pools.deleteMessage', { name: p.name }),
+      confirmLabel: t('common.delete'),
+      danger: true,
+    })
+    if (!ok) return
+    const removed = await run('delete', () => client.deletePool(p.uuid), t('tenancy.pools.deleted', { name: p.name }), 'warning')
+    if (removed && alive.current) {
+      onDeleted()
+      reloadAll()
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3 pb-2">
       <Panel className="flex flex-col gap-3">
@@ -164,12 +216,15 @@ function PoolDetail({ pool: p, dir, rev, notify }: { pool: Pool; dir: Directory;
           <Chip tone="accent">{ownerGroup !== '' ? t('tenancy.pools.kindGroup') : t('tenancy.pools.kindTenant')}</Chip>
           <span className="flex-1" />
           <CopyButton text={'pool: ' + p.name} what={t('tenancy.pools.whatBinding')} size="md" />
+          <Button variant="danger" size="sm" icon={Trash2} loading={busy === 'delete'} disabled={busy !== ''} onClick={() => void deletePool()}>
+            {t('common.delete')}
+          </Button>
         </div>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <KV label={t('tenancy.pools.kvUuid')} value={p.uuid} copy={p.uuid} />
           <KV label={t('tenancy.pools.kvOwner')} value={owner} copy={ownerGroup !== '' ? ownerGroup : ownerTenant || undefined} />
           <KV label={t('tenancy.pools.kvRetention')} value={t('tenancy.pools.retentionValue', { days: p.retention_days })} />
-          <KV label={t('tenancy.kvCreated')} value={t('tenancy.pools.createdBy', { when: relTime(p.created_at), who: shortID(p.created_by) })} />
+          <KV label={t('tenancy.kvCreated')} value={t('tenancy.pools.createdBy', { when: relTime(p.created_at), who: who(p.created_by) })} copy={p.created_by} />
         </div>
         <p className="break-words text-xs leading-snug text-faint">
           {tr(
@@ -237,7 +292,7 @@ function PoolDetail({ pool: p, dir, rev, notify }: { pool: Pool; dir: Directory;
           <ComboInput
             mono
             aria-label={t('tenancy.pools.tenantAria')}
-            options={dir.userIDs}
+            options={dir.userOptions}
             placeholder={t('tenancy.pools.tenantPlaceholder')}
             value={tenant}
             onChange={(e) => setTenant(e.target.value)}
@@ -257,7 +312,7 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
   const alive = useAlive()
   const [name, setName] = useState('')
   const [retention, setRetention] = useState('90')
-  const [creator, setCreator] = useState('')
+  const [creator, setCreator] = useState(() => dir.userIDs[0] ?? '')
   const [kind, setKind] = useState<'tenant' | 'group'>('group')
   const [ownerGroup, setOwnerGroup] = useState('')
   const [ownerTenant, setOwnerTenant] = useState('')
@@ -325,7 +380,7 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
         </Field>
       </div>
       <Field label={t('tenancy.creator')}>
-        <ComboInput mono options={dir.userIDs} placeholder={t('tenancy.pools.creatorPlaceholder')} value={creator} onChange={(e) => setCreator(e.target.value)} disabled={busy} />
+        <ComboInput mono options={dir.userOptions} placeholder={t('tenancy.pools.creatorPlaceholder')} value={creator} onChange={(e) => setCreator(e.target.value)} disabled={busy} />
       </Field>
       <Field label={t('tenancy.pools.owner')}>
         <Segmented
@@ -350,7 +405,7 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
           <ComboInput
             mono
             aria-label={t('tenancy.pools.ownerTenantAria')}
-            options={dir.userIDs}
+            options={dir.userOptions}
             placeholder={t('tenancy.pools.ownerTenantPlaceholder')}
             value={ownerTenant}
             onChange={(e) => setOwnerTenant(e.target.value)}

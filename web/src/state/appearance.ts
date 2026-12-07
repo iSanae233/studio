@@ -31,8 +31,16 @@ export function resolveMode(mode: Mode): 'light' | 'dark' {
 
 function apply(mode: Mode, palette: Palette) {
   const root = document.documentElement
-  root.dataset.theme = resolveMode(mode)
+  const resolved = resolveMode(mode)
+  root.dataset.theme = resolved
   root.dataset.palette = palette
+  try {
+    if (mode === 'light' || mode === 'dark') {
+      localStorage.setItem('sandclave-cloud:theme', mode)
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 export const useAppearance = create<AppearanceState>()(

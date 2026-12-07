@@ -46,7 +46,7 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
             if (BUILDER_DOC_PAGES.some((p) => p.slug === next)) setSlug(next)
             else onOpenDocs(docPath(next, anchor))
           }}
-          onAsset={() => onOpenDocs('/docs/' + slug)}
+          onAsset={(assetPath) => onOpenDocs('/docs/' + slug + '?asset=' + encodeURIComponent(assetPath))}
         />
       )
   }

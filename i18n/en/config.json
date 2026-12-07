@@ -41,5 +41,6 @@
   "config.maskedHintDirty": "What the runtime parsed from the file on disk, with sensitive keys masked. Read-only. Your unsaved edits are not in it.",
   "config.whatMasked": "masked view",
   "config.noParse": "The file on disk does not parse as YAML, so there is no structured view of it.",
-  "config.fragment": "Fragment"
+  "config.fragment": "Fragment",
+  "config.backToDefault": "Back to main file"
 }

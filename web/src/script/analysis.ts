@@ -108,6 +108,22 @@ const TS_TYPE_WORDS = new Set([
   'SafetyIngressResult',
   'SafetyEgressInput',
   'SafetyEgressResult',
+  'AuthRef',
+  'SearchWebOpts',
+  'SearchWebResult',
+  'SearchWebResponse',
+  'BrowserOpenOpts',
+  'BrowserPageInfo',
+  'BrowserGotoOpts',
+  'BrowserGotoResult',
+  'BrowserClickOpts',
+  'BrowserTypeOpts',
+  'BrowserWaitOpts',
+  'BrowserContentOpts',
+  'BrowserLink',
+  'BrowserContentResult',
+  'BrowserScreenshotOpts',
+  'BrowserScreenshotResult',
 ])
 
 const CONTROL_HEADERS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])

@@ -52,5 +52,5 @@
   "usage.trafficInOut": "in {ingress} · out {egress}",
   "usage.tenantStorage": "Tenant storage",
   "usage.storageSub": "deduplicated files & media",
-  "usage.spendInline": "USD {cost}"
+  "usage.spendInline": "Spend {cost}"
 }

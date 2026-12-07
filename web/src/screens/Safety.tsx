@@ -103,6 +103,7 @@ export default function Safety() {
   const classifiers = list?.classifiers ?? []
   const scriptFilters = list?.script_filters ?? []
   const editable = list?.editable ?? false
+  const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
 
   const readOnly = () =>
     void info({
@@ -121,7 +122,7 @@ export default function Safety() {
     setActionError('')
     setData(next)
     void useSession.getState().reloadCatalog()
-    toast(status, 'warning')
+    toast(status, next.restart_required ? 'warning' : 'success')
   }
 
   const reloadForEditor = async () => {
@@ -192,12 +193,12 @@ export default function Safety() {
       meta={
         list && (
           <>
-            <LiveChip live={!restart} />
+            <LiveChip live={isVirtualCell ? true : !restart} />
             <span>{t('safety.profileCount', { n: profiles.length })}</span>
             <span>{t('safety.classifierCount', { n: classifiers.length })}</span>
             <span>{t('safety.scriptFilterCount', { n: scriptFilters.length })}</span>
             <span>{t('safety.source', { mode: list.mode || 'file' })}</span>
-            {list.path && (
+            {!isVirtualCell && list.path && (
               <span className="flex min-w-0 items-center gap-1">
                 <span className="truncate" title={list.path}>
                   {list.path}
@@ -220,7 +221,7 @@ export default function Safety() {
             {!editable ? (
               <Banner tone="warning">{list.note || t('safety.readOnlyBanner')}</Banner>
             ) : (
-              pendingNote && <Banner tone="warning">{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
+              pendingNote && <Banner tone={restart ? 'warning' : 'success'}>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
             )}
           </>
         ) : undefined

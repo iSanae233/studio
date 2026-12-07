@@ -97,8 +97,8 @@ export function ComparePane({
   ]
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto p-2.5">
-      <div className="grid shrink-0 grid-cols-2 gap-2 border-b border-line pb-2.5">
+    <div className="@container flex h-full min-h-0 flex-col overflow-y-auto p-2.5">
+      <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-line pb-2.5 @sm:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-semibold text-faint">{t('playground.compareBaseline')}</span>
           <Select aria-label={t('playground.compareBaseline')} value={baseRun.id} onChange={onSelectBase} options={options} />
@@ -109,9 +109,9 @@ export function ComparePane({
         </label>
       </div>
 
-      <div className="mt-2.5 grid shrink-0 grid-cols-2 gap-1.5 sm:grid-cols-3">
+      <div className="mt-2.5 grid shrink-0 grid-cols-1 gap-1.5 @xs:grid-cols-2 @md:grid-cols-3">
         {metrics.map((m) => (
-          <div key={m.label} className="rounded-ctl border border-line bg-bg/60 px-2 py-1.5">
+          <div key={m.label} className="min-w-0 rounded-ctl border border-line bg-bg/60 px-2 py-1.5">
             <div className="text-[10px] font-medium uppercase tracking-wide text-faint">{m.label}</div>
             <div className="mt-0.5 flex items-baseline justify-between gap-1 font-mono text-xs">
               <span className="truncate text-text">{`${m.a} → ${m.b}`}</span>
@@ -127,10 +127,10 @@ export function ComparePane({
           {comparison.replyDiff.map((row) => (
             <div
               key={row.index}
-              className={cx('grid grid-cols-2 gap-2 rounded-ctl border p-2 text-xs', row.same ? 'border-line bg-bg/50' : 'border-warning/40 bg-tone-warning/40')}
+              className={cx('grid grid-cols-1 gap-2 rounded-ctl border p-2 text-xs @sm:grid-cols-2', row.same ? 'border-line bg-bg/50' : 'border-warning/40 bg-tone-warning/40')}
             >
-              <pre className="whitespace-pre-wrap break-words font-sans text-muted">{row.base || '—'}</pre>
-              <pre className="whitespace-pre-wrap break-words font-sans text-text">{row.cand || '—'}</pre>
+              <pre className="min-w-0 whitespace-pre-wrap break-words font-sans text-muted">{row.base || '—'}</pre>
+              <pre className="min-w-0 whitespace-pre-wrap break-words font-sans text-text">{row.cand || '—'}</pre>
             </div>
           ))}
         </div>
@@ -146,11 +146,11 @@ export function ComparePane({
                 <span className="font-mono text-[10px] text-faint">#{row.index + 1}</span>
                 <Chip className={badge.cls}>{t(badge.labelKey)}</Chip>
               </div>
-              <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                <span className="truncate text-muted" title={stepLabel(row.base)}>
+              <div className="grid grid-cols-1 gap-1.5 font-mono text-xs @sm:grid-cols-2 @sm:gap-2">
+                <span className="min-w-0 truncate text-muted" title={stepLabel(row.base)}>
                   {stepLabel(row.base)}
                 </span>
-                <span className="truncate text-text" title={stepLabel(row.cand)}>
+                <span className="min-w-0 truncate text-text" title={stepLabel(row.cand)}>
                   {stepLabel(row.cand)}
                 </span>
               </div>

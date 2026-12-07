@@ -6,7 +6,7 @@ Sandclave 用單一 YAML 檔案（`sandclave.yaml`）設定。所有值都在啟
 
 ### 密鑰：環境變數參照、憑證儲存區與如實降級
 
-含密鑰的欄位（`models.*.api_key`、`search.engines.*.api_key`、`gateway.channels[].token`/`secret`、`memory.backends.*.config.url`/`password`/`api_key`、`media.s3.access_key`/`secret_key`、`browser.api_token`、`profiles.ssh.*.password`）接受三種寫法：
+含密鑰的欄位（`models.*.api_key`、`search.engines.*.api_key`、`gateway.channels[].token`/`secret`、`memory.backends.*.config.url`/`password`/`api_key`、`media.s3.access_key`/`secret_key`、`profiles.ssh.*.password`）接受三種寫法：
 
 - 字面值；
 - `${VAR}`（或 `${VAR:-default}`）—— 從行程環境解析，找不到就回退到憑證儲存區裡同名的那一筆；
@@ -23,14 +23,14 @@ runtime:      { ... }   # 整個執行個體：persistence、admin、cluster、l
                         #   identity、credentials、users、region、timezone_offset_hours
 models:       { ... }   # 具名的 LLM 供應商
 memory:       { ... }   # 整個執行個體共用的後端執行個體
-profiles:     { ... }   # 可重複使用的組態：memory/、safety/、shell/、agent/
+profiles:     { ... }   # 可重複使用的組態：memory/、safety/、shell/、ssh/、net/、agent/
 gateway:      { ... }   # 一個共用的監聽器及其頻道
 mcp:          { ... }   # MCP 伺服器
 tools:        { ... }   # 全域工具原則
 search:       { ... }   # 網頁搜尋引擎
-apis:         { ... }   # 外部 API 擴充（Goja 指令碼 / wazero Wasm）
-browser:      { ... }   # Cloudflare Browser Run
-net:          { ... }   # 對外連線原則
+apis:         { ... }   # 外部 API 擴充（QuickJS-NG 指令碼 / wazero Wasm）
+browser:      { ... }   # Playwright 無頭瀏覽器（browser.*）
+net:          { ... }   # 統一對外連線 ACL 原則
 media:        { ... }   # blob 儲存區後端：fs（預設）| s3
 files:        { ... }   # 使用者範圍的檔案儲存區：fs（預設）| s3，暫存 TTL
 audit:        { ... }   # 訊息日誌：enabled、retention_days
@@ -67,7 +67,7 @@ YAML 定義*拓撲* —— 有什麼、怎麼接。行為放在 TypeScript/JS �
 
 | 鍵 | 型別 | 預設值 | 說明 |
 | --- | --- | --- | --- |
-| `vm.memory_limit` | string | — | 純 Go JS/TS VM（`goja`）每個狀態的軟記憶體上限（`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`；留空 = 不設限）。限制超大文字與集合的配置，超限時表現為指令碼記憶體不足錯誤 |
+| `vm.memory_limit` | string | — | 嵌入式 QuickJS-NG/wazero JS/TS VM 每個狀態的軟記憶體上限（`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`；留空 = 不設限）。限制超大文字與集合的配置，超限時表現為指令碼記憶體不足錯誤 |
 | `scheduler.workers` | int | 8 | 操作池大小。這是唯一能設定它的地方 |
 | `persistence` | string | sqlite://./data/sandclave.db | 訊息日誌、Token 帳冊及其逐次明細，以及引擎的鍵值列（檔案樹、工作階段狀態、路由狀態、Shell 控制代碼）存放的位置。排程器計時器*不*在這裡：計時服務在記憶體裡，所以重新啟動會忘掉所有計時器，直到迴圈重新註冊 |
 | `topology` | string | single | 部署層級：`single`（單一行程）或 `regional`（一個區域內多個執行個體共用一個 PostgreSQL）。不設定即 `single`。層級決定其他哪些設定合法；啟動時會拒絕它兌現不了的設定。見[拓撲](#topology) |
@@ -783,7 +783,7 @@ search:
       api_key: ${YOUTUBE_API_KEY}  # YouTube Data API v3：必填；配額約每天 100 次搜尋
 ```
 
-設定 `builtin:web_search` 工具背後的引擎，可依呼叫經工具的 `engine` 參數選擇（`tools.run("builtin:web_search", {query=..., engine="doubao"})`）；省略 `engine` 就用 `search.default`。沒有設定任何引擎時，工具如實回報不可用（`{ok:false, unavailable:true}`）。依引擎的 `base_url` 與 `timeout` 是選用覆寫。結果正規化為 `{title, url, site, summary, snippet, content, published, score}`；`score` 是引擎原生的（doubao 是 0..1 的相關度，stackoverflow 是原始贊同數，github 是星標數；youtube 沒有）。doubao、ollama 與 youtube（以及帶檢索依據的 google\_search/x\_search）需要 `api_key`；stackoverflow 與 github 不需要（`site` 欄位可選任意 StackExchange 站點，例如 `superuser` 或 `serverfault`）。密鑰缺失或解析不出來會**跳過該引擎並給出啟動警告**，而不是讓啟動失敗；如果被跳過的是 `search.default`，預設值退到唯一還活著的引擎（或沒有）。github 搜尋儲存庫，查詢裡支援 GitHub 的完整限定符語法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 經 YouTube Data API v3 搜尋影片（site = 頻道標題，content = 描述，`LIVE:` 前綴的片段標記直播）；共用的 `time_range` 對應到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次呼叫消耗 100 個配額單位（預設專案配額下約 100 次搜尋／天），配額用完會如實報 `quotaExceeded` 錯誤。
+設定原生 `search.*` 指令碼操作（`search.engines()` 與 `search.web(query, { engine })`，需 `net.search` 能力）背後的引擎；省略 `engine` 就用 `search.default`。沒有設定任何引擎時，`search.engines()` 回傳空清單，`search.web()` 如實回報不可用。依引擎的 `base_url` 與 `timeout` 是選用覆寫。結果正規化為 `{title, url, site, summary, snippet, content, published, score}`；`score` 是引擎原生的（doubao 是 0..1 的相關度，stackoverflow 是原始贊同數，github 是星標數；youtube 沒有）。doubao、ollama 與 youtube（以及帶檢索依據的 google\_search/x\_search）需要 `api_key`；stackoverflow 與 github 不需要（`site` 欄位可選任意 StackExchange 站點，例如 `superuser` 或 `serverfault`）。密鑰缺失或解析不出來會**跳過該引擎並給出啟動警告**，而不是讓啟動失敗；如果被跳過的是 `search.default`，預設值退到唯一還活著的引擎（或沒有）。github 搜尋儲存庫，查詢裡支援 GitHub 的完整限定符語法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 經 YouTube Data API v3 搜尋影片（site = 頻道標題，content = 描述，`LIVE:` 前綴的片段標記直播）；共用的 `time_range` 對應到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次呼叫消耗 100 個配額單位（預設專案配額下約 100 次搜尋／天），配額用完會如實報 `quotaExceeded` 錯誤。
 
 ### `apis`
 
@@ -794,7 +794,7 @@ apis:
   npc:
     dir: ./apis/npc                  # Wasm 外部 API 套件
   billing:                           # 或不設 dir 直接內嵌宣告
-    runtime: script                  # script (Goja TS/JS) | wasm (wazero)
+    runtime: script                  # script (QuickJS-NG TS/JS) | wasm (wazero)
     entry: ./apis/billing.ts
     timeout: 15s
     capabilities:
@@ -808,43 +808,50 @@ apis:
         expose_as_tool: true         # 註冊為工具 api:billing.charge（需 apis 能力）
 ```
 
-將外部 API 套件註冊到執行環境的隔離擴充登錄表（在 `apis` 能力下於迴圈透過 `api.*` 呼叫）。每個套件每次呼叫都會在全新 Goja VM 中執行（`runtime: script`，支援 TypeScript/JS），或在 `wazero` 沙盒內的已編譯 `.wasm` 模組中執行（`runtime: wasm`，受 `timeout` 與 `memory_mb` 限制）；所有傳出 HTTP 均受 `capabilities.http.allowed_hosts` 與主機端注入的 `capabilities.http.credentials` 約束。動作原則（`kind`、`requires_capability`、`needs_confirm` 與 `tools.policy`）在 `api:<pkg>.<action>` 工具封裝與直接的 `api.call` / `api.batch` 呼叫之間以完全一致的方式強制執行。
+將外部 API 套件註冊到執行環境的隔離擴充登錄表（在 `apis` 能力下於迴圈透過 `api.*` 呼叫）。每個套件每次呼叫都會在全新 QuickJS-NG VM 中執行（`runtime: script`，支援 TypeScript/JS），或在 `wazero` 沙盒內的已編譯 `.wasm` 模組中執行（`runtime: wasm`，受 `timeout` 與 `memory_mb` 限制）；所有傳出 HTTP 均受 `capabilities.http.allowed_hosts` 與主機端注入的 `capabilities.http.credentials` 約束。動作原則（`kind`、`requires_capability`、`needs_confirm` 與 `tools.policy`）在 `api:<pkg>.<action>` 工具封裝與直接的 `api.call` / `api.batch` 呼叫之間以完全一致的方式強制執行。
 
-指定 `dir` 會載入 `<dir>/manifest.yaml`（並在套件目錄內解析 `entry`），或直接內嵌宣告 `runtime`、`entry` 與 `actions`。設為 `expose_as_tool: true` 的動作也會自動註冊為模型工具 `api:<pkg>.<action>`。外部 API 套件可以用 TypeScript/Goja（`runtime: script`）或已編譯的 WebAssembly（`runtime: wasm`）編寫。
+指定 `dir` 會載入 `<dir>/manifest.yaml`（並在套件目錄內解析 `entry`），或直接內嵌宣告 `runtime`、`entry` 與 `actions`。設為 `expose_as_tool: true` 的動作也會自動註冊為模型工具 `api:<pkg>.<action>`。外部 API 套件可以用 TypeScript/QuickJS-NG（`runtime: script`）或已編譯的 WebAssembly（`runtime: wasm`）編寫。
 
 ### `browser`
 
-```
+```yaml
 browser:
-  account_id: ${CLOUDFLARE_ACCOUNT_ID}   # Cloudflare 帳戶 ID（不是密鑰）
-  api_token: ${CLOUDFLARE_API_TOKEN}     # 需要 "Browser Rendering - Edit" 權限
-  base_url: https://api.cloudflare.com/client/v4   # 選填的端點覆寫
-  timeout: 60s                           # 每個請求的時間上限（預設 60s）
+  enabled: true              # false by default unless browser fields are set
+  engine: chromium           # chromium (default) | firefox | webkit
+  ws_endpoint: ""            # 選填：遠端 Playwright 服務 ws://...
+  cdp_url: ""                # 選填：遠端 Chromium CDP http://... 或 ws://...
+  executable_path: ""        # 選填：本機瀏覽器執行檔路徑覆寫
+  headless: true             # 預設 true
+  timeout: 30s               # 單次操作／導航逾時（預設 30s）
+  idle_timeout: 5m           # 閒置上下文回收逾時（預設 5m）
+  max_sessions: 4            # 最大並行瀏覽器上下文數（預設 4）
 ```
 
-設定 `builtin:browser`，它透過 Cloudflare **Browser Run**（原 Browser Rendering）的 Quick Actions 讀取頁面 —— 一個真正的無頭瀏覽器，所以 JavaScript 渲染的內容在那裡是存在的，而裸 HTTP 抓取只能拿到空殼。一個工具，依呼叫的 `action` 區分：`markdown` 回傳 Markdown 化的頁面，`content` 回傳完全渲染的 HTML，`links` 回傳所有連結，`scrape` 回傳符合 `selectors`（CSS）的元素，`json` 回傳由 `prompt`/`schema` 描述的結構化資料，`accessibility_tree` 回傳無障礙樹。`url` 或 `html` 任選其一指定頁面；`wait_until`（`load`|`domcontentloaded`|`networkidle0`|`networkidle2`）與 `wait_for_selector` 控制頁面何時算載入完成 —— `networkidle` 那幾個值正是單頁應用程式能正常工作的關鍵。`json` 動作在 Cloudflare 側跑 AI 模型，依 Workers AI 用量計費。
+設定供迴圈透過原生 `browser.*` 操作（`open`、`goto`、`click`、`fill`、`type`、`press`、`wait_for`、`content`、`screenshot`、`eval`、`close`，需 `net.browser` 能力）呼叫的 Playwright 無頭瀏覽器引擎。若希望模型使用瀏覽器動作，可在迴圈中用 `tool.def(...)` 明確封裝 `browser.*`。
 
-長結果有界：`max_chars`（預設 20000，`0` 表示不限）限制某個動作回傳的文字，結果總是回報真實長度 `chars`，被截斷時置 `truncated`，模型因此能分辨短頁面與被裁剪的頁面；`links` 同樣限制 500 條。沒設定帳號時工具如實回報不可用（`{ok:false, unavailable:true}`），而解析不出來的 `api_token` 會**跳過該工具並給出啟動警告**，而不是讓啟動失敗 —— 和其他選用元件遵循同一原則。只設 `account_id` 與 `api_token` 其中一個而不設另一個是啟動錯誤，因為 `account_id` 不是密鑰，配了一半的段是值得立刻抓出來的錯誤。
-
-有三個 Quick Actions 刻意不公開：`screenshot` 與 `pdf` 回傳原始位元組，而它們目前還沒有正確的去處（工具結果是進模型上下文的 JSON，而且整塊進去，下游沒有任何地方會截斷它）；`crawl` 是非同步的，回傳一個必須輪詢的工作 ID。
+`browser.goto` 與頁面內請求受統一 `net` ACL 原則（包含依代理收窄的 `agents.<name>.net`）約束，在導航前攔截回送、內網、連結本地與被拒絕的目標。`browser.screenshot` 將截圖儲存為媒體控制代碼（及選填的工作階段 scratch 檔案），而不是把原始位元組送進模型上下文。
 
 ### `net` —— 傳出連線原則
 
-```
+```yaml
 net:
-  http:
-    allow_private: false     # 預設；true 會停用位址防護
+  default: allow             # allow | deny
+  allow_hosts: []
+  deny_hosts: []
+  allow_private: false       # 預設；true 會停用私網位址防護
+  max_conns: 0               # 依工作階段／頻道的連線上限
+  channels:
+    browser:
+      deny_hosts: ["*.internal"]
 ```
 
-用一個設定管轄**兩條**傳出 HTTP 路徑 —— `builtin:fetch` 工具與指令碼的 `http.request` 操作 —— 所以部署不會出現一條有防護、另一條沒有的情況。
+透過同一套原則層級**統一**管轄 HTTP（`http.request`、`tools.http`、MCP Streamable HTTP）、Playwright `browser.*`、沙箱 Shell 對外連線與 SSH。可在 `profiles.net` 下定義具名 ACL，並透過 `agents.<name>.net`（參照原則名或內嵌區塊）依代理進一步**單調收窄**引擎級 `net:` 原則。
 
-防護會拒絕連向回送、RFC 1918、電信級 NAT、連結本地（包括 `169.254.169.254` 的雲端中繼資料端點）、唯一本地、群播，以及保留／特殊用途網段。它裝在**撥號器**裡，而不是解析 URL 時檢查，這個位置正是關鍵：檢查在 DNS 解析之後、連線建立之前執行，所以它看到的是實際要撥的位址。解析時檢查會被 DNS 重綁定擊穿 —— 名字被判定一次，等連線建起來時已經解析到別處了 —— 而每個重新導向跳轉都各自建立連線，所以每一跳都天然被檢查到。
+防護在撥號／建連階段拒絕回送、RFC 1918、電信級 NAT、連結本地（包括 `169.254.169.254`）、唯一本地、群播與保留網段，因此 DNS 重綁定與跨主機重新導向都無法繞過。帶 zone 的位址（`http://[fc00::1%25en0]/`）會被直接拒絕，IPv4 映射的 IPv6 位址（`::ffff:10.0.0.1`）也會在檢查前還原。
 
-兩個值得知道的細節。帶 zone 的位址（`http://[fc00::1%25en0]/`）會最先被直接拒絕：Go 的前綴匹配匹配不到帶 zone 的位址，若不明確拒絕，這種位址會從每條網段規則底下漏過去，落到唯一本地主機上而防護毫不知情。而 v4 映射的 v6 位址（`::ffff:10.0.0.1`）會在檢查前被還原，因為它和它的 v4 形式指向同一台主機。
+**取捨：** 受防護傳輸層有意忽略 `HTTP_PROXY` / `HTTPS_PROXY`，避免代理通道遮蔽目標 IP。注意 `198.18.0.0/15`（Clash/mihomo 與 sing-box TUN 模式的預設 fake-IP 池）作為基準測試網段預設被攔截，除非明確放行。
 
-**取捨：** 有防護的傳輸層有意忽略 `HTTP_PROXY` / `HTTPS_PROXY`。在出口代理後面，撥號器連的是*代理*，防護就會去判斷代理的位址，目標根本沒被檢查過。只經代理出網的部署會發現這些路徑不走代理。另外注意 `198.18.0.0/15` 作為基準測試網段被封，而它正是 Clash/mihomo 與 sing-box 在 TUN 模式下的預設 fake-IP 池 —— 在跑了其中任何一個的開發機上，每個經代理的網域都會解析進去並被拒絕。
-
-`allow_private: true` 會徹底關掉防護，並在啟動時發一條點名風險的 WARN，所以它不可能被悄悄打開。它是給那些確實要調內部服務的部署準備的；預設關閉，因為防護是提示詞注入的代理與主機自身網路之間唯一的東西。防護只涵蓋這兩條由代理控制的路徑 —— 模型、搜尋與瀏覽器驅動用的是管理員設定的 `base_url`，刻意不涵蓋，好讓內部鏡像源繼續工作。
+`allow_private: true` 會全域關閉私網防護並在啟動時發送風險 WARN；模型與搜尋驅動的 `base_url` 由管理員設定，不受此原則限制。
 
 ### `media` —— blob 儲存後端
 
@@ -921,9 +928,9 @@ tools:
     default: all          # all | none
     forbidden: [social_post, auto_purchase]
     overrides:
-      "builtin:fs.write": { needs_confirm: true }
+      "api:billing.charge": { needs_confirm: true }
       "mcp:github/create_issue": { needs_confirm: true }
-      "builtin:web_search":
+      "web_search":
         description: "Search the deployment's runbooks."   # 逐字取代，
                                                            # 或使用 prompts: 中的 {prompt: }
         params:                            # 淺層合併到 parameters.properties
@@ -934,7 +941,7 @@ tools:
                                            #    會被解析但沒有任何東西讀取，啟動時會警告）
 ```
 
-覆寫在啟動時一次性地烤進登錄表，在所有工具都註冊完（內建、shell、MCP、APIs）之後、任何代理集合公開之前。`params` 條目點名一個 schema 沒有宣告的參數時會被跳過並給出警告，絕不報錯。原則欄位依工具生效；`kind`（`read`、`write`、`destructive`）用於分類副作用以供託管模式授權驗證，而 `permission: forbidden` 把工具從每個公開集合裡移除。`cost_level`、`user_visible` 與 `autonomous` 會被接受、複製到工具上，然後沒有任何地方讀取它們；`tools.policy.write` 同樣只解析不使用。設定了其中任何一個時，引擎會在啟動時警告。
+覆寫在啟動時一次性地烤進登錄表，在所有工具都註冊完（`tools.http`、MCP、外部 API）之後、任何代理集合公開之前。`params` 條目點名一個 schema 沒有宣告的參數時會被跳過並給出警告，絕不報錯。原則欄位依工具生效；`kind`（`read`、`write`、`destructive`）用於分類副作用以供託管模式授權驗證，而 `permission: forbidden` 把工具從每個公開集合裡移除。`cost_level`、`user_visible` 與 `autonomous` 會被接受、複製到工具上，然後沒有任何地方讀取它們；`tools.policy.write` 同樣只解析不使用。設定了其中任何一個時，引擎會在啟動時警告。
 
 **觸達指令碼宣告的工具**：覆寫也可以點名迴圈用 `tool.def` 宣告的工具 —— 見下文。那些條目不在啟動時烤入（程式碼區塊載入之前工具並不存在）；它們在迴圈建構清單時解析，對著活躍的提示詞登錄表，所以編輯一個基於 `file:` 的提示詞，會在下一次 `tools.list()` 時生效。拼錯的*提示詞鍵*對兩類工具都仍是啟動錯誤。一個既沒註冊、也沒被任何已載入迴圈宣告的工具名，無法在啟動時抓到，所以啟動時會記一列「保留給指令碼宣告」（列出這些名字，讓拼錯在任何代理跑起來之前就可見），之後在某個迴圈首次宣告工具卻沒認領它時，依名字警告一次。
 
@@ -946,10 +953,11 @@ agents:
     loop: ./loop.ts
     model: default
     instructions: ./prompts/bot.md     # 或 {prompt: assistant_system}，見 prompts:
-    capabilities: [llm.chat, memory, tools, agent.send, shell.exec, net.mail]
-    skills: [builtin:web_search, builtin:fs.read]
+    capabilities: [llm.chat, memory, tools, agent.send, net.search, shell.exec, net.mail]
+    skills: [mcp:github/search_code, web_search]
     memory: conversational     # 預設集，或內嵌定義
     safety: default
+    net: corp_egress                    # 選填：profiles.net 名稱或內嵌 ACL
     shell: sandboxed                    # 選填
     ssh: prod_box                       # 選填
     can_contact: [worker]               # ACL
@@ -965,18 +973,18 @@ agents:
       workflow: release-train
 ```
 
-**能力上限**：`plugins.allow_capabilities`（全域）⊇ `agents.<name>.capabilities`（依代理）⊇ 衍生時授予（子工作階段）。你無法委派自己沒有的能力。代理省略 `capabilities` 時得到預設值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.mail`、`shell.exec`、`net.ssh` 與 `session.state` *不是*預設值，必須明確宣告。
+**能力上限**：`plugins.allow_capabilities`（全域）⊇ `agents.<name>.capabilities`（依代理）⊇ 衍生時授予（子工作階段）。你無法委派自己沒有的能力。代理省略 `capabilities` 時得到預設值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files` 與 `session.state` *不是*預設值，必須明確宣告。
 
-**能力在執行時強制執行**，而不只是在啟動時驗證。每種能力閘門控管其後的指令碼操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`apis` → `api.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 與 `os.env`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某個能力的代理會被拒絕，訊息點名操作、代理與缺少的能力 —— 操作仍然可達，只是明確失敗，而不是消失成 undefined 屬性錯誤。`agent.send`、`agent.request` 與 `agent.spawn` 一直就是這樣強制的；其餘現在也對齊了。`runtime.*` 與 `credential.get` 刻意不受閘門控管 —— 前者是每個代理都需要的迴圈機制，後者已經由代理自己的憑證清單劃定範圍。啟動警告會逐條列出從每個代理與設定檔收回了什麼。只有為了讓一個依賴「每個代理都有每個操作」的組態繼續跑，才把 `plugins.enforce_capabilities: false`（預設 `true`）。
+**能力在執行時強制執行**，而不只是在啟動時驗證。每種能力閘門控管其後的指令碼操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`apis` → `api.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 與 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某個能力的代理會被拒絕，訊息點名操作、代理與缺少的能力 —— 操作仍然可達，只是明確失敗，而不是消失成 undefined 屬性錯誤。`agent.send`、`agent.request` 與 `agent.spawn` 一直就是這樣強制的；其餘現在也對齊了。`runtime.*` 與 `credential.get` 刻意不受閘門控管 —— 前者是每個代理都需要的迴圈機制，後者已經由代理自己的憑證清單劃定範圍。啟動警告會逐條列出從每個代理與設定檔收回了什麼。只有為了讓一個依賴「每個代理都有每個操作」的組態繼續跑，才把 `plugins.enforce_capabilities: false`（預設 `true`）。
 
-**`builtin:` 是工具命名空間。** 以前有四種詞彙都用它來拼 —— 迴圈／外掛名、工具名、記憶供應商名與內建記憶設定檔 —— 而字串本身說不出一個名字屬於哪一種。現在各自有自己的寫法，前綴的含義因此變得唯一：
+**清晰區分迴圈、工具與記憶命名。** 各類物件使用互不混淆的寫法：
 
-- **工具**保留它：`builtin:web_search`、`builtin:fetch`、`builtin:browser`；
-- **迴圈與外掛**是 `plugin:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`。這也徹底解決了「迴圈還是路徑」的問題，因為路徑永遠不會以 `plugin:` 開頭 —— 而在以前，一個名為 `per_chat` 的檔案是無從觸達的；
-- **記憶供應商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 鍵本身已經說明了這是什麼名字；
-- **內建記憶設定檔**是 `conversational`，這個名字現在被保留：`profiles.memory` 裡同名條目是啟動錯誤，而不是一個永遠跑不起來的設定檔。
+- **工具**只來自明確程式碼或組態：指令碼用 `tool.def(...)` 宣告的工具、`tools.http`、`mcp:<server>/<tool>` 與 `api:<pkg>.<action>`（不再隱式注入 Go 內建工具）；
+- **迴圈與外掛**是 `plugin:<name>` 或 `package:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`（路徑絕不以 `plugin:` 開頭）；
+- **記憶供應商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 鍵本身已經說明了型別；
+- **內建記憶設定檔**是 `conversational`，這個名字為保留字：`profiles.memory` 裡同名條目是啟動錯誤。
 
-舊寫法會依名字被識別，而不是報成未知，所以錯誤會告訴你該寫什麼：`loop:` 寫 `builtin:per_chat` 會得到 `loops are spelled plugin: now`，供應商寫 `builtin:sqlite` 會得到 `providers are unprefixed now`。另兩種錯誤也會報 —— `loop:` 裡放了*工具*名會讓啟動失敗，並提示它該待在哪個欄位；`skills:` 裡放迴圈名會給出警告，因為那一種否則就是靜默的（匹配不到任何工具，被丟棄，代理看起來就沒有工具）。完全不匹配任何已註冊工具的 `skills:` 條目*不會*被報，因為迴圈完全可以列出它自己用 `tool.def` 宣告的工具。
+舊的 `builtin:` 寫法會在啟動時被識別並報錯提示對應新寫法（如 `builtin:per_chat` → `plugin:per_chat`，`builtin:sqlite` → `sqlite`）。完全不匹配任何靜態已註冊工具的 `skills:` 條目*不會*被報，因為迴圈完全可以列出它自己用 `tool.def(...)` 宣告的工具。
 
 **設定檔 extras 與憑證**：`extras` 是部署特有的、唯讀的設定檔資料，由 `agent.config()` 呈現給迴圈（`goal` 塊會提升為頂層 `goal` 鍵，其餘落在 `extras` 下）。*恰好*是密鑰參照的值 —— `${VAR}`、`${VAR:-default}` 或 `cred:<service>` —— 在這個面上永遠不會被解析：configdir 路徑下它們保持原樣，渲染成不透明標記（`{env="VAR"}` / `{cred="service"}`），所以解析後的密鑰到不了迴圈（也到不了衍生的子工作階段）；只是嵌入參照的字串（`prefix-${VAR}`）是普通字面值，照常展開。`credentials` 是 `credential.get()` 的允許清單：代理只能取它在這裡點名的已儲存密鑰；空或缺失 = 無權限。兩個欄位對衍生設定檔同樣生效，並到達每個子工作階段。
 

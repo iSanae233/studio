@@ -29,7 +29,7 @@ The bundled TypeScript declarations are at [ts/af.d.ts](ts/af.d.ts); open them f
 ## 1. The smallest loop
 
 A session loop is a TypeScript / JavaScript module that defines a global or
-exported `loop()` function. The runtime creates one fresh isolated Goja VM state
+exported `loop()` function. The runtime creates one fresh isolated QuickJS-NG VM state
 per session and calls `loop()`; the function runs for the lifetime of that
 session.
 
@@ -95,7 +95,7 @@ on the first turn and shows up in the Studio trace.
 
 Each session is an **actor**:
 
-- one actor goroutine, one mailbox, one isolated Goja VM state + worker goroutine;
+- one actor goroutine, one mailbox, one isolated QuickJS-NG VM state + worker goroutine;
 - messages are processed one at a time, in order;
 - the loop never runs concurrently with itself.
 
@@ -139,7 +139,7 @@ Two consequences worth internalizing:
   provider error is a crash loop, not a single failed turn.
 
 **In-memory JS variables are a cache, not storage.** A turn may start with a
-fresh Goja VM state: hot reload, failover, a lost lease, or the idle unload
+fresh QuickJS-NG VM state: hot reload, failover, a lost lease, or the idle unload
 (`runtime.sessions.idle_unload`, default 30m) all restart the loop from the top.
 Anything a correct loop needs to remember between turns belongs in
 `session.state.*`, memory or the store — a module variable that survives today's
@@ -159,7 +159,7 @@ was not in `session.state`, memory, the store, or files.
 
 ### One op at a time
 
-Each session runs a single-threaded Goja runtime driven one op at a time by the
+Each session runs a single-threaded QuickJS-NG runtime driven one op at a time by the
 session actor (there is no `setTimeout` / `setInterval` event loop). Helper
 functions and `tool.def` handlers run synchronously on that same VM goroutine
 when called and may invoke host ops sequentially, returning control normally
@@ -664,11 +664,7 @@ and returns `saved: { name, handle, size }`. Private, loopback, link-local and
 reserved destinations are refused in the dialer. Needs `net.http` (which also
 gates `os.env`).
 
-The `builtin:fetch` **tool** is a different, richer surface: it additionally
-supports `follow`/`max_redirects`, `user_agent`, `max_bytes`, and
-`insecure` (TLS verification off, always logged and counted). Use the tool when
-the model should call it; use `http.request` when the loop itself needs a
-request.
+Declarative `tools.http` entries also register as model-visible tools under their own names, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
 
 ### 6.10 `mail`
 
@@ -767,7 +763,7 @@ api.batch(calls) -> [ { ok, data?, error? } ]   // calls: [{ api, action, args, 
 api.<pkg>.<action>(args?) -> result              // Proxy shorthand for api.call
 ```
 
-External APIs are standalone TypeScript (`goja`) or WebAssembly (`wazero`)
+External APIs are standalone TypeScript (`QuickJS-NG`) or WebAssembly (`wazero`)
 packages configured under `apis:` (`apis` capability, in the default set). Each
 package runs in its own isolated runtime under its own permissions and timeout.
 Direct `api.call` and `api.batch` calls pass through the same capability,
@@ -1018,8 +1014,7 @@ const reply = llm.chat(messages, { model: info.model });
   current exchange is kept even when it alone is over the budget.
 - **A large tool result costs what it weighs.** It is counted like any other
   message, so one huge body can evict real history, and nothing in the engine
-  truncates a tool result: bound tool output (`builtin:fetch` has `max_bytes`,
-  default 1 MiB) and summarize large results in the loop.
+  truncates a tool result: bound tool output (`tools.http` `max_bytes` / script summaries) and summarize large results in the loop.
 - `token_budget` trims; it does not repair. A history that already holds a
   tool result with no matching call is passed through as it is.
 - Budgets are enforced before the call: a declared `budget.tokens_per_day` is a
@@ -1168,7 +1163,7 @@ effect without a process restart. A shadow is still version-gated.
 
 ### Route handlers
 
-`gateway.route` (default `plugin:per_chat`) is a different surface: one Goja VM
+`gateway.route` (default `plugin:per_chat`) is a different surface: one QuickJS-NG VM
 state per process, outside any session. Its `loop()` receives
 `{ message: Message, agent: "..." }` items and decides where a message goes:
 

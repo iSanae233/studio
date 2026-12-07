@@ -351,5 +351,9 @@
   "channels.telegram.claimFailed": "建立託管機器人失敗",
   "channels.telegram.claimExpired": "此建立連結已過期，請重新開始。",
   "channels.telegram.chatInTelegram": "前往與 @{username} 對話",
-  "channels.telegram.rotateToken": "輪換權杖"
+  "channels.telegram.rotateToken": "輪換權杖",
+  "channels.telegram.rotateTokenTitle": "輪換機器人權杖？",
+  "channels.telegram.rotateTokenMessage": "輪換「{name}」的權杖將立即替換目前託管機器人的 Webhook 權杖。",
+  "channels.telegram.qrTooLong": "連結過長無法產生二維條碼，請點選「在 Telegram 開啟」或複製連結。",
+  "channels.telegram.pollFailed": "無法檢查 Telegram 設定狀態：{message}"
 }

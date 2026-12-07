@@ -9,7 +9,7 @@ import type { Credential, CredentialList } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, EmptyState, IconButton, Page, Panel, Select, Table, type Column } from '@/components/ui'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import { localDateTime, relTime } from '@/lib/format'
-import { useClient } from '@/state/session'
+import { useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { t } from '@/i18n'
 import { BucketDialog, CredentialEditor, useMounted } from './credentials/dialogs'
@@ -24,6 +24,7 @@ function When({ unix }: { unix: number }) {
 
 export default function Credentials() {
   const client = useClient()
+  const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   const mounted = useMounted()
   // '' is the engine-wide bucket that cred:<service> resolves against.
   const [bucket, setBucket] = useState('')
@@ -49,7 +50,7 @@ export default function Credentials() {
   // While another bucket loads, the previous bucket's rows are still in
   // `data`. They are not shown: an edit or delete must never land on a
   // bucket other than the one named in the header.
-  const list = data && (data.bucket === bucket || !data.enabled) ? data : undefined
+  const list = data && (isVirtualCell || data.bucket === bucket || !data.enabled) ? data : undefined
   const enabled = list?.enabled ?? true
   const rows = list?.credentials ?? []
 
@@ -153,19 +154,23 @@ export default function Credentials() {
       subtitle={t('credentials.subtitle')}
       actions={
         <>
-          <Select
-            mono
-            className="w-64"
-            aria-label={t('credentials.bucket')}
-            value={bucket}
-            onChange={selectBucket}
-            options={bucketOptions(data?.users, bucket).map((u) => ({ value: u, label: bucketLabel(u) }))}
-            disabled={!enabled}
-          />
-          {list && enabled && (
-            <Button icon={User} onClick={() => setDialog({ kind: 'bucket' })}>
-              {t('credentials.userBucketButton')}
-            </Button>
+          {!isVirtualCell && (
+            <>
+              <Select
+                mono
+                className="w-64"
+                aria-label={t('credentials.bucket')}
+                value={bucket}
+                onChange={selectBucket}
+                options={bucketOptions(data?.users, bucket).map((u) => ({ value: u, label: bucketLabel(u) }))}
+                disabled={!enabled}
+              />
+              {list && enabled && (
+                <Button icon={User} onClick={() => setDialog({ kind: 'bucket' })}>
+                  {t('credentials.userBucketButton')}
+                </Button>
+              )}
+            </>
           )}
           {list && <span className="font-mono text-xs text-faint">{t('credentials.count', { n: rows.length })}</span>}
           <IconButton icon={RotateCw} label={t('common.refresh')} loading={refreshing} onClick={refresh} />
@@ -180,7 +185,7 @@ export default function Credentials() {
         list &&
         (enabled ? (
           <>
-            <span>{bucketPhrase(list.bucket)}</span>
+            {!isVirtualCell && <span>{bucketPhrase(list.bucket)}</span>}
             <span>{t('credentials.writeOnlyValues')}</span>
             <span>{t('credentials.savesLive')}</span>
           </>
@@ -225,6 +230,7 @@ export default function Credentials() {
         <CredentialEditor
           client={client}
           bucket={list.bucket}
+          virtualCell={isVirtualCell}
           existing={dialog.existing}
           onClose={() => setDialog(null)}
           onSaved={(next, draft) => {

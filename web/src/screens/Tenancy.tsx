@@ -7,7 +7,7 @@ import { AsyncView, Banner, IconButton, Page, Tabs } from '@/components/ui'
 import { useAsync, useScreenActions, useStored } from '@/lib/hooks'
 import { t } from '@/i18n'
 import { shortID } from '@/lib/format'
-import { useClient } from '@/state/session'
+import { useClient, useSession } from '@/state/session'
 import { byText, useAlive, userTitle, type Notice } from './users/helpers'
 import { GroupsPane } from './tenancy/Groups'
 import { PoolsPane } from './tenancy/Pools'
@@ -17,6 +17,7 @@ type Tab = 'groups' | 'pools'
 
 export default function Tenancy() {
   const client = useClient()
+  const runtimeAgents = useSession((s) => s.runtime?.agents ?? [])
   const alive = useAlive()
   const [stored, setTab] = useStored<Tab>('sandclave-studio:tenancy-tab', 'groups')
   const tab: Tab = stored === 'pools' ? 'pools' : 'groups'
@@ -24,6 +25,19 @@ export default function Tenancy() {
   const [selPool, setSelPool] = useState('')
   const [notice, setNotice] = useState<Notice | null>(null)
   const [rev, setRev] = useState(0)
+
+  const selectTab = useCallback((next: Tab) => {
+    setNotice(null)
+    setTab(next)
+  }, [setTab])
+  const selectGroup = useCallback((next: string) => {
+    setNotice(null)
+    setSelGroup(next)
+  }, [])
+  const selectPool = useCallback((next: string) => {
+    setNotice(null)
+    setSelPool(next)
+  }, [])
 
   const { data, error, loading, reload } = useAsync(
     async (signal) => {
@@ -59,21 +73,26 @@ export default function Tenancy() {
   const dir = useMemo<Directory>(() => {
     const names = new Map<string, string>()
     for (const u of data?.users ?? []) names.set(u.user_id, userTitle(u))
+    const userIDs = [...names.keys()].sort(byText)
+    const cfgAgents = (data?.agents ?? []).filter((a) => !a.spawn).map((a) => a.name)
+    const fallbackAgents = runtimeAgents.map((a) => a.name)
+    const agents = (cfgAgents.length > 0 ? cfgAgents : fallbackAgents).filter(Boolean)
     return {
       groups: [...(data?.groups ?? [])].sort((a, b) => byText(a.name, b.name)),
       pools: [...(data?.pools ?? [])].sort((a, b) => byText(a.name, b.name)),
-      userIDs: [...names.keys()].sort(byText),
-      agents: (data?.agents ?? [])
-        .filter((a) => !a.spawn)
-        .map((a) => a.name)
-        .sort(byText),
+      userIDs,
+      userOptions: userIDs.map((id) => {
+        const n = names.get(id)
+        return { value: id, label: n && n !== id ? `${n} · ${shortID(id)}` : id }
+      }),
+      agents: [...new Set(agents)].sort(byText),
       who: (id) => {
         if (!id) return '—'
         const n = names.get(id)
         return n !== undefined && n !== id ? n + ' · ' + shortID(id) : id
       },
     }
-  }, [data])
+  }, [data, runtimeAgents])
 
   const active = dir.groups.filter((g) => (g.disbanded_at ?? 0) === 0).length
 
@@ -100,16 +119,16 @@ export default function Tenancy() {
         <Tabs<Tab>
           className="mb-3"
           value={tab}
-          onChange={setTab}
+          onChange={selectTab}
           tabs={[
             { id: 'groups', label: t('tenancy.tabGroups'), icon: Users },
             { id: 'pools', label: t('tenancy.tabPools'), icon: Database },
           ]}
         />
         {tab === 'groups' ? (
-          <GroupsPane dir={dir} selected={selGroup} onSelect={setSelGroup} rev={rev} reloadAll={reloadAll} notify={notify} />
+          <GroupsPane dir={dir} selected={selGroup} onSelect={selectGroup} rev={rev} reloadAll={reloadAll} notify={notify} />
         ) : (
-          <PoolsPane dir={dir} selected={selPool} onSelect={setSelPool} rev={rev} reloadAll={reloadAll} notify={notify} />
+          <PoolsPane dir={dir} selected={selPool} onSelect={selectPool} rev={rev} reloadAll={reloadAll} notify={notify} />
         )}
       </AsyncView>
     </Page>

@@ -351,5 +351,9 @@
   "channels.telegram.claimFailed": "托管机器人创建失败",
   "channels.telegram.claimExpired": "此创建链接已过期，请重新开始。",
   "channels.telegram.chatInTelegram": "打开与 @{username} 的对话",
-  "channels.telegram.rotateToken": "轮换令牌"
+  "channels.telegram.rotateToken": "轮换令牌",
+  "channels.telegram.rotateTokenTitle": "轮换机器人令牌？",
+  "channels.telegram.rotateTokenMessage": "轮换“{name}”的令牌将立即替换当前托管机器人的 Webhook 令牌。",
+  "channels.telegram.qrTooLong": "链接过长无法生成二维码，请点击「在 Telegram 打开」或复制链接。",
+  "channels.telegram.pollFailed": "无法检查 Telegram 设置状态：{message}"
 }

@@ -1,6 +1,6 @@
 ## 架構
 
-一個請求沿著一條不長的鏈路往下走。頻道驅動把平台位元組變成 `session.Message`；選用的身分層判定傳送者是誰；路由器的指令碼處理常式算出工作階段鍵。supervisor 找到或建立工作階段 actor，它在一個 Goja VM 裡跑一段 TypeScript/JS 迴圈。迴圈透過非同步橋呼叫由能力支撐的操作（以及設定好的 Goja 或 `wazero` Wasm 外部 API），驅動再去連外部系統。安全過濾器、稽核日誌與來源標記由核心掌管，它們就長在這條鏈路上，迴圈既刪不掉也偽造不了。
+一個請求沿著一條不長的鏈路往下走。頻道驅動把平台位元組變成 `session.Message`；選用的身分層判定傳送者是誰；路由器的指令碼處理常式算出工作階段鍵。supervisor 找到或建立工作階段 actor，它在一個 QuickJS-NG VM 裡跑一段 TypeScript/JS 迴圈。迴圈透過非同步橋呼叫由能力支撐的操作（以及設定好的 QuickJS-NG 或 `wazero` Wasm 外部 API），驅動再去連外部系統。安全過濾器、稽核日誌與來源標記由核心掌管，它們就長在這條鏈路上，迴圈既刪不掉也偽造不了。
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -15,7 +15,7 @@
 │  handle → user:<uuid> · /link codes consumed here · unregistered allow|reject │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             ▼
-┌─ Router (one Goja service VM per process) ──────────────────────────────────┐
+┌─ Router (one QuickJS-NG service VM per process) ────────────────────────────┐
 │  audit journal (inbound) ──► gateway.route handler (default plugin:per_chat)  │
 │  computes the session key, may propose a group; router.state.* is durable     │
 └───────────┬──────────────────────────────────────────────────────────────────┘
@@ -28,9 +28,9 @@
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ one mailbox per session
             ▼
-┌─ Actor (1 goroutine + 1 Goja VM per session) ───────────────────────────────┐
+┌─ Actor (1 goroutine + 1 QuickJS-NG VM per session) ─────────────────────────┐
 │  session.inbox() ──► safety ingress ──► loop() continues                      │
-│  llm.* / memory.* / tools.run / shell.* / http.* / files.* / agent.* / …      │
+│  llm.* / memory.* / search.* / browser.* / shell.* / http.* / files.* / …   │
 │  __af_op(json) yields ── inline op, or worker pool (fair-share per tenant)    │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ op handlers, gated per agent by `capabilities`
@@ -38,7 +38,7 @@
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
 │  llm:    sandclave · anthropic · openai · openai-responses · gemini · rerank  │
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
-│  tools:  builtin:* · tools.http (declarative) · MCP (stdio | Streamable HTTP) │
+│  tools:  tool.def (script) · tools.http · MCP (stdio | Streamable HTTP)     │
 │  shell:  sandbox (gVisor · microsandbox · remote worker+netstack) · ssh      │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.send / session.push / session.push_user
@@ -68,7 +68,7 @@ user ─► [channel driver]
        session.inbox() returns ◄── safety ingress ran here (drop | skip | rewrite)
           │  ├─ memory.recall(...)            ── async bridge ──► store backend
           │  ├─ llm.chat(messages, {tools})   ── async bridge ──► llm driver
-          │  ├─ tools.run(name, args)         ── async bridge ──► builtin / http / mcp
+          │  ├─ tools.run(name, args)         ── async bridge ──► script / http / mcp
           │  └─ memory.write(record)          ── async bridge ──► store backend
           ▼
        session.send(reply)
@@ -76,7 +76,7 @@ user ─► [channel driver]
        safety egress ─► journal "delivered" ─► gateway.Send ─► channel ─► user
 ```
 
-迴圈自己決定何時、如何呼叫工具。沒有 `on_tool_call` 掛鉤：迴圈從 `llm.chat` 的 `reply.tool_calls` 裡讀，然後自己呼叫 `tools.run`（見 [編寫迴圈 — 工具迴圈](loops.md#tool-loop)）。`tools.run` 遇到 `needs_confirm` 會把指令碼執行暫停，等 actor 向使用者確認後再恢復。
+迴圈自己決定何時、如何呼叫工具。沒有 `on_tool_call` 掛鉤：迴圈從 `llm.chat` 的 `reply.tool_calls` 裡讀，然後自己呼叫 `tools.run`（見 [編寫迴圈 — 工具迴圈](loops.md#74-multi-round-tool-loop)）。`tools.run` 遇到 `needs_confirm` 會把指令碼執行暫停，等 actor 向使用者確認後再恢復。
 
 ---
 
@@ -110,10 +110,10 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | --- | --- | --- |
 | channels | 傳輸 | 把平台原始位元組轉成共用的 `session.Message`，再把回覆送回去。`studio` 是為遊樂場註冊的合成頻道。 |
 | identity | 身分 | 選用。把頻道帳號解析成 `user:<uuid>`，消費 `/link` 碼；當 `runtime.users.unregistered: reject` 時拒絕未註冊的傳送者。 |
-| router | 路由 | 先記錄傳入，再在每個行程一個 Goja 服務 VM 裡執行 `gateway.route` 指令碼處理常式，算出工作階段鍵（可選地提議群組身分）。可熱重載。 |
+| router | 路由 | 先記錄傳入，再在每個行程一個 QuickJS-NG 服務 VM 裡執行 `gateway.route` 指令碼處理常式，算出工作階段鍵（可選地提議群組身分）。可熱重載。 |
 | supervisor | 權威 | 工作階段查找與衍生、來源標記、群組成員驗證、依租戶的工作階段上限、代理跳轉時的 `can_contact`、衍生／請求／回覆，以及透過工作階段中樞完成的叢集交接。 |
-| actor | 執行 | 每個工作階段一個 goroutine 加一個 Goja VM。驅動迴圈，在 `__af_op` 上暫停、拿到結果後恢復，在 `session.inbox()` 處跑安全傳入，在每次傳送時跑安全傳出。 |
-| capabilities | 操作 | 面向指令碼的 API（`llm`、`memory`、`store`、`tools`、`api`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一個非同步橋原語上。每個代理只拿到 `capabilities` 授予的處理常式。 |
+| actor | 執行 | 每個工作階段一個 goroutine 加一個 QuickJS-NG VM。驅動迴圈，在 `__af_op` 上暫停、拿到結果後恢復，在 `session.inbox()` 處跑安全傳入，在每次傳送時跑安全傳出。 |
+| capabilities | 操作 | 面向指令碼的 API（`llm`、`memory`、`store`、`tools`、`api`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一個非同步橋原語上。每個代理只拿到 `capabilities` 授予的處理常式。 |
 | drivers | I/O | 連到真實系統：LLM 供應商、儲存與向量後端、Shell 提供者、MCP 伺服器、`wazero` Wasm 外部 API 模組、搜尋引擎、瀏覽器、郵件、S3。 |
 | safety | 防護 | 由核心掌管的過濾鏈（`profiles.safety`、以模型為後盾的 `safety.classifiers`、`safety.script_filters`），在 actor 內部的傳入與傳出處執行，與迴圈怎麼寫無關。迴圈指令碼卸不掉它。 |
 | admin plane | 維運 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和／或本機通訊端、具名管道。 |

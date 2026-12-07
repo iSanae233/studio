@@ -101,5 +101,9 @@
   "tenancy.pools.ownerGroupPlaceholder": "群组（名称或 UUID）",
   "tenancy.pools.ownerTenantAria": "所属租户",
   "tenancy.pools.ownerTenantPlaceholder": "所有者的租户 UUID",
-  "tenancy.pools.namesNote": "名称全局唯一，配置里的存储按名称绑定。保留期一经设定就不可更改：要延长只能新建记忆池。"
+  "tenancy.pools.namesNote": "名称全局唯一，配置里的存储按名称绑定。保留期一经设定就不可更改：要延长只能新建记忆池。",
+  "tenancy.filterPlaceholder": "按名称、所有者或 UUID 过滤…",
+  "tenancy.pools.deleteTitle": "删除记忆池？",
+  "tenancy.pools.deleteMessage": "确定要删除记忆池“{name}”并撤销所有授权吗？存储中的数据也将被移除。",
+  "tenancy.pools.deleted": "已删除记忆池“{name}”"
 }

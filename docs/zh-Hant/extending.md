@@ -48,7 +48,7 @@ sandclave tools import-openapi openapi.yaml -out tools.yaml \
 
 ## 2. MCP 伺服器
 
-任意外部工具的邊界仍然交給 MCP。stdio 子行程或 Streamable HTTP 端點在 `mcp.servers` 下宣告，其工具顯示為 `<server>/<tool>`。HTTP 伺服器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，並與 `http.request`、`builtin:fetch` 受同一套位址防護約束。
+任意外部工具的邊界仍然交給 MCP。stdio 子行程或 Streamable HTTP 端點在 `mcp.servers` 下宣告，其工具顯示為 `<server>/<tool>`。HTTP 伺服器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，並與 `http.request`、`tools.http` 受同一套位址防護約束。
 
 ## 3. 頻道橋接
 
@@ -113,14 +113,14 @@ prelude_api: 2
 files: [greeting.ts]
 ```
 
-沒有 manifest 時，`*.ts` 與 `*.js` 依字典序載入。套件是原始碼組合，不是隔離模組：它們共用工作階段的 Goja VM 狀態與能力集（這些仍由代理控制）。`package:<name>` 也可以直接當作代理的 `loop:` 參照。改動一個套件會重新啟動可能匯入它的工作階段。需要隔離的可重用整合，就在 `apis` 下設定 TypeScript/JS 或 `wazero` Wasm 模組，迴圈裡用 `api.*` 呼叫。
+沒有 manifest 時，`*.ts` 與 `*.js` 依字典序載入。套件是原始碼組合，不是隔離模組：它們共用工作階段的 QuickJS-NG VM 狀態與能力集（這些仍由代理控制）。`package:<name>` 也可以直接當作代理的 `loop:` 參照。改動一個套件會重新啟動可能匯入它的工作階段。需要隔離的可重用整合，就在 `apis` 下設定 TypeScript/JS 或 `wazero` Wasm 模組，迴圈裡用 `api.*` 呼叫。
 
 ## 5. 哪些還是得靠 Go
 
 編譯進去的驅動還是得編譯：新的 LLM 線路協定、新的記憶／向量後端、新的搜尋引擎或 Shell 提供者，以及新的一類 Go 原生安全過濾器。以模型為後盾的審核用 `safety.classifiers`（`classifier:<name>`），指令碼過濾器用 `safety.script_filters`（`script:<name>`）。其餘的變通做法有：
 
 - 新型號供應商走 OpenAI 相容端點（`provider: openai` + `base_url`）；
-- 新的搜尋／API 提供者，用 MCP、外部 API（Goja 裡的 `apis.*` 或 `wazero` Wasm），或宣告式 HTTP 工具；
+- 新的搜尋／API 提供者，用 MCP、外部 API（QuickJS-NG 裡的 `apis.*` 或 `wazero` Wasm），或宣告式 HTTP 工具；
 - 新聊天平台走 bridge；
 - 共用原則寫成 TypeScript/JS 套件；
 - 不想重新編譯又要做審核，就用分類器提示詞加標籤原則，或掛一個 `safety.script_filters` 掛鉤。
@@ -179,7 +179,7 @@ Sandclave 沒有掛鉤登錄表。引擎自己分派三個點，其餘全靠 **�
 | --- | --- | --- | --- |
 | `safety.ingress` | 過濾器 | Go，核心掌管 | 在迴圈看到訊息之前執行；可以丟棄訊息、跳過本輪，或改寫文字。基線過濾器裡只有 `affect-guard` 會丟棄，而 `classifier:<name>` 與 `script:<name>` 過濾器可以攔截或重新導向。 |
 | `safety.egress` | 過濾器 | Go，核心掌管 | 在回覆送達頻道之前執行；可以丟棄回覆（可附上由核心撰寫的備援文案）。 |
-| `gateway.route` | 處理常式 | 由 `gateway.route` 指定的指令碼區塊，預設 `plugin:per_chat` | 每個行程一個 Goja VM 狀態。讀取訊息並傳回工作階段位址。路由處理常式只能呼叫 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 與 `log`，其他一律依名稱拒絕。 |
+| `gateway.route` | 處理常式 | 由 `gateway.route` 指定的指令碼區塊，預設 `plugin:per_chat` | 每個行程一個 QuickJS-NG VM 狀態。讀取訊息並傳回工作階段位址。路由處理常式只能呼叫 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 與 `log`，其他一律依名稱拒絕。 |
 
 ### 指令碼依約定呼叫的名稱
 

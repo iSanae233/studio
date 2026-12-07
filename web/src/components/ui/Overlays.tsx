@@ -20,7 +20,7 @@ function ConfirmDialog({ opts, resolve }: { opts: ConfirmOptions; resolve: (ok: 
       footer={
         <>
           <Button onClick={() => resolve(false)}>{opts.cancelLabel ?? t('common.cancel')}</Button>
-          <Button variant={opts.danger ? 'danger' : 'primary'} disabled={blocked} onClick={() => resolve(true)} autoFocus={opts.typeToConfirm === undefined}>
+          <Button variant={opts.danger ? 'danger' : 'primary'} disabled={blocked} onClick={() => resolve(true)} autoFocus={opts.typeToConfirm === undefined && !opts.danger}>
             {opts.confirmLabel ?? t('common.confirm')}
           </Button>
         </>
@@ -140,7 +140,11 @@ export function Overlays() {
           <div className="whitespace-pre-wrap text-base leading-relaxed">{dialog.opts.message}</div>
         </Modal>
       )}
-      <div className="pointer-events-none fixed bottom-9 right-4 z-[60] flex w-[min(420px,calc(100vw-2rem))] flex-col items-end gap-2">
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-9 right-4 z-[60] flex w-[min(420px,calc(100vw-2rem))] flex-col items-end gap-2"
+      >
         {toasts.map((item) => (
           <button
             key={item.id}

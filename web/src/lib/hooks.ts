@@ -185,6 +185,13 @@ export function useUnsavedGuard(dirty: boolean, opts?: Partial<ConfirmOptions>):
   const optsRef = useRef(opts)
   optsRef.current = opts
   useEffect(() => {
+    const ui = useUI.getState()
+    ui.setUnsavedGuard(dirty ? { dirty: true, opts: optsRef.current } : null)
+    return () => {
+      useUI.getState().setUnsavedGuard(null)
+    }
+  }, [dirty])
+  useEffect(() => {
     if (blocker.state !== 'blocked') return
     let live = true
     void confirm({

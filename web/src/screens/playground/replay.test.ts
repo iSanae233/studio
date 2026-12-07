@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
 import type { Message } from './model'
-import { compareRuns, sliceTraceAt, starterScenarioYAML, traceToScenarioYAML, type PlaygroundRun } from './replay'
+import { compareRuns, sliceTraceAt, starterScenarioYAML, traceToScenarioYAML, yamlHasExplicitAgent, type PlaygroundRun } from './replay'
 
 const sampleEvents: TraceEvent[] = [
   { seq: 1, ts: '2026-11-22T10:00:00.000Z', agent: 'helper', session: 's1', turn: 't1', kind: 'turn.start', ok: true, text: 'hello tool' },
@@ -44,6 +44,9 @@ describe('playground replay helpers', () => {
     expect(yaml).toContain('weather')
     expect(yaml).toContain('tools.run')
     expect(starterScenarioYAML('demo')).toContain('agent: demo')
+    expect(yamlHasExplicitAgent(yaml)).toBe(true)
+    expect(yamlHasExplicitAgent('messages:\n  - from: tester\n    text: hi\n')).toBe(false)
+    expect(yamlHasExplicitAgent('# agent: commented\nagent:\nmessages: []\n')).toBe(false)
   })
 
   it('compares baseline and candidate runs with aligned op diff and deltas', () => {

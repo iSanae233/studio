@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Marked } from 'marked'
 import { assetFor, headingID, slugFor } from '@/docs/library'
 import { t, useLang } from '@/i18n'
+import { inDesktopShell, openExternalURL } from '@/lib/desktop'
 import { copyText } from '@/lib/format'
 import { toast } from '@/state/ui'
 import { cx } from './index'
@@ -162,13 +163,17 @@ export function Markdown({
       btn.dataset.copy = '1'
       btn.textContent = t('editor.copyCode')
       btn.className =
-        'absolute right-1.5 top-1.5 rounded border border-line bg-surface2 px-1.5 py-0.5 font-mono text-xs text-muted opacity-0 transition-opacity hover:text-text'
+        'absolute right-1.5 top-1.5 rounded border border-line bg-surface2 px-1.5 py-0.5 font-mono text-xs text-muted opacity-0 transition-opacity hover:text-text focus-visible:opacity-100 focus:outline-none focus:ring-2 focus:ring-accent/40'
       btn.onclick = async () => {
         const code = pre.querySelector('code')?.textContent ?? ''
         if (await copyText(code)) toast(t('editor.codeCopied'), 'success')
       }
       pre.addEventListener('mouseenter', () => (btn.style.opacity = '1'))
-      pre.addEventListener('mouseleave', () => (btn.style.opacity = '0'))
+      pre.addEventListener('mouseleave', () => {
+        if (document.activeElement !== btn) btn.style.opacity = '0'
+      })
+      btn.addEventListener('focus', () => (btn.style.opacity = '1'))
+      btn.addEventListener('blur', () => (btn.style.opacity = ''))
       pre.appendChild(btn)
     }
   }, [html, lang])
@@ -217,7 +222,13 @@ export function Markdown({
         }
         if (/^(https?:)?\/\//.test(href) || href.startsWith('mailto:')) {
           e.preventDefault()
-          window.open(href, '_blank', 'noopener,noreferrer')
+          void inDesktopShell().then((yes) => {
+            if (yes && /^https?:\/\//i.test(href)) {
+              void openExternalURL(href).catch(() => window.open(href, '_blank', 'noopener,noreferrer'))
+            } else {
+              window.open(href, '_blank', 'noopener,noreferrer')
+            }
+          })
           return
         }
         // A relative link to something that is not bundled goes nowhere useful.

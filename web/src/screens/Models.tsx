@@ -278,7 +278,11 @@ export default function Models() {
                     </div>
                     <ModelSettings m={m} />
                     <div className="min-w-0">
-                      {m.has_key ? (
+                      {m.key_source === 'user' ? (
+                        <Chip tone="accent">
+                          {m.credential ? t('models.key.userCredential', { service: m.credential }) : t('models.keySource.user')}
+                        </Chip>
+                      ) : m.has_key ? (
                         <Chip tone="success">{m.key_fingerprint ? t('models.key.configuredFingerprint', { fingerprint: m.key_fingerprint }) : t('models.key.configured')}</Chip>
                       ) : (
                         <Chip tone="warning">{t('models.key.notSet')}</Chip>
@@ -299,7 +303,13 @@ export default function Models() {
                       )}
                     </div>
                     <div className="flex items-center justify-end">
-                      <IconButton icon={Play} label={t('models.testNamed', { name: m.name })} loading={testing.has(m.name)} onClick={() => test(m.name)} />
+                      <IconButton
+                        icon={Play}
+                        label={t('models.testNamed', { name: m.name })}
+                        loading={testing.has(m.name)}
+                        disabled={fileOnly(m)}
+                        onClick={() => test(m.name)}
+                      />
                       {!m.shared && (
                         <>
                           <IconButton icon={Pencil} label={t('models.editNamed', { name: m.name })} onClick={() => setEditing({ existing: m })} />
@@ -321,7 +331,7 @@ export default function Models() {
           existing={editing.existing}
           autoPersist={!regional && !isVirtualCell}
           onClose={() => setEditing(null)}
-          onSaved={(name, persisted) => {
+          onSaved={(name, persisted, persistErr) => {
             setEditing(null)
             forget(name)
             toast(
@@ -329,7 +339,9 @@ export default function Models() {
                 ? t('models.savedCell', { name })
                 : persisted
                   ? t('models.savedPersisted', { name })
-                  : (regional ? t('models.appliedRegional', { name }) : t('models.applied', { name })),
+                  : persistErr
+                    ? t('models.persistErrorDetail', { name, message: persistErr })
+                    : (regional ? t('models.appliedRegional', { name }) : t('models.applied', { name })),
               isVirtualCell || persisted ? 'success' : 'warning',
             )
             changed()

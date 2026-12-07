@@ -63,5 +63,7 @@ describe('plugins helpers', () => {
     expect(insertPreludeDirective('const x = 1;', 2)).toBe('// af-prelude-version: 2\nconst x = 1;')
     expect(insertPreludeDirective('// af-prelude-version: 2\nconst x = 1;', 2)).toBe('// af-prelude-version: 2\nconst x = 1;')
     expect(packageStarterSource('shared', 2)).toContain('// af-prelude-version: 2')
+    expect(packageStarterSource('shared', 2)).toContain('var shared = {};')
+    expect(packageStarterSource('123-my.pkg/init.ts', 2)).toContain('var _123_my_pkg_init_ts = {};')
   })
 })

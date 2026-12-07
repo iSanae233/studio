@@ -18,6 +18,11 @@ describe('parseConnectHash', () => {
       tour: true,
       viaProxy: true,
       embed: false,
+      cloud: false,
+      scope: 'studio',
+      cellId: '',
+      returnTo: '/app/quickstart',
+      theme: '',
       route: '',
     })
   })
@@ -30,6 +35,11 @@ describe('parseConnectHash', () => {
       tour: true,
       viaProxy: false,
       embed: false,
+      cloud: false,
+      scope: 'studio',
+      cellId: '',
+      returnTo: '/app/quickstart',
+      theme: '',
       route: '',
     })
   })
@@ -45,10 +55,35 @@ describe('parseConnectHash', () => {
       tour: false,
       viaProxy: true,
       embed: true,
+      cloud: false,
+      scope: 'studio',
+      cellId: '',
+      returnTo: '/app/quickstart',
+      theme: '',
       route: '/channels?new=managed',
     })
     const bad = parseConnectHash('#token=t&embed=true&route=//evil.com', 'https://cloud.example.com')
     expect(bad?.embed).toBe(true)
     expect(bad?.route).toBe('')
+  })
+
+  it('parses standalone cloud mode and admin inspection scope', () => {
+    const res = parseConnectHash(
+      '#token=adm_ticket&via_proxy=1&cloud=1&scope=cell_inspect&cell=u_demo&return=%2Fadmin%2Fcells&theme=dark&route=%2Fplayground',
+      'https://cloud.example.com',
+    )
+    expect(res).toEqual({
+      url: 'https://cloud.example.com',
+      token: 'adm_ticket',
+      tour: false,
+      viaProxy: true,
+      embed: false,
+      cloud: true,
+      scope: 'cell_inspect',
+      cellId: 'u_demo',
+      returnTo: '/admin/cells',
+      theme: 'dark',
+      route: '/playground',
+    })
   })
 })

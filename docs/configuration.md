@@ -9,7 +9,7 @@ Sandclave is configured through a single YAML file (`sandclave.yaml`). Every val
 
 ### Secrets: env references, the credential store, and honest degradation
 
-Secret-bearing fields (`models.*.api_key`, `search.engines.*.api_key`, `gateway.channels[].token`/`secret`, `memory.backends.*.config.url`/`password`/`api_key`, `media.s3.access_key`/`secret_key`, `browser.api_token`, `profiles.ssh.*.password`) accept three forms:
+Secret-bearing fields (`models.*.api_key`, `search.engines.*.api_key`, `gateway.channels[].token`/`secret`, `memory.backends.*.config.url`/`password`/`api_key`, `media.s3.access_key`/`secret_key`, `profiles.ssh.*.password`) accept three forms:
 
 - a literal value,
 - `${VAR}` (or `${VAR:-default}`) — resolved from the process environment, with the credential store (by the same name) as fallback,
@@ -26,14 +26,14 @@ runtime:      { ... }   # instance-wide: persistence, admin, cluster, log_plane,
                         #   identity, credentials, users, region, timezone_offset_hours
 models:       { ... }   # named LLM providers
 memory:       { ... }   # instance-wide backend instances
-profiles:     { ... }   # reusable configs: memory/, safety/, shell/, agent/
+profiles:     { ... }   # reusable configs: memory/, safety/, shell/, ssh/, net/, agent/
 gateway:      { ... }   # one shared listener + its channels
 mcp:          { ... }   # MCP servers
 tools:        { ... }   # global tool policy
 search:       { ... }   # web-search engines
-apis:         { ... }   # External API extensions (Goja script / wazero Wasm)
-browser:      { ... }   # Cloudflare Browser Run
-net:          { ... }   # outbound connection policy
+apis:         { ... }   # External API extensions (QuickJS-NG script / wazero Wasm)
+browser:      { ... }   # Playwright headless browser (browser.*)
+net:          { ... }   # unified outbound connection ACL policy
 media:        { ... }   # blob store backend: fs (default) | s3
 files:        { ... }   # user-scoped file store: fs (default) | s3, scratch TTL
 audit:        { ... }   # message journal: enabled, retention_days
@@ -70,7 +70,7 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `vm.memory_limit` | string | — | Soft per-state memory guard (`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`; empty = uncapped) for the pure-Go JS/TS VM (`goja`). Caps oversized string and collection allocations, surfacing as a script out-of-memory error |
+| `vm.memory_limit` | string | — | Soft per-state memory guard (`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`; empty = uncapped) for the embedded QuickJS-NG/wazero JS/TS VM. Caps oversized string and collection allocations, surfacing as a script out-of-memory error |
 | `scheduler.workers` | int | 8 | Op-pool size. This is the only place it is set |
 | `persistence` | string | sqlite://./data/sandclave.db | Where the message journal, the token ledger and its per-call detail, and the engine’s key/value rows (file trees, session state, route state, shell handles) live. Scheduler timers are *not* here: the timer service is in memory, so a restart forgets every timer until its loop re-registers it |
 | `topology` | string | single | The deployment tier: `single` (one process) or `regional` (several instances in one region sharing one PostgreSQL). Unset means `single`. The tier decides which other settings are valid; boot refuses one it cannot honour. See [Topology](#topology) |
@@ -836,7 +836,7 @@ search:
       api_key: ${YOUTUBE_API_KEY}  # YouTube Data API v3 — required; ~100 searches/day quota
 ```
 
-Configures the engines behind the `builtin:web_search` tool, selectable per call via the tool's `engine` parameter (`tools.run("builtin:web_search", {query=..., engine="doubao"})`); omitting `engine` uses `search.default`. With no engines configured the tool reports honest-unavailable (`{ok:false, unavailable:true}`). Per-engine `base_url` and `timeout` are optional overrides. Results normalize to `{title, url, site, summary, snippet, content, published, score}`; `score` is engine-native (doubao is a 0..1 relevance, stackoverflow is the raw upvote count, github is the stargazer count; youtube has none). doubao, ollama, and youtube (and the grounded engines google\_search/x\_search) need an `api_key`; stackoverflow and github need none (the `site` field picks any StackExchange network site, e.g. `superuser` or `serverfault`). A missing or unresolvable key **skips the engine with a boot warning** instead of failing the boot; if the skipped engine was `search.default`, the default falls back to the sole surviving engine (or none). github searches repositories and honors GitHub's full qualifier syntax in the query (`language:go stars:>100 pushed:>2024-01-01`). youtube searches videos via the YouTube Data API v3 (site = channel title, content = description, a `LIVE:` snippet prefix marks live broadcasts); the shared `time_range` maps to `publishedAfter`/`publishedBefore` — note search.list costs 100 quota units per call (~100 searches/day on the default project quota), and a spent quota surfaces an honest `quotaExceeded` error.
+Configures the engines behind the native `search.*` script ops (`search.engines()` and `search.web(query, { engine })`), gated by the `net.search` capability; omitting `engine` uses `search.default`. With no engines configured `search.engines()` returns an empty list and `search.web()` reports unavailable. Per-engine `base_url` and `timeout` are optional overrides. Results normalize to `{title, url, site, summary, snippet, content, published, score}`; `score` is engine-native (doubao is a 0..1 relevance, stackoverflow is the raw upvote count, github is the stargazer count; youtube has none). doubao, ollama, and youtube (and the grounded engines google\_search/x\_search) need an `api_key`; stackoverflow and github need none (the `site` field picks any StackExchange network site, e.g. `superuser` or `serverfault`). A missing or unresolvable key **skips the engine with a boot warning** instead of failing the boot; if the skipped engine was `search.default`, the default falls back to the sole surviving engine (or none). github searches repositories and honors GitHub's full qualifier syntax in the query (`language:go stars:>100 pushed:>2024-01-01`). youtube searches videos via the YouTube Data API v3 (site = channel title, content = description, a `LIVE:` snippet prefix marks live broadcasts); the shared `time_range` maps to `publishedAfter`/`publishedBefore` — note search.list costs 100 quota units per call (~100 searches/day on the default project quota), and a spent quota surfaces an honest `quotaExceeded` error.
 
 ### `apis`
 
@@ -847,7 +847,7 @@ apis:
   npc:
     dir: ./apis/npc                  # Wasm External API package
   billing:                           # or inline declaration without dir
-    runtime: script                  # script (Goja TS/JS) | wasm (wazero)
+    runtime: script                  # script (QuickJS-NG TS/JS) | wasm (wazero)
     entry: ./apis/billing.ts
     timeout: 15s
     capabilities:
@@ -861,43 +861,50 @@ apis:
         expose_as_tool: true         # registers as tool api:billing.charge (cap: apis)
 ```
 
-Registers External API packages into the runtime's isolated extension registry (`api.*` inside loops under the `apis` capability). Each package runs either TypeScript/JS in a fresh Goja VM per invocation (`runtime: script`) or a compiled `.wasm` module under `wazero` (`runtime: wasm`, bounded by `timeout` and `memory_mb`), with outbound HTTP restricted to `capabilities.http.allowed_hosts` and host-injected `capabilities.http.credentials`. Action policies (`kind`, `requires_capability`, `needs_confirm`, and `tools.policy`) are enforced identically across both `api:<pkg>.<action>` tool calls and direct `api.call` / `api.batch` calls.
+Registers External API packages into the runtime's isolated extension registry (`api.*` inside loops under the `apis` capability). Each package runs either TypeScript/JS in a fresh QuickJS-NG VM per invocation (`runtime: script`) or a compiled `.wasm` module under `wazero` (`runtime: wasm`, bounded by `timeout` and `memory_mb`), with outbound HTTP restricted to `capabilities.http.allowed_hosts` and host-injected `capabilities.http.credentials`. Action policies (`kind`, `requires_capability`, `needs_confirm`, and `tools.policy`) are enforced identically across both `api:<pkg>.<action>` tool calls and direct `api.call` / `api.batch` calls.
 
-Set `dir` to load `<dir>/manifest.yaml` (resolving `entry` inside the package directory), or declare `runtime`, `entry`, and `actions` inline. Actions with `expose_as_tool: true` also register as model tools named `api:<pkg>.<action>`. External API packages can be written either in TypeScript/Goja (`runtime: script`) or compiled WebAssembly (`runtime: wasm`).
+Set `dir` to load `<dir>/manifest.yaml` (resolving `entry` inside the package directory), or declare `runtime`, `entry`, and `actions` inline. Actions with `expose_as_tool: true` also register as model tools named `api:<pkg>.<action>`. External API packages can be written either in TypeScript/QuickJS-NG (`runtime: script`) or compiled WebAssembly (`runtime: wasm`).
 
 ### `browser`
 
-```
+```yaml
 browser:
-  account_id: ${CLOUDFLARE_ACCOUNT_ID}   # Cloudflare account id (not a secret)
-  api_token: ${CLOUDFLARE_API_TOKEN}     # needs the "Browser Rendering - Edit" permission
-  base_url: https://api.cloudflare.com/client/v4   # optional endpoint override
-  timeout: 60s                           # per-request bound (default 60s)
+  enabled: true              # false by default unless browser fields are set
+  engine: chromium           # chromium (default) | firefox | webkit
+  ws_endpoint: ""            # optional remote Playwright server ws://...
+  cdp_url: ""                # optional remote Chromium CDP http://... or ws://...
+  executable_path: ""        # optional local browser binary override
+  headless: true             # default true
+  timeout: 30s               # per-action/navigation bound (default 30s)
+  idle_timeout: 5m           # idle context reaper timeout (default 5m)
+  max_sessions: 4            # max concurrent browser contexts (default 4)
 ```
 
-Configures `builtin:browser`, which reads a page through Cloudflare **Browser Run** (formerly Browser Rendering) Quick Actions — a real headless browser, so JavaScript-rendered content is present where a raw HTTP fetch returns an empty shell. One tool with a per-call `action`: `markdown` returns the page as Markdown, `content` the fully rendered HTML, `links` every link, `scrape` the elements matching `selectors` (CSS), `json` the structured data described by `prompt`/`schema`, and `accessibility_tree` the accessibility tree. Either `url` or `html` selects the page; `wait_until` (`load`|`domcontentloaded`|`networkidle0`|`networkidle2`) and `wait_for_selector` control when a page counts as loaded — the `networkidle` values are what make single-page apps work. The `json` action runs an AI model on Cloudflare's side and is billed as Workers AI usage.
+Configures the Playwright headless browser engine exposed to loops via the native `browser.*` ops (`open`, `goto`, `click`, `fill`, `type`, `press`, `wait_for`, `content`, `screenshot`, `eval`, `close`) under the `net.browser` capability. Loops that want model-accessible browser actions expose explicit `tool.def(...)` wrappers backed by `browser.*`.
 
-Long results are bounded: `max_chars` (default 20000, `0` for no cap) caps the text an action returns, and the result always reports the true length as `chars` and sets `truncated` when it cut, so a model can tell a short page from a clipped one; `links` is likewise capped at 500 entries. With no account configured the tool reports honest-unavailable (`{ok:false, unavailable:true}`), and an `api_token` that will not resolve **skips the tool with a boot warning** rather than failing the boot — the same policy every optional component follows. Setting `account_id` and `api_token` one without the other is a boot error, since `account_id` is not a secret and a half-configured block is a mistake worth catching immediately.
-
-Three Quick Actions are deliberately not exposed: `screenshot` and `pdf` return raw bytes, which have no correct destination yet (a tool result is JSON that goes into the model's context whole, and nothing downstream truncates it), and `crawl` is asynchronous, returning a job id that must be polled.
+`browser.goto` and in-page HTTP requests are governed by the unified `net` ACL policy (including the per-agent narrowing profile `agents.<name>.net`), blocking loopback, private, link-local, and denied destinations before navigating. `browser.screenshot` saves rendered captures as media handles (and optional session scratch files) rather than streaming raw bytes into model context.
 
 ### `net` — outbound connection policy
 
-```
+```yaml
 net:
-  http:
-    allow_private: false     # default; true disables the address guard
+  default: allow             # allow | deny
+  allow_hosts: []
+  deny_hosts: []
+  allow_private: false       # default; true disables the private-address guard
+  max_conns: 0               # per-session / channel ceiling
+  channels:
+    browser:
+      deny_hosts: ["*.internal"]
 ```
 
-Governs **both** outbound HTTP paths — the `builtin:fetch` tool and the script `http.request` op — from one setting, so a deployment cannot end up with one guarded and the other not.
+Governs outbound network access **uniformly** across HTTP (`http.request`, `tools.http`, MCP Streamable HTTP), Playwright `browser.*`, sandbox shell egress, and SSH from one policy hierarchy. Named ACLs live under `profiles.net` and individual agents bind `agents.<name>.net` (a profile name or inline block), which can only **monotonically narrow** the engine-wide `net:` policy.
 
-The guard refuses connections to loopback, RFC 1918, carrier-grade NAT, link-local (which includes the cloud metadata endpoint at `169.254.169.254`), unique-local, multicast, and the reserved / special-purpose ranges. It is installed in the **dialer**, not checked when the URL is parsed, and that placement is the whole point: the check runs after DNS resolution and immediately before connect, so it sees the address actually being dialed. A check at parse time is defeated by DNS rebinding — the name is judged once and resolves somewhere else by the time the connection is made — and every redirect hop opens its own connection, so every hop is checked by construction.
+The guard refuses connections to loopback, RFC 1918, carrier-grade NAT, link-local (including `169.254.169.254`), unique-local, multicast, and reserved ranges at dial/connection time so DNS rebinding and cross-host redirects cannot bypass it. Zoned addresses (`http://[fc00::1%25en0]/`) are rejected outright and IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are unmapped before range checks.
 
-Two details worth knowing. A *zoned* address (`http://[fc00::1%25en0]/`) is refused outright and before anything else: Go's prefix matching will not match an address carrying a zone, so without an explicit denial such an address falls through every range rule and reaches a unique-local host with the guard none the wiser. And a v4-mapped v6 address (`::ffff:10.0.0.1`) is unmapped before the check, since it names the same host as its v4 form.
+**Trade-off:** guarded transports intentionally ignore `HTTP_PROXY` / `HTTPS_PROXY` so proxy tunnels cannot mask destination IPs. Note that `198.18.0.0/15` (the default fake-IP pool for Clash/mihomo and sing-box TUN mode) is blocked as a benchmarking range unless explicitly allowed.
 
-**Trade-off:** the guarded transports deliberately ignore `HTTP_PROXY` / `HTTPS_PROXY`. Behind an egress proxy the dialer connects to the *proxy*, so the guard would judge the proxy's address and the target would never be checked at all. A deployment that egresses only through a proxy will find these paths do not use it. Also note `198.18.0.0/15` is blocked as a benchmarking range, which is the default fake-IP pool for Clash/mihomo and sing-box in TUN mode — on a developer machine running either, every proxied domain resolves into it and will be refused.
-
-`allow_private: true` disables the guard entirely and logs a WARN at boot naming the risk, so it cannot be switched on silently. It exists for deployments that legitimately call an internal service; it is off by default because the guard is the only thing between a prompt-injected agent and the host's own network. The guard scopes to these two agent-controlled paths only — model, search, and browser drivers use admin-configured `base_url`s and are deliberately not covered, so an internal mirror keeps working.
+`allow_private: true` disables the private-address guard globally and logs a boot WARN naming the risk. Keep it off in untrusted deployments; model and search driver `base_url` endpoints remain administrator-configured and unaffected.
 
 ### `media` — blob store backend
 
@@ -974,9 +981,9 @@ tools:
     default: all          # all | none
     forbidden: [social_post, auto_purchase]
     overrides:
-      "builtin:fs.write": { needs_confirm: true }
+      "api:billing.charge": { needs_confirm: true }
       "mcp:github/create_issue": { needs_confirm: true }
-      "builtin:web_search":
+      "web_search":
         description: "Search the deployment's runbooks."   # verbatim replacement,
                                                            # or {prompt: } from prompts:
         params:                            # shallow-merged into parameters.properties
@@ -987,7 +994,7 @@ tools:
                                            #    parsed and read by nothing — boot warns)
 ```
 
-Overrides are baked into the registry once at boot, after every tool is registered (builtins, shell, MCP, APIs) and before any agent set is exposed. A `params` entry naming a param the schema does not declare is skipped with a warning, never an error. Policy fields apply per tool; `kind` (`read`, `write`, `destructive`) classifies side effects for hosted-mode authorization, and `permission: forbidden` removes the tool from every exposed set. `cost_level`, `user_visible` and `autonomous` are accepted, copied onto the tool, and consulted by nothing; `tools.policy.write` is likewise parsed and unused. The engine warns at boot when one is set.
+Overrides are baked into the registry once at boot, after every tool is registered (`tools.http`, MCP, External APIs) and before any agent set is exposed. A `params` entry naming a param the schema does not declare is skipped with a warning, never an error. Policy fields apply per tool; `kind` (`read`, `write`, `destructive`) classifies side effects for hosted-mode authorization, and `permission: forbidden` removes the tool from every exposed set. `cost_level`, `user_visible` and `autonomous` are accepted, copied onto the tool, and consulted by nothing; `tools.policy.write` is likewise parsed and unused. The engine warns at boot when one is set.
 
 **Reaching script-declared tools**: an override may also name a tool a loop declares with `tool.def` — see below. Those entries are not baked at boot (the tool does not exist until a chunk loads); they are resolved when the loop builds its list, against the live prompt registry, so editing a `file:`-backed prompt shows up on the next `tools.list()`. A misspelled *prompt key* is still a boot error for either kind of tool. A tool name that is neither registered nor declared by any loaded loop cannot be caught at boot, so it is logged once at boot as held for a script declaration (one informational line naming them, so a typo is visible before any agent takes a turn) and then warned about once per name the first time a loop declares its tools without claiming it.
 
@@ -999,10 +1006,11 @@ agents:
     loop: ./loop.ts
     model: default
     instructions: ./prompts/bot.md     # or {prompt: assistant_system} — see prompts:
-    capabilities: [llm.chat, memory, tools, agent.send, shell.exec, net.mail]
-    skills: [builtin:web_search, builtin:fs.read]
+    capabilities: [llm.chat, memory, tools, agent.send, net.search, shell.exec, net.mail]
+    skills: [mcp:github/search_code, web_search]
     memory: conversational     # preset, or inline
     safety: default
+    net: corp_egress                    # optional profiles.net name or inline ACL
     shell: sandboxed                    # optional
     ssh: prod_box                       # optional
     can_contact: [worker]               # ACL
@@ -1018,18 +1026,18 @@ agents:
       workflow: release-train
 ```
 
-**Capability ceiling**: `plugins.allow_capabilities` (global) ⊇ `agents.<name>.capabilities` (per-agent) ⊇ spawn-spec grants (child). You cannot delegate what you lack. If an agent omits `capabilities` it gets the defaults `[llm.chat, memory, tools, agent.send, net.http, users]` — note `net.mail`, `shell.exec`, `net.ssh` and `session.state` are *not* defaults and must be declared explicitly.
+**Capability ceiling**: `plugins.allow_capabilities` (global) ⊇ `agents.<name>.capabilities` (per-agent) ⊇ spawn-spec grants (child). You cannot delegate what you lack. If an agent omits `capabilities` it gets the defaults `[llm.chat, memory, tools, agent.send, net.http, users]` — note `net.search`, `net.browser`, `net.mail`, `shell.exec`, `net.ssh`, `files`, and `session.state` are *not* defaults and must be declared explicitly.
 
-**Capabilities are enforced at runtime**, not merely validated at boot. Each capability gates the script ops behind it: `llm.chat` → `llm.*`, `memory` → `store.*`, `tools` → `tools.*`, `apis` → `api.*`, `shell.exec` → `shell.*`, `net.ssh` → `ssh.*`, `net.http` → `http.request` and `os.env`, `net.mail` → `mail.*`, `files` → `files.*`. An agent that omits one is refused with a message naming the op, the agent and the missing capability — the op stays addressable and fails clearly rather than vanishing into an undefined-property error. `agent.send`, `agent.request` and `agent.spawn` were always enforced this way; the rest now match. `runtime.*` and `credential.get` are deliberately ungated — the first is loop machinery every agent needs, the second is already scoped by the agent's own credential list. A boot warning lists exactly what was withheld from each agent and profile. Set `plugins.enforce_capabilities: false` (default `true`) only to keep a configuration running that depended on every agent having every op.
+**Capabilities are enforced at runtime**, not merely validated at boot. Each capability gates the script ops behind it: `llm.chat` → `llm.*`, `memory` → `store.*`, `tools` → `tools.*`, `apis` → `api.*`, `shell.exec` → `shell.*`, `net.ssh` → `ssh.*`, `net.http` → `http.request` and `os.env`, `net.search` → `search.*`, `net.browser` → `browser.*`, `net.mail` → `mail.*`, `files` → `files.*`. An agent that omits one is refused with a message naming the op, the agent and the missing capability — the op stays addressable and fails clearly rather than vanishing into an undefined-property error. `agent.send`, `agent.request` and `agent.spawn` were always enforced this way; the rest now match. `runtime.*` and `credential.get` are deliberately ungated — the first is loop machinery every agent needs, the second is already scoped by the agent's own credential list. A boot warning lists exactly what was withheld from each agent and profile. Set `plugins.enforce_capabilities: false` (default `true`) only to keep a configuration running that depended on every agent having every op.
 
-**`builtin:` is the tool namespace.** Four vocabularies used to spell it — loop/plugin names, tool names, memory provider names, and the built-in memory profile — and nothing in the string said which one a name belonged to. Each now has its own spelling, so the prefix means exactly one thing:
+**Explicit separation of loops, tools, and memory.** Each kind uses its own unambiguous naming:
 
-- **tools** keep it: `builtin:web_search`, `builtin:fetch`, `builtin:browser`;
-- **loops and plugins** are `plugin:<name>`: `plugin:per_chat`, `plugin:recency`, `plugin:semantic`. This also settles the loop-versus-path question outright, since a path never begins with `plugin:` — where before a file named `per_chat` was unreachable;
+- **tools** come only from explicit code/config: script-declared `tool.def(...)` tools, `tools.http`, `mcp:<server>/<tool>`, and `api:<pkg>.<action>` (there are no built-in Go tools injected behind the loop's back);
+- **loops and plugins** are `plugin:<name>` or `package:<name>`: `plugin:per_chat`, `plugin:recency`, `plugin:semantic` (since paths never start with `plugin:`);
 - **memory providers** are bare: `sqlite`, `qdrant`, `redisvector` — the `provider:` key already says what kind of name it is;
 - the **built-in memory profile** is `conversational`, and that name is now reserved: a `profiles.memory` entry of the same name is a boot error rather than a profile that could never run.
 
-The old spellings are recognized by name rather than reported as unknown, so the error says what to write: a `loop:` of `builtin:per_chat` is answered with `loops are spelled plugin: now`, and a provider of `builtin:sqlite` with `providers are unprefixed now`. Two other mistakes are reported too — a `loop:` holding a *tool* name fails the boot with a hint naming the field it belongs in, and a `skills:` entry holding a loop name warns, because that one is otherwise silent (it matches no tool, is dropped, and the agent simply looks toolless). A `skills:` entry matching no registered tool at all is *not* reported, since a loop may legitimately list tools it declares itself with `tool.def`.
+The old `builtin:` spellings are recognized and rejected with hints explaining what to write instead (for example `builtin:per_chat` → `plugin:per_chat`, `builtin:sqlite` → `sqlite`). A `skills:` entry matching no statically registered tool is *not* flagged, because loops declare their own model-visible tools with `tool.def(...)`.
 
 **Profile extras & credentials**: `extras` is deployment-specific, read-only profile data surfaced to the loop by `agent.config()` (a `goal` block is hoisted to a top-level `goal` key; everything else lands under `extras`). Values that are *exactly* a secret reference — `${VAR}`, `${VAR:-default}`, or `cred:<service>` — are never resolved for this surface: on the configdir path they stay raw and render as opaque markers (`{env="VAR"}` / `{cred="service"}`), so no resolved secret reaches a loop (or a spawned child); a string that merely embeds a reference (`prefix-${VAR}`) is an ordinary literal and expands as usual. `credentials` is the allow-list for `credential.get()`: an agent can only fetch a stored secret it names here; empty or missing = no access. Both fields apply to spawn profiles too and reach every child.
 

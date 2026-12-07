@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { errorMessage } from '@/api/client'
 import { Banner, Button, Field, Input, Modal } from '@/components/ui'
 import { t } from '@/i18n'
@@ -19,6 +19,14 @@ export function NewPackageDialog({
   const [file, setFile] = useState('init.ts')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setName('')
+    setFile('init.ts')
+    setError('')
+    setBusy(false)
+  }, [open])
 
   const submit = async () => {
     const pkg = name.trim()
@@ -116,6 +124,13 @@ export function NewFileDialog({
   const [file, setFile] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setFile('')
+    setError('')
+    setBusy(false)
+  }, [open])
 
   const submit = async () => {
     const scriptFile = normalizeScriptFilename(file)

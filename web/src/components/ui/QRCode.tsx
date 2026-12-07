@@ -1,7 +1,17 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { encodeQR } from '@/lib/qr'
 
-export function QRCode({ value, size = 148, label }: { value: string; size?: number; label?: string }) {
+export function QRCode({
+  value,
+  size = 148,
+  label,
+  fallback = null,
+}: {
+  value: string
+  size?: number
+  label?: string
+  fallback?: ReactNode
+}) {
   const matrix = useMemo(() => {
     try {
       return encodeQR(value)
@@ -10,7 +20,7 @@ export function QRCode({ value, size = 148, label }: { value: string; size?: num
     }
   }, [value])
 
-  if (!matrix) return null
+  if (!matrix) return fallback
   const quiet = 4
   const dim = matrix.length + quiet * 2
   const paths: string[] = []

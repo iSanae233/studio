@@ -61,5 +61,13 @@
   "shell.window.maximise": "Maximise",
   "shell.window.restore": "Restore down",
   "shell.window.close": "Close",
-  "shell.updateAvailable": "Update {version}"
+  "shell.updateAvailable": "Update {version}",
+  "shell.signOut": "Sign out",
+  "shell.cloudConsole": "Cloud Console",
+  "shell.billing": "Billing",
+  "shell.adminPanel": "Admin Panel",
+  "shell.virtualCells": "Virtual Cells",
+  "shell.cells": "Cells",
+  "shell.adminInspection": "Admin inspection",
+  "shell.backToVirtualCells": "Back to Virtual Cells"
 }

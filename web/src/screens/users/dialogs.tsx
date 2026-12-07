@@ -1,9 +1,9 @@
 // The Users screen's two modals: the per-person model and instruction layer,
 // and the registration invite that is shown exactly once.
-import { useRef, useState, useMemo } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
 import { Download, Save, Upload } from 'lucide-react'
 import { errorMessage } from '@/api/client'
-import type { BundleImportReport, Invite, Profile } from '@/api/types'
+import type { BundleImportReport, Invite, Profile, UserSettings } from '@/api/types'
 import { Banner, Button, CopyButton, Field, Input, Modal, Select, Textarea } from '@/components/ui'
 import { t } from '@/i18n'
 import { downloadBlob, orDash, shortID } from '@/lib/format'
@@ -17,24 +17,38 @@ export function SettingsDialog({ profile, onClose, onSaved }: { profile: Profile
   const alive = useAlive()
   const [model, setModel] = useState(profile.model ?? '')
   const [instructions, setInstructions] = useState(profile.instructions_append ?? '')
+  const [fallbackModels, setFallbackModels] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (catalog.models && catalog.models.length > 0) return
+    const ctl = new AbortController()
+    client
+      .models(ctl.signal)
+      .then((res) => {
+        if (!ctl.signal.aborted) setFallbackModels((res.models ?? []).map((m) => m.name))
+      })
+      .catch(() => {})
+    return () => ctl.abort()
+  }, [client, catalog.models])
 
   // A model that has since left the registry stays selectable, so opening the
   // dialog never silently changes what the profile runs on.
   const models = useMemo(() => {
-    const list = [...(catalog.models ?? [])]
+    const source = catalog.models && catalog.models.length > 0 ? catalog.models : fallbackModels
+    const list = [...source]
     if (profile.model && !list.includes(profile.model)) list.push(profile.model)
     return list
-  }, [catalog.models, profile.model])
+  }, [catalog.models, fallbackModels, profile.model])
 
   const save = async () => {
     setSaving(true)
     setError('')
     try {
-      // Both fields are always sent: an empty string clears the override,
-      // which is what "(agent default)" and an emptied layer mean.
-      await client.setUserSettings(profile.user_id, { model, instructions_append: instructions })
+      const payload: UserSettings = { instructions_append: instructions }
+      if (model !== (profile.model ?? '')) payload.model = model
+      await client.setUserSettings(profile.user_id, payload)
     } catch (err) {
       if (alive.current) {
         setError(errorMessage(err))
@@ -71,7 +85,7 @@ export function SettingsDialog({ profile, onClose, onSaved }: { profile: Profile
         <Field label={t('users.settings.instructions')} hint={t('users.settings.instructionsHint')}>
           <Textarea mono rows={8} value={instructions} onChange={(e) => setInstructions(e.target.value)} disabled={saving} />
         </Field>
-        <Banner tone="danger">{error}</Banner>
+        {error && <Banner tone="danger">{error}</Banner>}
       </div>
     </Modal>
   )
@@ -82,6 +96,7 @@ export function InviteDialog({ invite, onClose }: { invite: Invite | null; onClo
   return (
     <Modal
       open
+      dismissable={false}
       onClose={onClose}
       width={520}
       title={t('users.inviteDialog.title')}
@@ -258,15 +273,26 @@ export function ImportBundleDialog({ onClose, onImported }: { onClose: () => voi
         </Field>
         {error && <Banner tone="danger">{error}</Banner>}
         {report && (
-          <Banner tone="success">
-            {t('users.bundle.importSummary', {
-              identities: report.identities,
-              memory: report.memory_rows,
-              files: report.files,
-              credentials: report.credentials,
-              groups: report.groups_added,
-              dropped: report.vectors_dropped ?? 0,
-            })}
+          <Banner tone={((report.groups_skipped?.length ?? 0) > 0 || (report.credentials_skipped ?? 0) > 0) ? 'warning' : 'success'}>
+            <div>
+              {t('users.bundle.importSummary', {
+                identities: report.identities,
+                memory: report.memory_rows,
+                files: report.files,
+                credentials: report.credentials,
+                groups: report.groups_added,
+                dropped: report.vectors_dropped ?? 0,
+              })}
+            </div>
+            {((report.groups_skipped?.length ?? 0) > 0 || (report.credentials_skipped ?? 0) > 0) && (
+              <div className="mt-1 text-xs">
+                {t('users.bundle.importSkipped', {
+                  groupsSkipped: report.groups_skipped?.length ?? 0,
+                  credentialsSkipped: report.credentials_skipped ?? 0,
+                })}
+                {(report.groups_skipped?.length ?? 0) > 0 && ` (${report.groups_skipped!.join(', ')})`}
+              </div>
+            )}
           </Banner>
         )}
       </div>

@@ -48,7 +48,7 @@ sandclave tools import-openapi openapi.yaml -out tools.yaml \
 
 ## 2. MCP 服务器
 
-任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，并与 `http.request`、`builtin:fetch` 受同一套地址防护约束。
+任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，并与 `http.request`、`tools.http` 受同一套地址防护约束。
 
 ## 3. 渠道桥接
 
@@ -113,14 +113,14 @@ prelude_api: 2
 files: [greeting.ts]
 ```
 
-没有 manifest 时，`*.ts` 和 `*.js` 按字典序加载。包是源码组合，不是隔离模块：它们共用会话的 Goja VM 状态和能力集（这些仍由智能体控制）。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。需要隔离的可复用集成，就在 `apis` 下配置 TypeScript/JS 或 `wazero` Wasm 模块，循环里用 `api.*` 调用。
+没有 manifest 时，`*.ts` 和 `*.js` 按字典序加载。包是源码组合，不是隔离模块：它们共用会话的 QuickJS-NG VM 状态和能力集（这些仍由智能体控制）。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。需要隔离的可复用集成，就在 `apis` 下配置 TypeScript/JS 或 `wazero` Wasm 模块，循环里用 `api.*` 调用。
 
 ## 5. 哪些还得靠 Go
 
 编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
 
 - 新型号厂商走 OpenAI 兼容端点（`provider: openai` + `base_url`）；
-- 新的搜索/API 提供方，用 MCP、外部 API（Goja 里的 `apis.*` 或 `wazero` Wasm），或声明式 HTTP 工具；
+- 新的搜索/API 提供方，用 MCP、外部 API（QuickJS-NG 里的 `apis.*` 或 `wazero` Wasm），或声明式 HTTP 工具；
 - 新聊天平台走 bridge；
 - 共享策略写成 TypeScript/JS 包；
 - 不想重新编译又要做审核，就用分类器提示词加标签策略，或挂一个 `safety.script_filters` 钩子。
@@ -179,7 +179,7 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 | --- | --- | --- | --- |
 | `safety.ingress` | 过滤器 | Go，核心掌管 | 在循环看到消息之前运行；可以丢弃消息、跳过本轮，或改写文本。基线过滤器里只有 `affect-guard` 会丢弃，而 `classifier:<name>` 与 `script:<name>` 过滤器可以拦截或重定向。 |
 | `safety.egress` | 过滤器 | Go，核心掌管 | 在回复送达渠道之前运行；可以丢弃回复（可附带由核心撰写的兜底文案）。 |
-| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 每个进程一个 Goja VM 状态。读取消息并返回会话地址。路由处理器只能调用 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 和 `log`，其他一律按名称拒绝。 |
+| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 每个进程一个 QuickJS-NG VM 状态。读取消息并返回会话地址。路由处理器只能调用 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 和 `log`，其他一律按名称拒绝。 |
 
 ### 脚本按约定调用的名字
 

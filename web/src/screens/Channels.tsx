@@ -605,8 +605,8 @@ export default function Channels() {
           <EmptyState
             title={t('channels.emptyTitle')}
             guidance={t('channels.emptyGuidance')}
-            actionLabel={t('channels.emptyAction')}
-            onAction={() => openEditor(null)}
+            actionLabel={editable ? t('channels.emptyAction') : undefined}
+            onAction={editable ? () => openEditor(null) : undefined}
           />
         ) : (
           <Panel flush className="overflow-x-auto">
@@ -651,7 +651,7 @@ export default function Channels() {
                           label={t('channels.deleteNamed', { name: title })}
                           tone="danger"
                           loading={deleting === ch.index}
-                          disabled={deleting !== null}
+                          disabled={!editable || deleting !== null}
                           onClick={() => remove(ch)}
                         />
                       </div>
@@ -670,6 +670,7 @@ export default function Channels() {
           key={editing.existing ? editing.existing.index : `new-${editing.mode ?? 'default'}`}
           existing={editing.existing}
           initialProvisionMode={editing.mode}
+          editable={editable}
           agents={data.agents}
           runtimeOnlyAgents={data.runtimeOnlyAgents}
           mtime={data.list.mtime}

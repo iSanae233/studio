@@ -24,5 +24,6 @@
   "logs.connecting": "connecting…",
   "logs.streaming": "streaming · {url}",
   "logs.reconnecting": "{message} · reconnecting in {seconds}s",
-  "logs.endedReconnecting": "stream ended · reconnecting in {seconds}s"
+  "logs.endedReconnecting": "stream ended · reconnecting in {seconds}s",
+  "logs.streamStopped": "stream unavailable · {message}"
 }

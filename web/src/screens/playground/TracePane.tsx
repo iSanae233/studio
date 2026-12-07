@@ -114,10 +114,11 @@ export function TracePane({
   const [scrubStep, setScrubStep] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
 
+  const firstKey = events && events.length > 0 ? eventKey(events[0]) : ''
   useEffect(() => {
     setScrubStep(null)
     setPlaying(false)
-  }, [scope])
+  }, [scope, events === null, firstKey])
 
   const total = events?.length ?? 0
   useEffect(() => {

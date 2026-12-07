@@ -3,19 +3,20 @@
 // app on Windows the command bar is also the window's title bar.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUpCircle, BookOpen, Check, ChevronDown, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCw, Search, Settings, Sun } from 'lucide-react'
+import { ArrowUpCircle, BookOpen, Check, ChevronDown, ExternalLink, Keyboard, Lock, LogOut, Moon, PanelLeft, Plus, RotateCw, Search, ShieldAlert, Settings, Sun, X } from 'lucide-react'
 import { Dot, IconButton, Kbd, Logo, StatusChip, cx } from '@/components/ui'
 import { MOD, SECTIONS, digitShortcut, navForPath, sectionKey, visibleNav } from '@/nav'
 import { useAppearance, useResolvedMode } from '@/state/appearance'
 import { useConnections } from '@/state/connections'
 import { useSession } from '@/state/session'
-import { useUI } from '@/state/ui'
+import { confirmDiscardIfDirty, useUI } from '@/state/ui'
 import { useUpdater } from '@/state/updater'
 import { humanDuration, shortID } from '@/lib/format'
 import { t } from '@/i18n'
 import { LanguageToggle } from './LanguageToggle'
 import { WindowControls, useWindowDrag } from './WindowControls'
 import { useDesktopShell, useDesktopVersion, useFramelessWindow } from '@/lib/desktop'
+import { cloudLogout } from '@/lib/cloudBridge'
 
 const APP_VERSION = '0.1.0'
 
@@ -73,6 +74,7 @@ function ConnectionMenu() {
   const switchTo = async (name: string) => {
     setOpen(false)
     if (name === active) return
+    if (!(await confirmDiscardIfDirty())) return
     useConnections.getState().select(name)
     useSession.getState().disconnect()
     // A profile with a token reconnects at once; without one the welcome
@@ -122,10 +124,13 @@ function ConnectionMenu() {
             className={item}
             onClick={() => {
               setOpen(false)
-              // Keep the saved profiles; only the active mirror is cleared so
-              // the welcome screen starts blank.
-              useConnections.getState().clearActive()
-              useSession.getState().disconnect()
+              void confirmDiscardIfDirty().then((ok) => {
+                if (!ok) return
+                // Keep the saved profiles; only the active mirror is cleared so
+                // the welcome screen starts blank.
+                useConnections.getState().clearActive()
+                useSession.getState().disconnect()
+              })
             }}
           >
             <Plus className="size-4 text-muted" /> {t('shell.useAnotherConnection')}
@@ -133,7 +138,17 @@ function ConnectionMenu() {
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/settings') }}>
             <Settings className="size-4 text-muted" /> {t('shell.connectionSettings')}
           </button>
-          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); useSession.getState().lock() }}>
+          <button
+            type="button"
+            role="menuitem"
+            className={item}
+            onClick={() => {
+              setOpen(false)
+              void confirmDiscardIfDirty().then((ok) => {
+                if (ok) useSession.getState().lock()
+              })
+            }}
+          >
             <Lock className="size-4 text-muted" /> {t('shell.lockForgetToken')}
           </button>
         </div>
@@ -151,6 +166,8 @@ function TopBar() {
   const setPalette = useUI((s) => s.setPalette)
   const setShortcuts = useUI((s) => s.setShortcuts)
   const embedded = useUI((s) => s.embedded)
+  const cloudSession = useUI((s) => s.cloudSession)
+  const cloudManaged = embedded || Boolean(cloudSession)
   const desktop = useDesktopShell()
   const updateStatus = useUpdater((s) => s.status)
   const dismissedVersion = useUpdater((s) => s.dismissedVersion)
@@ -199,25 +216,76 @@ function TopBar() {
           <Kbd>{MOD}+K</Kbd>
         </button>
         {desktop && updateStatus?.update_available && updateStatus.latest_version && updateStatus.latest_version !== dismissedVersion && (
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            className="hidden h-[30px] items-center gap-1.5 rounded-ctl border border-accent/40 bg-tone-accent px-2.5 text-xs font-medium text-accent transition hover:border-accent sm:inline-flex"
-            title={t('shell.updateAvailable', { version: updateStatus.latest_version })}
-          >
-            <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">{t('shell.updateAvailable', { version: updateStatus.latest_version })}</span>
-          </button>
+          <div className="hidden h-[30px] items-center overflow-hidden rounded-ctl border border-accent/40 bg-tone-accent text-xs font-medium text-accent transition hover:border-accent sm:inline-flex">
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              className="inline-flex h-full items-center gap-1.5 pl-2.5 pr-1.5 hover:bg-hover/40"
+              title={t('shell.updateAvailable', { version: updateStatus.latest_version })}
+            >
+              <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{t('shell.updateAvailable', { version: updateStatus.latest_version })}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => useUpdater.getState().dismiss(updateStatus.latest_version!)}
+              aria-label={t('common.dismiss')}
+              title={t('common.dismiss')}
+              className="inline-flex h-full items-center px-1.5 hover:bg-hover/60"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
         )}
-        {!embedded && <ConnectionMenu />}
+        {!cloudManaged && <ConnectionMenu />}
+        {cloudSession && !embedded && (
+          <div className="hidden items-center gap-1 rounded-ctl border border-line bg-bg px-1 py-0.5 text-xs sm:inline-flex">
+            <a
+              href={cloudSession.returnTo}
+              className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium text-text hover:bg-hover"
+            >
+              <span>
+                {cloudSession.scope === 'host_admin'
+                  ? t('shell.adminPanel')
+                  : cloudSession.scope === 'cell_inspect'
+                    ? t('shell.virtualCells')
+                    : t('shell.cloudConsole')}
+              </span>
+              <ExternalLink className="size-3 text-muted" />
+            </a>
+            {cloudSession.scope === 'studio' && (
+              <a href="/app/billing" className="rounded px-2 py-1 text-muted hover:bg-hover hover:text-text">
+                {t('shell.billing')}
+              </a>
+            )}
+            {cloudSession.scope === 'host_admin' && (
+              <a href="/admin/cells" className="rounded px-2 py-1 text-muted hover:bg-hover hover:text-text">
+                {t('shell.cells')}
+              </a>
+            )}
+          </div>
+        )}
         <LanguageToggle />
         <div className="flex items-center">
           <IconButton icon={BookOpen} label={t('shell.withShortcut', { label: t('nav.docs'), key: 'F1' })} onClick={() => navigate('/docs')} />
           <IconButton icon={Keyboard} label={t('shell.withShortcut', { label: t('shell.shortcuts'), key: '?' })} onClick={() => setShortcuts(true)} />
           <IconButton icon={mode === 'light' ? Moon : Sun} label={t('shell.toggleTheme')} onClick={toggleTheme} />
           <IconButton icon={Settings} label={t('nav.settings')} onClick={() => navigate('/settings')} />
+          {cloudSession && !embedded && (
+            <IconButton
+              icon={LogOut}
+              label={t('shell.signOut')}
+              onClick={() => {
+                useUI.getState().setCloudSession(null)
+                useSession.getState().lock()
+                void cloudLogout().then(() => {
+                  window.location.assign('/')
+                })
+              }}
+            />
+          )}
         </div>
-        {!embedded && <WindowControls />}
+        {!cloudManaged && <WindowControls />}
       </div>
     </header>
   )
@@ -333,9 +401,23 @@ function StatusBar() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  const cloudSession = useUI((s) => s.cloudSession)
+  const embedded = useUI((s) => s.embedded)
   return (
     <div className="flex h-full flex-col bg-bg">
       <TopBar />
+      {cloudSession && !embedded && cloudSession.scope === 'cell_inspect' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-tone-warning px-3 py-1.5 text-xs text-warning">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="size-3.5 shrink-0" />
+            <span className="font-medium">{t('shell.adminInspection')}</span>
+            <span className="font-mono">{t('shell.cell', { id: cloudSession.cellId })}</span>
+          </div>
+          <a href="/admin/cells" className="font-medium underline hover:opacity-80">
+            {t('shell.backToVirtualCells')}
+          </a>
+        </div>
+      )}
       <div className="flex min-h-0 flex-1">
         <Rail />
         <main className="min-w-0 flex-1 overflow-hidden">{children}</main>

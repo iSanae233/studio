@@ -9,6 +9,7 @@ import type { MediaPart } from '@/api/types'
 import { Button, Page, Panel, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
+import { useSession } from '@/state/session'
 import { toast } from '@/state/ui'
 import { ChatPane, type ChatPaneHandle } from './ChatPane'
 import { ComparePane } from './ComparePane'
@@ -26,6 +27,7 @@ export const SUBTITLE_KEY = 'playground.subtitle'
 type RightTab = 'trace' | 'replay' | 'compare'
 
 export function Workspace({ client, agents, reloadAgents }: { client: Client; agents: string[]; reloadAgents: () => void }) {
+  const isCellMode = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   const [params, setParams] = useSearchParams()
   const wanted = params.get('agent') ?? ''
 
@@ -36,6 +38,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState<MediaPart[]>([])
   const [rightTab, setRightTab] = useState<RightTab>('trace')
+  const [replayVisited, setReplayVisited] = useState(false)
   const [scenarioYAML, setScenarioYAML] = useState('')
   const [yamlTouched, setYamlTouched] = useState(false)
   const [runs, setRuns] = useState<PlaygroundRun[]>([])
@@ -43,14 +46,16 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const [compareB, setCompareB] = useState('')
   const chat = useRef<ChatPaneHandle>(null)
 
-  // A runtime without the identity layer just offers no suggestions.
+  // A runtime without the identity layer (or in virtual cell mode) offers no act-as picker.
   const users = useAsync(
     (signal) =>
-      client.users(signal).then(
-        (l) => (l.users ?? []).map((u) => u.user_id),
-        () => [] as string[],
-      ),
-    [client],
+      isCellMode
+        ? Promise.resolve([] as string[])
+        : client.users(signal).then(
+            (l) => (l.users ?? []).map((u) => u.user_id),
+            () => [] as string[],
+          ),
+    [client, isCellMode],
   )
 
   // The address bar can change under the open screen (a "chat with" link, the
@@ -109,7 +114,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   }
 
   const openReplayTab = () => {
-    if (!yamlTouched || scenarioYAML.trim() === '') {
+    setReplayVisited(true)
+    if (!yamlTouched && scenarioYAML.trim() === '') {
       const next = s.events && s.events.length > 0 ? traceToScenarioYAML(agent, s.messages, s.events) : starterScenarioYAML(agent)
       setScenarioYAML(next)
     }
@@ -117,6 +123,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   }
 
   const exportThreadToReplay = () => {
+    setReplayVisited(true)
     seedScenarioFromThread()
     setRightTab('replay')
   }
@@ -160,6 +167,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             actAs={actAs}
             onActAs={setActAs}
             userIDs={users.data ?? []}
+            showActAs={!isCellMode}
           />
         }
         center={
@@ -208,19 +216,21 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
                   onExportScenario={exportThreadToReplay}
                 />
               )}
-              {rightTab === 'replay' && (
-                <ReplayPane
-                  client={client}
-                  agent={agent}
-                  yaml={scenarioYAML || starterScenarioYAML(agent)}
-                  onYaml={(v) => {
-                    setYamlTouched(true)
-                    setScenarioYAML(v)
-                  }}
-                  hasThreadEvents={(s.events?.length ?? 0) > 0}
-                  onSeedFromThread={seedScenarioFromThread}
-                  onRunRecorded={recordRun}
-                />
+              {(replayVisited || rightTab === 'replay') && (
+                <div className={rightTab === 'replay' ? 'h-full min-h-0' : 'hidden'}>
+                  <ReplayPane
+                    client={client}
+                    agent={agent}
+                    yaml={yamlTouched ? scenarioYAML : scenarioYAML || starterScenarioYAML(agent)}
+                    onYaml={(v) => {
+                      setYamlTouched(true)
+                      setScenarioYAML(v)
+                    }}
+                    hasThreadEvents={(s.events?.length ?? 0) > 0}
+                    onSeedFromThread={seedScenarioFromThread}
+                    onRunRecorded={recordRun}
+                  />
+                </div>
               )}
               {rightTab === 'compare' && (
                 <ComparePane runs={runs} baseId={compareA} candId={compareB} onSelectBase={setCompareA} onSelectCand={setCompareB} />

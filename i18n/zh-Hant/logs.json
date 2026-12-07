@@ -24,5 +24,6 @@
   "logs.connecting": "連線中…",
   "logs.streaming": "接收中 · {url}",
   "logs.reconnecting": "{message} · {seconds} 秒後重連",
-  "logs.endedReconnecting": "串流已結束 · {seconds} 秒後重連"
+  "logs.endedReconnecting": "串流已結束 · {seconds} 秒後重連",
+  "logs.streamStopped": "日誌串流無法使用 · {message}"
 }

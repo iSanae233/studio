@@ -3,7 +3,7 @@
 // and the usual IDE keys. Language intelligence for TypeScript/JS loops
 // (diagnostics, completion, hover) is supplied by the caller through `extensions`.
 import { useEffect, useRef, useState } from 'react'
-import { Compartment, EditorSelection, EditorState, RangeSetBuilder, type ChangeSpec, type Extension } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, RangeSetBuilder, Transaction, type ChangeSpec, type Extension } from '@codemirror/state'
 import {
   Decoration,
   EditorView,
@@ -356,7 +356,7 @@ export function CodeEditor({
     if (!host.current) return
     const c = compartments.current
     const state = EditorState.create({
-      doc: value,
+      doc: value.replace(/\r\n?/g, '\n'),
       extensions: [
         lineNumbers(),
         highlightActiveLineGutter(),
@@ -436,8 +436,12 @@ export function CodeEditor({
     const current = v.state.doc.toString()
     // The document always uses \n; a value that differs only in its line
     // endings (a file saved on Windows) is the same text, not an edit to apply.
-    if (value.replace(/\r\n?/g, '\n') !== current) {
-      v.dispatch({ changes: { from: 0, to: current.length, insert: value } })
+    const normalized = value.replace(/\r\n?/g, '\n')
+    if (normalized !== current) {
+      v.dispatch({
+        changes: { from: 0, to: current.length, insert: normalized },
+        annotations: Transaction.addToHistory.of(false),
+      })
     }
   }, [value])
 

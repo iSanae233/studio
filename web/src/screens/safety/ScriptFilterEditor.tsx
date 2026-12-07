@@ -7,6 +7,8 @@ import type { SafetyList, SafetyScriptFilter } from '@/api/types'
 import { Button, Checkbox, Field, Input, Modal, Select } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
+import { useSession } from '@/state/session'
+import { confirm } from '@/state/ui'
 import {
   SCRIPT_FAIL_ACTIONS,
   SCRIPT_FILTER_STARTER,
@@ -36,7 +38,11 @@ export function ScriptFilterEditor({
   reload: () => Promise<void>
 }) {
   const creating = existing === null
-  const [form, setForm] = useState<ScriptFilterForm>(() => scriptFilterForm(existing))
+  const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
+  const [form, setForm] = useState<ScriptFilterForm>(() => {
+    const initial = scriptFilterForm(existing)
+    return isVirtualCell && !initial.file ? { ...initial, useFile: false } : initial
+  })
   const set = <K extends keyof ScriptFilterForm>(key: K, value: ScriptFilterForm[K]) => setForm((f) => ({ ...f, [key]: value }))
   const text = (key: { [K in keyof ScriptFilterForm]: ScriptFilterForm[K] extends string ? K : never }[keyof ScriptFilterForm]) => ({
     value: form[key],
@@ -52,6 +58,21 @@ export function ScriptFilterEditor({
     reload,
   })
   const busy = actions.busy !== ''
+
+  const useFileMode = !isVirtualCell && form.useFile
+
+  const replaceWithStarter = async () => {
+    if (form.source.trim() !== '' && form.source !== SCRIPT_FILTER_STARTER) {
+      const ok = await confirm({
+        title: t('safety.script.starterConfirmTitle'),
+        message: t('safety.script.starterConfirmMessage'),
+        confirmLabel: t('safety.script.starterButton'),
+        danger: true,
+      })
+      if (!ok) return
+    }
+    set('source', SCRIPT_FILTER_STARTER)
+  }
 
   return (
     <Modal
@@ -79,22 +100,24 @@ export function ScriptFilterEditor({
         </div>
 
         <Field
-          label={form.useFile ? t('safety.script.filePath') : t('safety.script.source')}
-          hint={form.useFile ? t('safety.script.fileHint') : t('safety.script.sourceHint')}
+          label={useFileMode ? t('safety.script.filePath') : t('safety.script.source')}
+          hint={useFileMode ? t('safety.script.fileHint') : t('safety.script.sourceHint')}
         >
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
-            <Checkbox
-              checked={form.useFile}
-              onChange={(v) => set('useFile', v)}
-              label={t('safety.script.useFileToggle')}
-            />
-            {!form.useFile && (
-              <Button size="sm" icon={FileCode2} onClick={() => set('source', SCRIPT_FILTER_STARTER)}>
+            {!isVirtualCell && (
+              <Checkbox
+                checked={form.useFile}
+                onChange={(v) => set('useFile', v)}
+                label={t('safety.script.useFileToggle')}
+              />
+            )}
+            {!useFileMode && (
+              <Button size="sm" icon={FileCode2} onClick={() => void replaceWithStarter()}>
                 {t('safety.script.starterButton')}
               </Button>
             )}
           </div>
-          {form.useFile ? (
+          {useFileMode ? (
             <Input mono {...text('file')} placeholder="./filters/pii_mask.ts" />
           ) : (
             <CodeEditor

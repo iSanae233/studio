@@ -95,7 +95,7 @@
   "users.bundle.exportSubtitle": "下載包含使用者資料、連結帳號、記憶列、工作區檔案與憑證的 .zip 封存。",
   "users.bundle.downloadZip": "下載 .zip",
   "users.bundle.publicKey": "X25519 公鑰（選填）",
-  "users.bundle.publicKeyHint": "用於密封已儲存憑證的 Base64 32 位元組 X25519 公鑰；留空則匯出未加密封裝。",
+  "users.bundle.publicKeyHint": "用於密封已儲存憑證的 Base64 32 位元組 X25519 公鑰；留空將省略憑證（遮罩匯出）。",
   "users.bundle.publicKeyPlaceholder": "選填 · Base64 X25519 公鑰",
   "users.bundle.importTitle": "匯入遷移封裝",
   "users.bundle.importSubtitle": "上傳從另一個單元匯出的使用者遷移封裝 .zip。",
@@ -109,7 +109,10 @@
   "users.bundle.privateKeyHint": "僅當匯出的遷移封裝使用 X25519 公鑰密封憑證時才需要填寫。",
   "users.bundle.privateKeyPlaceholder": "選填 · Base64 X25519 私鑰",
   "users.bundle.importSummary": "已匯入 {identities} 個連結帳號、{memory} 筆記憶、{files} 個檔案、{credentials} 項憑證、{groups} 個群組（捨棄向量：{dropped}）。",
+  "users.bundle.importSkipped": "已略過 {groupsSkipped} 個群組與 {credentialsSkipped} 項憑證。",
   "users.bundle.importedToast": "已匯入遷移封裝",
   "users.trust.verified": "已驗證",
-  "users.trust.unverified": "未驗證"
+  "users.trust.unverified": "未驗證",
+  "users.trust.asserted": "聲明（asserted）",
+  "users.trust.system": "系統（system）"
 }

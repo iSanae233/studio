@@ -6,6 +6,7 @@ import type { Client } from '@/api/client'
 import type { MemoryList, MemoryProfile } from '@/api/types'
 import { Button, Checkbox, ComboInput, Field, IconButton, Input, Modal, Select } from '@/components/ui'
 import { t } from '@/i18n'
+import { useSession } from '@/state/session'
 import { EditorFooter, EditorNotice, useEditorActions } from '../safety/parts'
 import { STORE_SCOPES, buildProfileDraft, profileForm, storeRow, type ProfileForm, type StoreRow } from './helpers'
 
@@ -26,6 +27,7 @@ export function ProfileEditor({
   reload: () => Promise<void>
 }) {
   const creating = existing === null
+  const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   const backends = (list.backends ?? []).map((b) => b.name)
   const [form, setForm] = useState<ProfileForm>(() => profileForm(existing, backends))
   const set = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -33,7 +35,7 @@ export function ProfileEditor({
     setForm((f) => ({ ...f, stores: f.stores.map((s, at) => (at === i ? { ...s, ...patch } : s)) }))
 
   const actions = useEditorActions<ReturnType<typeof buildProfileDraft>, MemoryList>({
-    build: () => buildProfileDraft(form),
+    build: () => buildProfileDraft(form, { virtualCell: isVirtualCell }),
     validate: (d) => client.validateMemory({ kind: 'profile', creating, profile: d }),
     save: (d) => client.saveMemoryProfile(d.name, creating, d, list.mtime),
     validText: () => t('memory.profile.validText'),
@@ -111,20 +113,24 @@ export function ProfileEditor({
                     value={s.scope}
                     onChange={(v) => setStore(i, { scope: v })}
                     options={STORE_SCOPES.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
-                    disabled={s.pool.trim() !== ''}
+                    disabled={!isVirtualCell && s.pool.trim() !== ''}
                     aria-label={t('memory.store.scopeAria')}
                     title={t('memory.store.scopeTitle')}
                   />
-                  <Input
-                    mono
-                    className="w-[150px]"
-                    value={s.pool}
-                    onChange={(e) => setStore(i, { pool: e.target.value })}
-                    placeholder={t('memory.store.poolPlaceholder')}
-                    aria-label={t('memory.store.poolAria')}
-                    title={t('memory.store.poolTitle')}
-                  />
-                  <Checkbox checked={s.localityOk} onChange={(v) => setStore(i, { localityOk: v })} label={t('memory.store.localityOk')} />
+                  {!isVirtualCell && (
+                    <>
+                      <Input
+                        mono
+                        className="w-[150px]"
+                        value={s.pool}
+                        onChange={(e) => setStore(i, { pool: e.target.value })}
+                        placeholder={t('memory.store.poolPlaceholder')}
+                        aria-label={t('memory.store.poolAria')}
+                        title={t('memory.store.poolTitle')}
+                      />
+                      <Checkbox checked={s.localityOk} onChange={(v) => setStore(i, { localityOk: v })} label={t('memory.store.localityOk')} />
+                    </>
+                  )}
                 </div>
               </div>
             ))}
@@ -153,7 +159,13 @@ export function ProfileEditor({
             <Select mono value={form.embedModel} onChange={(v) => set('embedModel', v)} placeholder={t('common.none')} options={list.models ?? []} />
           </Field>
           <Field label={t('memory.profile.rerankModel')} hint={t('memory.profile.rerankHint')}>
-            <Select mono value={form.rerankModel} onChange={(v) => set('rerankModel', v)} placeholder={t('common.none')} options={list.rerank_models ?? []} />
+            <Select
+              mono
+              value={form.rerankModel}
+              onChange={(v) => setForm((f) => ({ ...f, rerankModel: v, oversample: v === '' ? '' : f.oversample }))}
+              placeholder={t('common.none')}
+              options={list.rerank_models ?? []}
+            />
           </Field>
           {form.rerankModel !== '' && (
             <Field label={t('memory.profile.oversample')} hint={t('memory.profile.oversampleHint')}>

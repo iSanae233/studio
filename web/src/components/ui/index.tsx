@@ -1,13 +1,16 @@
 // The component kit. Every screen is built from these, so spacing, radii and
 // tones stay consistent.
 import {
+  cloneElement,
   forwardRef,
+  isValidElement,
   useEffect,
   useId,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type ReactElement,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -359,18 +362,22 @@ export function Select({ value, onChange, options, placeholder, mono, className,
 }
 
 /** A text input that suggests from a list but accepts anything (ids, uuids). */
+export type ComboOption = string | { value: string; label?: string }
+
 export function ComboInput({
   options,
   ...rest
-}: InputProps & { options: string[] }) {
+}: InputProps & { options: ReadonlyArray<ComboOption> }) {
   const id = useId()
   return (
     <>
       <Input list={id} {...rest} />
       <datalist id={id}>
-        {options.map((o) => (
-          <option key={o} value={o} />
-        ))}
+        {options.map((o) => {
+          const val = typeof o === 'string' ? o : o.value
+          const lbl = typeof o === 'string' ? undefined : o.label
+          return <option key={val} value={val} label={lbl} />
+        })}
       </datalist>
     </>
   )
@@ -463,10 +470,32 @@ export function Field({
   children: ReactNode
   className?: string
 }) {
+  const autoId = useId()
+  let control = children
+  let labelFor: string | undefined
+  if (isValidElement(children)) {
+    const props = children.props as { id?: string }
+    const isLabelable =
+      children.type === Input ||
+      children.type === Textarea ||
+      children.type === Select ||
+      children.type === ComboInput ||
+      children.type === 'input' ||
+      children.type === 'textarea' ||
+      children.type === 'select'
+    if (props.id) {
+      labelFor = props.id
+    } else if (isLabelable) {
+      labelFor = autoId
+      control = cloneElement(children as ReactElement<{ id?: string }>, { id: autoId })
+    }
+  }
   return (
     <div className={cx('flex min-w-0 flex-col gap-1', className)}>
-      <span className="text-xs font-medium text-muted">{label}</span>
-      {children}
+      <label htmlFor={labelFor} className="text-xs font-medium text-muted">
+        {label}
+      </label>
+      {control}
       {error ? <span className="text-xs text-danger">{error}</span> : hint ? <span className="text-xs leading-snug text-faint">{hint}</span> : null}
     </div>
   )
@@ -889,9 +918,21 @@ export function Table<R>({
             <tr
               key={rowKey(row, i)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              onKeyDown={
+                onRowClick
+                  ? (e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return
+                      const target = e.target as HTMLElement | null
+                      if (target && target !== e.currentTarget && target.closest('button, a, input, select, textarea')) return
+                      e.preventDefault()
+                      onRowClick(row)
+                    }
+                  : undefined
+              }
               className={cx(
                 'border-b border-line/70 last:border-b-0',
-                onRowClick && 'cursor-pointer hover:bg-hover',
+                onRowClick && 'cursor-pointer hover:bg-hover focus:bg-hover focus:outline-none',
                 selected?.(row) && 'bg-hover',
               )}
             >
@@ -1066,27 +1107,51 @@ export function Modal({
   dismissableRef.current = dismissable
   useEffect(() => {
     if (!open) return
-    const active = document.activeElement as HTMLElement | null
+    const opener = (document.activeElement as HTMLElement | null) ?? null
     // React's autoFocus has already run by now: when it put focus inside the
     // card, that choice stands.
-    const inside = !!active && !!card.current?.contains(active)
-    const opener = inside ? null : active
+    const inside = !!opener && !!card.current?.contains(opener)
     if (!inside) {
       const first = card.current?.querySelector<HTMLElement>('input:not([type=hidden]), textarea, select')
       ;(first ?? card.current)?.focus()
     }
+    const focusables = () =>
+      Array.from(
+        card.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((el) => el.offsetParent !== null)
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      // With a dialog open over a modal, Esc belongs to the topmost one only.
+      // With a dialog open over a modal, keys belong to the topmost one only.
       const all = document.querySelectorAll('[data-modal]')
       if (all[all.length - 1] !== backdrop.current) return
+      if (e.key === 'Tab') {
+        const list = focusables()
+        if (list.length === 0) return
+        const first = list[0]
+        const last = list[list.length - 1]
+        if (e.shiftKey && (document.activeElement === first || !card.current?.contains(document.activeElement))) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && (document.activeElement === last || !card.current?.contains(document.activeElement))) {
+          e.preventDefault()
+          first.focus()
+        }
+        return
+      }
+      if (e.key !== 'Escape') return
+      const activeEl = document.activeElement as HTMLElement | null
+      const inCM = activeEl?.closest('.cm-editor')
+      if (inCM && (inCM.querySelector('.cm-tooltip') || inCM.querySelector('.cm-panel'))) {
+        return
+      }
       e.stopImmediatePropagation()
       if (dismissableRef.current) onCloseRef.current()
     }
     document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('keydown', onKey, true)
-      opener?.focus?.()
+      if (!inside) opener?.focus?.()
     }
     // dismissable is read through a ref: toggling it while saving must not
     // re-run this effect and move the focus.

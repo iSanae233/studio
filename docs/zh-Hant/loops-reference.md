@@ -1,6 +1,6 @@
 ## 指令碼外掛開發
 
-Sandclave 外掛是用純 Go 編譯（編譯前先剝掉 TypeScript 型別）、再由內建的純 Go JavaScript VM（`goja`）執行的 TypeScript / JavaScript 指令碼；另外還有用 TypeScript（`goja`）或 WebAssembly（`wazero`）寫的外部 API 擴充。YAML 決定哪個代理跑哪個外掛，行為由外掛定義。本套文件裡的長文指南（指令碼迴圈）講執行模型、完整 API、可執行的模式與一份坑點清單；這一節是參考摘要。
+Sandclave 外掛是用純 Go 編譯（編譯前先剝掉 TypeScript 型別）、再由嵌入式 `QuickJS-NG` VM（基於 `wazero`）執行的 TypeScript / JavaScript 指令碼；另外還有用 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）寫的外部 API 擴充。YAML 決定哪個代理跑哪個外掛，行為由外掛定義。本套文件裡的長文指南（指令碼迴圈）講執行模型、完整 API、可執行的模式與一份坑點清單；這一節是參考摘要。
 
 外掛分三種：
 
@@ -275,7 +275,7 @@ api.batch(calls) -> [{ ok, data?, error? }]     // calls: [{ api, action, args, 
 api.<pkg>.<action>(args?) -> unknown            // api.call(pkg, action, args) 的唯讀 Proxy 簡寫
 ```
 
-外部 API 是可插拔的套件，用沙箱化的 TypeScript（`goja`）指令碼（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模組實作 —— 與工作階段狀態隔離，經宿主邊界呼叫。直接的 `api.call` / `api.batch` 呼叫與宣告為 `expose_as_tool: true` 的工具封裝（`api:<pkg>.<action>`）在共用執行邊界上強制執行相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 原則。每個操作都在自己的套件權限與逾時下執行；`api.call` / `api.<pkg>.<action>` 的錯誤會拋出，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（需要核准的子項目會單獨失敗）。
+外部 API 是可插拔的套件，用沙箱化的 TypeScript（`QuickJS-NG`）指令碼（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模組實作 —— 與工作階段狀態隔離，經宿主邊界呼叫。直接的 `api.call` / `api.batch` 呼叫與宣告為 `expose_as_tool: true` 的工具封裝（`api:<pkg>.<action>`）在共用執行邊界上強制執行相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 原則。每個操作都在自己的套件權限與逾時下執行；`api.call` / `api.<pkg>.<action>` 的錯誤會拋出，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（需要核准的子項目會單獨失敗）。
 
 #### `shell` —— 能力：`shell.exec`
 
@@ -315,7 +315,7 @@ ignore: ["node_modules/", "dist/"]
 
 **背景作業。** `shell.start` 把同樣的作業排隊後立即回傳，時限更長（`runtime.sandbox.background_max_timeout`）。結果以 `type: "shell.result"` 的訊息到達工作階段收件匣，作業在 `msg.payload` 裡（`state` 為 `finished`、`failed` 或 `cancelled`；`stdout` 與 `stderr` 是最後 16 KiB）。結果輪次以啟動作業的使用者身分執行。`shell.status` 可以在作業執行時（從任何執行個體）讀取，`shell.cancel` 在執行它的執行個體上停止它。執行個體死掉的作業會報為 `failed`，不會重跑。工作階段結束時，它的背景作業會被取消。
 
-綁定了 Shell 設定檔的代理（`agents.<name>.shell`）還會得到隱式操作本機沙箱專案的登錄表工具，模型因此從不直接接觸控制代碼：`builtin:shell.exec`（`{ command }` → `shell.run` 的結果）、`builtin:fs.read`（`{ path }` → `{ ok, content, path, truncated }`）與 `builtin:fs.write`（`{ path, content }`）。這些檔案工具直接讀寫專案 —— 不會為它們啟沙箱 —— 路徑可以相對於專案，也可以寫在 `/workspace` 下。沒綁設定檔的代理拿到的是如實的不可用，沙箱跑不起來的主機也一樣；沒有 `shell.exec` 能力的代理根本看不到這些工具，即使 `tools.policy.default: all` 也一樣。`builtin:shell.exec` 與 `builtin:fs.write` 預設 `needs_confirm: true` —— 可透過 `tools.policy.overrides` 依部署放寬。
+希望把本機 Shell 或檔案操作公開給模型的迴圈，會在 `shell.exec` 與 `files` 能力下用 `tool.def(...)` 明確封裝 `shell.*` 和 `files.*`（引擎不再隱式注入 Go 內建 Shell／檔案工具）。
 
 #### `ssh` —— 能力：`net.ssh`
 
@@ -329,13 +329,7 @@ ssh.close(id)                -> true
 
 **遠端 SSH 控制代碼。** `ssh.spawn` 會連到真實遠端機器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆寫，否則預設繼承綁定 `agents.<name>.ssh` 設定檔的設定；`ssh.exec`、`ssh.read`、`ssh.write` 與 `ssh.close` 作用其上。連線活在建連的那個執行個體上，並在呼叫 `ssh.close` 或工作階段結束時關閉。`ssh.spawn` 也可以帶 `project` + `ref` 與一項 `volumes: ["x:/dir"]`，在控制代碼回報就緒前把檔案快照複製到遠端的 `/dir`，或用 `scratch_mount` 複製工作階段的暫存檔。
 
-綁定了 SSH 設定檔的代理（`agents.<name>.ssh`）還會得到登錄表工具，每個工作階段依需求開啟並重用一條 SSH 連線（或接收來自 `ssh.spawn` 的顯式 `handle_id`）：`builtin:ssh.exec`（`{ command, handle_id? }` → `{ ok, tool, handle_id, stdout, stderr, exit_code, duration_ms }`）、`builtin:ssh.read`（`{ path, handle_id? }` → `{ ok, tool, handle_id, path, content }`）、`builtin:ssh.write`（`{ path, content, handle_id? }`）與 `builtin:ssh.close`（`{ handle_id? }`）。沒綁 SSH 設定檔（且未提供 `handle_id`）的代理拿到的是如實的不可用；沒有 `net.ssh` 能力的代理根本看不到這些工具，即使 `tools.policy.default: all` 也一樣。除 `builtin:ssh.read` 外都預設 `needs_confirm: true` —— 可透過 `tools.policy.overrides` 依部署放寬。
-
-`builtin:fetch` 是面向 API 與普通頁面的通用 HTTP 用戶端，不需要帳號或憑證 —— 所以和 `web_search`、`browser` 不同，它永遠不會如實的不可用。選項：`url`（必填）、`method`、`headers`、`body`（原始）或 `json`（序列化；除非已有要求標頭，否則會設 `Content-Type`）、`query`、`timeout_ms`、`follow` / `max_redirects`、`user_agent`、`max_bytes`、`insecure`，以及 `save_to`（回應主體會同時落到本工作階段的暫存檔區，可用 `files.scratch.read` 讀取）。它回傳 `{ok, status, status_text, headers, body, final_url, redirects?, content_type?, content_length?, size, truncated?, tls_verified, time_cost_ms}` —— 對*任何* HTTP 狀態都回傳，因為 404 是模型該讀到的答案，而不是工具失敗；`ok` 表示請求是否完成，`status` 表示伺服器說了什麼。
-
-回應主體有上限（`max_bytes`，預設 1 MiB），結果總會報告真實的 `size`，被截斷時置 `truncated`。這個上限不是錦上添花：工具結果整塊交給模型，下游不做任何截斷，而迴圈的 Token 預算器根本不統計工具結果 —— 所以超大的回應主體會擠掉真實的對話歷史，而不是被裁掉。目標受前文所述的 `net` 防護約束，拒絕會以點名位址的錯誤回傳，計入 `sandclave_http_private_blocked`，並記在呼叫方代理名下。
-
-`insecure: true` 跳過 TLS 憑證驗證。它永遠被允許 —— 沒有組態開關 —— 但絕不靜默：跳過會遞增 `sandclave_http_insecure_tls`，記一條點名代理與 URL 的 WARN，並在結果裡報 `tls_verified: false`。它只跳過憑證檢查；位址防護仍然生效，因為「對端自稱是誰」和「連線實際去哪」是兩個不同的問題。這個工具和 `web_search` 一樣是 `Autonomous: true`；想要確認的部署可以透過 `tools.policy.overrides` 設 `needs_confirm`。
+希望把 SSH、網頁搜尋、瀏覽器自動化或 HTTP 擷取公開給模型的迴圈，可透過 `tool.def(...)` 明確封裝 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或設定宣告式的 `tools.http` / `mcp` / `apis` 工具。統一 `net` ACL 在建連／導航階段同時約束 HTTP、Playwright `browser.*`、沙箱 Shell 對外連線與 SSH。
 
 #### `http` 與 `os` —— 能力：`net.http`
 
@@ -370,7 +364,7 @@ files.scratch.read(name) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
-一個**使用者範圍的檔案儲存區**：具名專案樹，其範圍由引擎依輪次身分解析（來自頻道的輪次和繼承了租戶的委派輪次是 `user:<uuid>`，否則 `agent:<name>`）—— 迴圈永遠無法指定別的範圍。位元組存在內容定址的 blob 儲存區裡（`files:` 組態；本機檔案系統或 S3 相容 —— 未變的檔案在快照之間自動去重）；快照中繼資料（工作樹、提交、參照、暫存檔）存在執行環境儲存區的 `files_meta` 表裡，由引擎掌管，可以用普通 SQL 檢視。版本管理是**引擎原生快照，不是 git 伺服器**：一次提交記錄完整樹（路徑 → 控制代碼）並帶父指標與說明，同時移動一個具名參照；checkout 解析參照或提交 ID。原始位元組不過指令碼橋 —— `put` 接受 utf-8 內容或 base64 `data`，`read` 回傳控制代碼加中繼資料，實體化在引擎側完成：Shell 衍生時的 checkout、`scratch_mount`，或 `http.request` / `builtin:fetch` / `builtin:browser` 的 `save_to`。暫存檔依工作階段隔離（鍵是呼叫工作階段，不是使用者），TTL 由 `files.scratch_ttl` 控制（預設 24h，讀取時惰性過期 + 啟動時清掃）。一個 `files` 能力管住這一整族；它不在預設集合裡，需要明確宣告。啟動時儲存區被停用（例如 S3 憑證解析不出來）的話，每個操作都會如實失敗。
+一個**使用者範圍的檔案儲存區**：具名專案樹，其範圍由引擎依輪次身分解析（來自頻道的輪次和繼承了租戶的委派輪次是 `user:<uuid>`，否則 `agent:<name>`）—— 迴圈永遠無法指定別的範圍。位元組存在內容定址的 blob 儲存區裡（`files:` 組態；本機檔案系統或 S3 相容 —— 未變的檔案在快照之間自動去重）；快照中繼資料（工作樹、提交、參照、暫存檔）存在執行環境儲存區的 `files_meta` 表裡，由引擎掌管，可以用普通 SQL 檢視。版本管理是**引擎原生快照，不是 git 伺服器**：一次提交記錄完整樹（路徑 → 控制代碼）並帶父指標與說明，同時移動一個具名參照；checkout 解析參照或提交 ID。原始位元組不過指令碼橋 —— `put` 接受 utf-8 內容或 base64 `data`，`read` 回傳控制代碼加中繼資料，實體化在引擎側完成：Shell 衍生時的 checkout、`scratch_mount`，或 `http.request` / `tools.http` / `browser.screenshot` 的 `save_to`。暫存檔依工作階段隔離（鍵是呼叫工作階段，不是使用者），TTL 由 `files.scratch_ttl` 控制（預設 24h，讀取時惰性過期 + 啟動時清掃）。一個 `files` 能力管住這一整族；它不在預設集合裡，需要明確宣告。啟動時儲存區被停用（例如 S3 憑證解析不出來）的話，每個操作都會如實失敗。
 
 #### `mail` —— 能力：`net.mail`
 
@@ -433,8 +427,8 @@ try {
 ### 限制與注意事項
 
 - `llm.stream` 回傳 ES6 可疊代物件 —— 用 `for (const delta of llm.stream(...))`，或手動呼叫 `iter.next()` / `iter.close()`。
-- 標準函式庫就是 Goja 的 ECMAScript 執行環境（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、沒有事件迴圈的 `Promise`，以及型別化陣列）。Node／瀏覽器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也沒有宿主 `os` 函式庫：prelude 只提供 `os.env`、`os.time` 與 `os.date`（全部 UTC —— 沙箱裡沒有本地時區）。
-- 指令碼的原始網路存取只能經由 `http.request`、`api.*`（外部 API 被授予宿主 HTTP 時）與 `mail.*` 操作。沒有通訊端函式庫。HTTP 那幾條路徑 —— `http.request`、`ExtHost.http` 與 `builtin:fetch` —— 在撥號器裡拒絕私有、回送、連結本地與保留位址，所以光有 URL 並不足以搆到宿主自己的網路；見 `net` 區塊。`mail.*` *不*受該防護約束，仍會撥向迴圈指定的任何主機。
+- 標準函式庫是 QuickJS-NG 的 ES2023+ ECMAScript 執行環境（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、沒有事件迴圈的 `Promise`，以及型別化陣列）。Node／瀏覽器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也沒有宿主 `os` 函式庫：prelude 只提供 `os.env`、`os.time` 與 `os.date`（全部 UTC —— 沙箱裡沒有本地時區）。
+- 指令碼的原始網路存取只能經由 `http.request`、`search.*`、`browser.*`、`api.*` 與 `mail.*` 操作。沒有通訊端函式庫。HTTP、瀏覽器、沙箱 Shell 與 SSH 均受統一 `net` ACL 原則約束（預設拒絕私有、回送、連結本地與保留位址）；`mail.*` 仍會撥向迴圈指定的任何主機。
 - 過橋的所有值都做 JSON 編碼。物件與陣列必須可序列化；函式與 symbol 過不去。
 - 外掛可熱重載：重載監看器總會執行（`runtime.reload.watch` 無效）。改迴圈檔案或指令檔案會在下一輪從零重新啟動工作階段 VM；改 `gateway.route` 背後的檔案會在訊息之間重建路由器狀態（路由在那兒跑，不在工作階段裡）；改被覆寫的支援片段會重新啟動所有作用中工作階段，新片段就在那時載入。都不需要重新啟動行程，而且新版本編譯不過就不會被套用 —— 正在跑的版本原樣留著。
 

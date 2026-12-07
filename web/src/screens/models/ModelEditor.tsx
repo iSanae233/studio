@@ -25,14 +25,18 @@ export function ModelEditor({
   existing: Model | null
   autoPersist?: boolean
   onClose: () => void
-  onSaved: (name: string, persisted: boolean) => void
+  onSaved: (name: string, persisted: boolean, persistErr?: string) => void
 }) {
   const client = useClient()
   const alive = useAlive()
   const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   const [form, setForm] = useState<ModelForm>(() => formFor(existing))
+  const [initialForm] = useState(() => JSON.stringify(formFor(existing)))
   const [notice, setNotice] = useState<{ tone: Tone; text: string } | null>(null)
+  const [testedUnsaved, setTestedUnsaved] = useState(false)
   const [busy, setBusy] = useState<'save' | 'test' | null>(null)
+
+  const formDirty = existing !== null && JSON.stringify(form) !== initialForm
 
   const text = (key: keyof ModelForm) => ({
     value: form[key],
@@ -45,7 +49,7 @@ export function ModelEditor({
 
   const save = async () => {
     if (busy) return
-    const r = buildDraft(form)
+    const r = buildDraft(form, { virtualCell: isVirtualCell })
     if (r.error !== undefined) {
       setNotice({ tone: 'danger', text: r.error })
       return
@@ -54,15 +58,16 @@ export function ModelEditor({
     try {
       await client.putModel(r.name, r.draft)
       let persisted = false
+      let persistErr: string | undefined
       if (autoPersist) {
         try {
           await client.persistModels()
           persisted = true
-        } catch {
-          /* live-only fallback if config file is read-only or unavailable */
+        } catch (err) {
+          persistErr = errorMessage(err)
         }
       }
-      if (alive.current) onSaved(r.name, persisted)
+      if (alive.current) onSaved(r.name, persisted, persistErr)
     } catch (err) {
       if (!alive.current) return
       setNotice({ tone: 'danger', text: errorMessage(err) })
@@ -73,9 +78,10 @@ export function ModelEditor({
   // Exercises the model as the instance runs it now, not the form's edits;
   // the answer stays in this dialog instead of stacking a second one on it.
   const test = async () => {
-    if (busy || !existing) return
+    if (busy || !existing || unloaded) return
     setBusy('test')
     setNotice(null)
+    setTestedUnsaved(formDirty)
     try {
       const res = await client.testModel(existing.name)
       if (!alive.current) return
@@ -100,7 +106,7 @@ export function ModelEditor({
       footer={
         <>
           {existing && (
-            <Button className="mr-auto" icon={Play} onClick={test} loading={busy === 'test'} disabled={busy !== null}>
+            <Button className="mr-auto" icon={Play} onClick={test} loading={busy === 'test'} disabled={unloaded || busy !== null}>
               {t('models.testLive')}
             </Button>
           )}
@@ -115,7 +121,8 @@ export function ModelEditor({
     >
       <div className="flex flex-col gap-3">
         {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
-        {unloaded && (
+        {testedUnsaved && formDirty && <Banner tone="warning">{t('models.testUnsavedHint')}</Banner>}
+        {unloaded && form.keySource !== 'user' && (
           <Banner tone="warning">
             {t('models.unloadedBanner')}
           </Banner>
@@ -161,22 +168,24 @@ export function ModelEditor({
               ))}
             </div>
           )}
-          <Field label={t('models.field.apiKey')}>
-            {/* new-password keeps a password manager from filling in an unrelated login. */}
-            <Input
-              type="password"
-              autoComplete="new-password"
-              mono
-              placeholder={
-                existing && !unloaded
-                  ? t('models.keepStoredKey')
-                  : form.provider === 'sandclave'
-                    ? t('models.sandclaveKeyPlaceholder')
-                    : 'sk-…'
-              }
-              {...text('apiKey')}
-            />
-          </Field>
+          {form.keySource !== 'user' && (
+            <Field label={t('models.field.apiKey')}>
+              {/* new-password keeps a password manager from filling in an unrelated login. */}
+              <Input
+                type="password"
+                autoComplete="new-password"
+                mono
+                placeholder={
+                  existing && !unloaded
+                    ? t('models.keepStoredKey')
+                    : form.provider === 'sandclave'
+                      ? t('models.sandclaveKeyPlaceholder')
+                      : 'sk-…'
+                }
+                {...text('apiKey')}
+              />
+            </Field>
+          )}
           <Field label={t('models.field.baseUrl')}>
             <Input
               mono

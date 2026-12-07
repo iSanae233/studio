@@ -97,5 +97,9 @@
   "models.nextCreateAgent": "模型已就緒——下一步：建立你的第一個智慧體。",
   "models.createAgentAction": "建立智慧體",
   "models.sharedChip": "共享",
-  "models.savedCell": "模型 {name} 已儲存至虛擬單元"
+  "models.savedCell": "模型 {name} 已儲存至虛擬單元",
+  "models.key.userCredential": "使用者憑證 · {service}",
+  "models.testUnsavedHint": "即時測試檢查的是目前運作中的模型設定，不包含表單中尚未儲存的變更。",
+  "models.persistErrorDetail": "模型 {name} 已熱套用，但寫入設定檔失敗：{message}",
+  "models.error.nameNoColon": "虛擬單元中的模型名稱不可包含冒號 ':'"
 }

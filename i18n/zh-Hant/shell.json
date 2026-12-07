@@ -61,5 +61,13 @@
   "shell.window.restore": "還原",
   "shell.window.close": "關閉",
   "shell.updateAvailable": "更新 {version}",
-  "shell.cell": "單元 {id}"
+  "shell.cell": "單元 {id}",
+  "shell.signOut": "登出",
+  "shell.cloudConsole": "雲端控制台",
+  "shell.billing": "帳單",
+  "shell.adminPanel": "管理後台",
+  "shell.virtualCells": "虛擬單元",
+  "shell.cells": "單元",
+  "shell.adminInspection": "管理員巡檢",
+  "shell.backToVirtualCells": "返回虛擬單元"
 }

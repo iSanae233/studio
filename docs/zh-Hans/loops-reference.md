@@ -1,6 +1,6 @@
 ## 脚本插件开发
 
-Sandclave 插件是用纯 Go 编译（编译前先剥掉 TypeScript 类型）、再由内置的纯 Go JavaScript VM（`goja`）执行的 TypeScript / JavaScript 脚本；此外还有用 TypeScript（`goja`）或 WebAssembly（`wazero`）写的外部 API 扩展。YAML 决定哪个智能体跑哪个插件，行为由插件定义。本套文档里的长文指南（脚本循环）讲执行模型、完整 API、可运行的模式和一份坑点清单；这一节是参考摘要。
+Sandclave 插件是用纯 Go 编译（编译前先剥掉 TypeScript 类型）、再由嵌入式 `QuickJS-NG` VM（基于 `wazero`）执行的 TypeScript / JavaScript 脚本；此外还有用 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）写的外部 API 扩展。YAML 决定哪个智能体跑哪个插件，行为由插件定义。本套文档里的长文指南（脚本循环）讲执行模型、完整 API、可运行的模式和一份坑点清单；这一节是参考摘要。
 
 插件分三种：
 
@@ -274,7 +274,7 @@ api.batch(calls) -> [{ ok, data?, error? }]     // calls: [{ api, action, args, 
 api.<pkg>.<action>(args?) -> unknown            // api.call(pkg, action, args) 的只读 Proxy 简写
 ```
 
-外部 API 是可插拔的包，用沙箱化的 TypeScript（`goja`）脚本（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模块实现 —— 与会话状态隔离，经宿主边界调用。直接的 `api.call` / `api.batch` 调用与声明为 `expose_as_tool: true` 的工具封装（`api:<pkg>.<action>`）在共享执行边界上强制执行相同的能力、`tools.policy`、托管模式 `kind`、审批和 `idempotency_key` 策略。每个操作都在自己的包权限和超时下执行；`api.call` / `api.<pkg>.<action>` 的错误会抛出，而 `api.batch` 返回逐次调用的 `{ ok, data, error }`（需要审批的子项会单独失败）。
+外部 API 是可插拔的包，用沙箱化的 TypeScript（`QuickJS-NG`）脚本（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模块实现 —— 与会话状态隔离，经宿主边界调用。直接的 `api.call` / `api.batch` 调用与声明为 `expose_as_tool: true` 的工具封装（`api:<pkg>.<action>`）在共享执行边界上强制执行相同的能力、`tools.policy`、托管模式 `kind`、审批和 `idempotency_key` 策略。每个操作都在自己的包权限和超时下执行；`api.call` / `api.<pkg>.<action>` 的错误会抛出，而 `api.batch` 返回逐次调用的 `{ ok, data, error }`（需要审批的子项会单独失败）。
 
 #### `shell` —— 能力：`shell.exec`
 
@@ -314,7 +314,7 @@ ignore: ["node_modules/", "dist/"]
 
 **后台作业。** `shell.start` 把同样的作业排队后立即返回，时限更长（`runtime.sandbox.background_max_timeout`）。结果以 `type: "shell.result"` 的消息到达会话收件箱，作业在 `msg.payload` 里（`state` 为 `finished`、`failed` 或 `cancelled`；`stdout` 和 `stderr` 是最后 16 KiB）。结果轮次以启动作业的用户身份运行。`shell.status` 可以在作业运行时（从任何实例）读取，`shell.cancel` 在运行它的实例上停止它。实例死掉的作业会报为 `failed`，不会重跑。会话结束时，它的后台作业会被取消。
 
-绑定了 Shell 方案的智能体（`agents.<name>.shell`）还会得到隐式操作本地沙箱项目的注册表工具，模型因此从不直接接触句柄：`builtin:shell.exec`（`{ command }` → `shell.run` 的结果）、`builtin:fs.read`（`{ path }` → `{ ok, content, path, truncated }`）和 `builtin:fs.write`（`{ path, content }`）。这些文件工具直接读写项目 —— 不会为它们启沙箱 —— 路径可以相对于项目，也可以写在 `/workspace` 下。没绑定方案的智能体拿到的是如实的不可用，沙箱跑不起来的主机也一样；没有 `shell.exec` 能力的智能体根本看不到这些工具，即使 `tools.policy.default: all` 也一样。`builtin:shell.exec` 和 `builtin:fs.write` 默认 `needs_confirm: true` —— 可通过 `tools.policy.overrides` 按部署放开。
+希望把本地 Shell 或文件操作暴露给模型的循环，会在 `shell.exec` 与 `files` 能力下用 `tool.def(...)` 显式封装 `shell.*` 和 `files.*`（引擎不再隐式注入 Go 内置 Shell/文件工具）。
 
 #### `ssh` —— 能力：`net.ssh`
 
@@ -328,13 +328,7 @@ ssh.close(id)                -> true
 
 **远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
 
-绑定了 SSH 方案的智能体（`agents.<name>.ssh`）还会得到注册表工具，每个会话按需开启并复用一条 SSH 连接（或接收来自 `ssh.spawn` 的显式 `handle_id`）：`builtin:ssh.exec`（`{ command, handle_id? }` → `{ ok, tool, handle_id, stdout, stderr, exit_code, duration_ms }`）、`builtin:ssh.read`（`{ path, handle_id? }` → `{ ok, tool, handle_id, path, content }`）、`builtin:ssh.write`（`{ path, content, handle_id? }`）和 `builtin:ssh.close`（`{ handle_id? }`）。没绑定 SSH 方案（且未提供 `handle_id`）的智能体拿到的是如实的不可用；没有 `net.ssh` 能力的智能体根本看不到这些工具，即使 `tools.policy.default: all` 也一样。除 `builtin:ssh.read` 外都默认 `needs_confirm: true` —— 可通过 `tools.policy.overrides` 按部署放开。
-
-`builtin:fetch` 是面向 API 和普通页面的通用 HTTP 客户端，不需要账号或凭据 —— 所以和 `web_search`、`browser` 不同，它永远不会如实的不可用。选项：`url`（必填）、`method`、`headers`、`body`（原始）或 `json`（序列化；除非已有请求头，否则会设 `Content-Type`）、`query`、`timeout_ms`、`follow` / `max_redirects`、`user_agent`、`max_bytes`、`insecure`，以及 `save_to`（响应体会同时落到本会话的临时文件区，可用 `files.scratch.read` 读取）。它返回 `{ok, status, status_text, headers, body, final_url, redirects?, content_type?, content_length?, size, truncated?, tls_verified, time_cost_ms}` —— 对*任何* HTTP 状态都返回，因为 404 是模型该读到的答案，而不是工具失败；`ok` 表示请求是否完成，`status` 表示服务端说了什么。
-
-响应体有上限（`max_bytes`，默认 1 MiB），结果总会报告真实的 `size`，被截断时置 `truncated`。这个上限不是锦上添花：工具结果整块交给模型，下游不做任何截断，而循环的 Token 预算器根本不统计工具结果 —— 所以超大的响应体会挤掉真实的对话历史，而不是被裁掉。目标受前文所述的 `net` 防护约束，拒绝会以点名地址的错误返回，计入 `sandclave_http_private_blocked`，并记在调用方智能体名下。
-
-`insecure: true` 跳过 TLS 证书校验。它永远被允许 —— 没有配置开关 —— 但绝不静默：跳过会递增 `sandclave_http_insecure_tls`，记一条点名智能体和 URL 的 WARN，并在结果里报 `tls_verified: false`。它只跳过证书校验；地址防护仍然生效，因为「对端自称是谁」和「连接实际去哪」是两个不同的问题。这个工具和 `web_search` 一样是 `Autonomous: true`；想要确认的部署可以通过 `tools.policy.overrides` 设 `needs_confirm`。
+希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` / `apis` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
 
 #### `http` 与 `os` —— 能力：`net.http`
 
@@ -369,7 +363,7 @@ files.scratch.read(name) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
-一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：一次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。原始字节不过脚本桥 —— `put` 接受 utf-8 内容或 base64 `data`，`read` 返回句柄加元数据，实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `builtin:fetch` / `builtin:browser` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
+一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：一次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。原始字节不过脚本桥 —— `put` 接受 utf-8 内容或 base64 `data`，`read` 返回句柄加元数据，实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `tools.http` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
 
 #### `mail` —— 能力：`net.mail`
 
@@ -432,8 +426,8 @@ try {
 ### 限制与注意事项
 
 - `llm.stream` 返回 ES6 可迭代对象 —— 用 `for (const delta of llm.stream(...))`，或手动调 `iter.next()` / `iter.close()`。
-- 标准库就是 Goja 的 ECMAScript 运行时（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、没有事件循环的 `Promise`，以及类型化数组）。Node/浏览器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也没有宿主 `os` 库：prelude 只提供 `os.env`、`os.time` 和 `os.date`（全部 UTC —— 沙箱里没有本地时区）。
-- 脚本的原始网络访问只能经由 `http.request`、`api.*`（外部 API 被授予宿主 HTTP 时）和 `mail.*` 操作。没有套接字库。HTTP 那几条路径 —— `http.request`、`ExtHost.http` 和 `builtin:fetch` —— 在拨号器里拒绝私有、回环、链路本地和保留地址，所以光有 URL 并不足以够到宿主自己的网络；见 `net` 块。`mail.*` *不*受该防护约束，仍会拨向循环指定的任何主机。
+- 标准库是 QuickJS-NG 的 ES2023+ ECMAScript 运行时（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、没有事件循环的 `Promise`，以及类型化数组）。Node/浏览器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也没有宿主 `os` 库：prelude 只提供 `os.env`、`os.time` 和 `os.date`（全部 UTC —— 沙箱里没有本地时区）。
+- 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*`、`api.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell 与 SSH 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址）；`mail.*` 仍会拨向循环指定的任何主机。
 - 过桥的所有值都做 JSON 编码。对象和数组必须可序列化；函数和 symbol 过不去。
 - 插件可热重载：重载监听器总会运行（`runtime.reload.watch` 无效）。改循环文件或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
 

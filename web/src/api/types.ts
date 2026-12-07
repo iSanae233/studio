@@ -45,6 +45,7 @@ export interface Catalog {
   memory_profiles: string[] | null
   shell_profiles?: string[] | null
   ssh_profiles?: string[] | null
+  net_profiles?: string[] | null
   environments?: string[] | null
   packages?: string[] | null
   prompt_keys: string[] | null
@@ -68,6 +69,8 @@ export interface AgentJSON {
   model: string
   history_budget: number
   safety: string
+  net?: string
+  net_inline?: Record<string, unknown> | null
   shell?: string
   ssh?: string
   /** The memory profile the agent names; "conversational" is the built-in one. */

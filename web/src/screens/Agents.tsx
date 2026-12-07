@@ -63,10 +63,19 @@ export default function Agents() {
         ) : (
           <div className="flex flex-col gap-3">
             {agents.length === 0 ? (
-              <div className="py-8 text-center text-sm text-muted">{t('agents.noMatch')}</div>
+              filter.trim() === '' ? (
+                <EmptyState
+                  title={t('agents.emptyTitle')}
+                  guidance={t('agents.emptyGuidance')}
+                  actionLabel={t('agents.emptyAction')}
+                  onAction={newAgent}
+                />
+              ) : (
+                <div className="py-8 text-center text-sm text-muted">{t('agents.noMatch')}</div>
+              )
             ) : (
-              <Panel flush className="overflow-hidden">
-                <div className={`${GRID} border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
+              <Panel flush className="overflow-x-auto">
+                <div className={`${GRID} min-w-[680px] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
                   <span>{t('agents.colAgent')}</span>
                   <span>{t('agents.colLoop')}</span>
                   <span>{t('agents.colCapabilities')}</span>
@@ -83,9 +92,12 @@ export default function Agents() {
                       tabIndex={0}
                       onClick={open}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') open()
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          open()
+                        }
                       }}
-                      className={`${GRID} cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
+                      className={`${GRID} min-w-[680px] cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
                     >
                       <div className="min-w-0">
                         <div className="truncate text-base font-medium">{row.name}</div>

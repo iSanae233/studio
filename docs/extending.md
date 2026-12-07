@@ -58,7 +58,7 @@ MCP remains the arbitrary external-tool boundary. A stdio child or a
 Streamable HTTP endpoint is declared under `mcp.servers`; its tools appear as
 `<server>/<tool>`. HTTP servers accept a `token:` that may be a literal,
 `${VAR}`, or `cred:<service>`, and are subject to the same address guard as
-`http.request` and `builtin:fetch`.
+`http.request` and `tools.http`.
 
 ## 3. Channel bridge
 
@@ -129,7 +129,7 @@ files: [greeting.ts]
 ```
 
 Without a manifest, `*.ts` and `*.js` files load in lexical order. Packages are source
-composition, not isolated modules: they share the session's Goja VM state and
+composition, not isolated modules: they share the session's QuickJS-NG VM state and
 capability set (which the agent still controls). `package:<name>` is also
 accepted directly as an agent's `loop:` reference. Editing a package restarts
 the sessions that may import it. For isolated reusable integrations, configure
@@ -144,7 +144,7 @@ scripted filters use `safety.script_filters` (`script:<name>`). The other workar
 
 - OpenAI-compatible endpoints for a new model vendor (`provider: openai` +
   `base_url`);
-- MCP, External APIs (`apis.*` in Goja or `wazero` Wasm), or a declarative HTTP tool for a new search/API provider;
+- MCP, External APIs (`apis.*` in QuickJS-NG or `wazero` Wasm), or a declarative HTTP tool for a new search/API provider;
 - the bridge for a new chat platform;
 - TypeScript/JS packages for shared policy;
 - a classifier prompt plus label policy or a `safety.script_filters` hook for moderation without recompiling.
@@ -213,7 +213,7 @@ These run on every turn whatever the loop does. Replacing the loop handler canno
 | --- | --- | --- | --- |
 | `safety.ingress` | filter | Go, core-owned | Runs before the loop sees a message; may drop it, skip the turn, or rewrite the text. Of the baseline filters only `affect-guard` drops, while `classifier:<name>` and `script:<name>` filters can block or redirect. |
 | `safety.egress` | filter | Go, core-owned | Runs before the reply reaches the channel; may drop it (with an optional core-authored fallback). |
-| `gateway.route` | handler | a script chunk named by `gateway.route`, default `plugin:per_chat` | One Goja VM state per process. Reads the message and returns a session address. A route handler may call only `inbox`, `deliver`, `runtime.triggers`, `router.state.*` and `log`; anything else is refused by name. |
+| `gateway.route` | handler | a script chunk named by `gateway.route`, default `plugin:per_chat` | One QuickJS-NG VM state per process. Reads the message and returns a session address. A route handler may call only `inbox`, `deliver`, `runtime.triggers`, `router.state.*` and `log`; anything else is refused by name. |
 
 ### Naming conventions the script calls
 

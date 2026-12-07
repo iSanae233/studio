@@ -47,6 +47,7 @@ export function providerHas(provider: string, key: string): boolean {
 export function backendTarget(b: MemoryBackend): string {
   if (b.provider === 'sqlite') return b.path || './data/sandclave.db'
   if (b.provider === 'volatile') return b.max_entries ? t('memory.target.maxEntries', { n: b.max_entries }) : t('memory.target.unbounded')
+  if (b.provider === 'platform') return b.url_display || b.path || t('memory.target.platform')
   const where = b.url_ref || b.url_display || (b.has_url ? t('memory.target.urlSet') : t('memory.target.noUrl'))
   return b.provider === 'qdrant' && b.collection ? `${where} · ${b.collection}` : where
 }
@@ -255,7 +256,8 @@ export function profileForm(p: MemoryProfile | null, backends: string[]): Profil
   }
 }
 
-export function buildProfileDraft(f: ProfileForm): MemoryProfileDraft {
+export function buildProfileDraft(f: ProfileForm, opts?: { virtualCell?: boolean }): MemoryProfileDraft {
+  const virtualCell = opts?.virtualCell ?? false
   const stores = f.stores.map((r, i) => {
     const label = r.name.trim() ? t('memory.storeWindowNamed', { name: r.name.trim() }) : t('memory.storeWindowNumbered', { n: i + 1 })
     const s: MemoryStoreDraft = { name: r.name.trim(), backend: r.backend.trim() }
@@ -264,9 +266,9 @@ export function buildProfileDraft(f: ProfileForm): MemoryProfileDraft {
     const w = parseCount(r.window, label)
     if (w) s.window = w
     if (r.requires.length > 0) s.requires = [...r.requires]
-    if (r.pool.trim()) s.pool = r.pool.trim()
+    if (!virtualCell && r.pool.trim()) s.pool = r.pool.trim()
     else if (r.scope) s.scope = r.scope
-    if (r.localityOk) s.locality_ok = true
+    if (!virtualCell && r.localityOk) s.locality_ok = true
     return s
   })
   const d: MemoryProfileDraft = { name: f.name.trim(), stores }
@@ -274,9 +276,11 @@ export function buildProfileDraft(f: ProfileForm): MemoryProfileDraft {
   if (write.length > 0) d.write = write
   if (f.recall.trim()) d.recall = f.recall.trim()
   if (f.embedModel.trim()) d.embed_model = f.embedModel.trim()
-  if (f.rerankModel.trim()) d.rerank_model = f.rerankModel.trim()
-  const o = parseCount(f.oversample, t('memory.profile.oversample'))
-  if (o) d.oversample = o
+  if (f.rerankModel.trim()) {
+    d.rerank_model = f.rerankModel.trim()
+    const o = parseCount(f.oversample, t('memory.profile.oversample'))
+    if (o) d.oversample = o
+  }
   return d
 }
 

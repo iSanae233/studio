@@ -7,7 +7,7 @@ import { errorMessage, type Client } from '@/api/client'
 import type { Credential, CredentialDraft, CredentialList } from '@/api/types'
 import { Banner, Button, Chip, ComboInput, Field, Input, Modal, Select } from '@/components/ui'
 import { t } from '@/i18n'
-import { KINDS, bucketPhrase, buildCredentialDraft, credentialForm, type CredentialForm } from './helpers'
+import { DEFAULT_HEADER, DEFAULT_SCHEME, KINDS, bucketPhrase, buildCredentialDraft, credentialForm, type CredentialForm } from './helpers'
 
 /** True until the component unmounts, so a late answer is not applied. */
 export function useMounted(): RefObject<boolean> {
@@ -24,6 +24,7 @@ export function useMounted(): RefObject<boolean> {
 export function CredentialEditor({
   client,
   bucket,
+  virtualCell = false,
   existing,
   onClose,
   onSaved,
@@ -31,6 +32,7 @@ export function CredentialEditor({
   client: Client
   /** The bucket the credential is written to; '' is engine-wide. */
   bucket: string
+  virtualCell?: boolean
   /** Null adds a credential. */
   existing: Credential | null
   onClose: () => void
@@ -90,10 +92,12 @@ export function CredentialEditor({
         </Banner>
       )}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <span>{t('credentials.bucket')}</span>
-          <Chip tone={bucket === '' ? 'neutral' : 'accent'}>{bucketPhrase(bucket)}</Chip>
-        </div>
+        {!virtualCell && (
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <span>{t('credentials.bucket')}</span>
+            <Chip tone={bucket === '' ? 'neutral' : 'accent'}>{bucketPhrase(bucket)}</Chip>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('credentials.field.service')}>
             <Input mono value={form.service} onChange={set('service')} placeholder="github_token" disabled={!creating} autoFocus={creating} />
@@ -121,10 +125,29 @@ export function CredentialEditor({
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('credentials.field.header')}>
-            <Input mono value={form.header} onChange={set('header')} />
+            <Input
+              mono
+              value={form.header}
+              onChange={(e) => {
+                const nextHeader = e.target.value
+                setForm((f) => {
+                  let nextScheme = f.scheme
+                  if (creating) {
+                    const prevAuth = f.header.trim().toLowerCase() === DEFAULT_HEADER.toLowerCase()
+                    const nextAuth = nextHeader.trim().toLowerCase() === DEFAULT_HEADER.toLowerCase()
+                    if (prevAuth && !nextAuth && nextHeader.trim() !== '' && f.scheme === DEFAULT_SCHEME) {
+                      nextScheme = ''
+                    } else if (!prevAuth && nextAuth && f.scheme === '') {
+                      nextScheme = DEFAULT_SCHEME
+                    }
+                  }
+                  return { ...f, header: nextHeader, scheme: nextScheme }
+                })
+              }}
+            />
           </Field>
           <Field label={t('credentials.field.scheme')}>
-            <Input mono value={form.scheme} onChange={set('scheme')} />
+            <Input mono value={form.scheme} placeholder={t('common.optional')} onChange={set('scheme')} />
           </Field>
         </div>
         <p className="-mt-2 text-xs leading-snug text-faint">

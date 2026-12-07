@@ -13,6 +13,7 @@ import { useDesktopShell, useSecretsStatus } from '@/lib/desktop'
 import { useAppearance, useResolvedMode } from '@/state/appearance'
 import { tokenFor, useConnections } from '@/state/connections'
 import { useSession } from '@/state/session'
+import { confirm } from '@/state/ui'
 
 const EXAMPLES: Record<Transport, string> = {
   http: 'http://127.0.0.1:8080',
@@ -52,6 +53,7 @@ export default function Login() {
   })
   const [step, setStep] = useState('')
   const abort = useRef<AbortController | null>(null)
+  const submitting = useRef(false)
   const urlInput = useRef<HTMLInputElement>(null)
   const tokenInput = useRef<HTMLInputElement>(null)
   const busy = step !== ''
@@ -115,6 +117,9 @@ export default function Login() {
         setURLError({ key: 'login.nothingAnswered' })
         urlInput.current?.focus()
       } else if (err.status === 403) {
+        if (err.message && !/^HTTP\s+403/i.test(err.message)) {
+          return { text: err.message }
+        }
         setURLError({ key: 'login.localOnly' })
         urlInput.current?.focus()
       } else if (err.status === 503) {
@@ -137,7 +142,7 @@ export default function Login() {
   }, [])
 
   const submit = async () => {
-    if (busy) {
+    if (busy || submitting.current) {
       abort.current?.abort()
       return
     }
@@ -159,6 +164,7 @@ export default function Login() {
       tokenInput.current?.focus()
       return
     }
+    submitting.current = true
     const ctl = new AbortController()
     abort.current = ctl
     let timedOut = false
@@ -181,6 +187,7 @@ export default function Login() {
         fail(err)
       }
     } finally {
+      submitting.current = false
       clearTimeout(timer)
       abort.current = null
       setStep('')
@@ -191,9 +198,7 @@ export default function Login() {
     <div className="relative flex h-full flex-col items-center overflow-y-auto px-4 py-10">
       <div className="my-auto flex w-full max-w-[480px] flex-col items-center">
         <BrandBanner height={72} />
-        {/* The banner carries the Sandclave name; this line names the app. */}
-        <h1 className="mt-1 text-xl font-semibold tracking-[-0.01em]">Studio</h1>
-        <p className="mt-1 text-base text-muted">{t('login.tagline')}</p>
+        <p className="mt-2 text-base text-muted">{t('login.tagline')}</p>
         <div className="brand-rule mt-4 h-[3px] w-44 rounded-full" />
 
         <form
@@ -234,7 +239,21 @@ export default function Login() {
                       <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{p.url}</span>
                       {tokenFor(p) ? <Chip tone="success">{t('login.tokenSaved')}</Chip> : <Chip>{t('login.noToken')}</Chip>}
                     </button>
-                    <IconButton icon={Trash2} label={t('login.forget', { name: p.name })} tone="danger" onClick={() => useConnections.getState().remove(p.name)} />
+                    <IconButton
+                      icon={Trash2}
+                      label={t('login.forget', { name: p.name })}
+                      tone="danger"
+                      onClick={() => {
+                        void confirm({
+                          title: t('settings.forgetTitle'),
+                          message: t('settings.forgetMessage', { name: p.name }),
+                          confirmLabel: t('settings.forget'),
+                          danger: true,
+                        }).then((ok) => {
+                          if (ok) useConnections.getState().remove(p.name)
+                        })
+                      }}
+                    />
                   </div>
                 ))}
               </div>

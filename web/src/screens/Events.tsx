@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Pause, Play, Radio, RotateCw } from 'lucide-react'
-import { errorMessage, featureOff } from '@/api/client'
+import { ApiError, errorMessage, featureOff } from '@/api/client'
 import type { StudioEvent, StudioEventOutcome, TraceEvent } from '@/api/types'
 import {
   Banner,
@@ -20,7 +20,8 @@ import {
   type Tone,
 } from '@/components/ui'
 import { hasMessage, t } from '@/i18n'
-import { useScreenActions } from '@/lib/hooks'
+import { localDateTime } from '@/lib/format'
+import { useDebounced, useScreenActions } from '@/lib/hooks'
 import { useClient } from '@/state/session'
 
 const OUTCOME_TONE: Record<StudioEventOutcome, Tone> = {
@@ -42,7 +43,7 @@ const TRACE_KIND_TONE: Record<string, Tone> = {
 function formatTs(unixSec: number): string {
   if (!unixSec) return '—'
   try {
-    return new Date(unixSec * 1000).toLocaleTimeString()
+    return localDateTime(new Date(unixSec * 1000))
   } catch {
     return String(unixSec)
   }
@@ -64,7 +65,11 @@ export default function Events() {
   const [agent, setAgent] = useState('')
   const [chat, setChat] = useState('')
   const [status, setStatus] = useState('')
+  const debouncedChannel = useDebounced(channel, 250)
+  const debouncedAgent = useDebounced(agent, 250)
+  const debouncedChat = useDebounced(chat, 250)
   const [autoRefresh, setAutoRefresh] = useState(true)
+  const [pollBlocked, setPollBlocked] = useState(false)
 
   const [events, setEvents] = useState<StudioEvent[]>([])
   const [loading, setLoading] = useState(true)
@@ -79,6 +84,7 @@ export default function Events() {
   const navigate = useNavigate()
   const mounted = useRef(true)
   const reqAbort = useRef<AbortController | null>(null)
+  const traceGen = useRef(0)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -97,9 +103,9 @@ export default function Events() {
       try {
         const list = await client.studioEvents(
           {
-            channel: channel.trim() || undefined,
-            agent: agent.trim() || undefined,
-            chat: chat.trim() || undefined,
+            channel: debouncedChannel.trim() || undefined,
+            agent: debouncedAgent.trim() || undefined,
+            chat: debouncedChat.trim() || undefined,
             status: status || undefined,
             limit: 100,
           },
@@ -108,6 +114,7 @@ export default function Events() {
         if (!mounted.current || ac.signal.aborted) return
         setEvents(list)
         setError(null)
+        setPollBlocked(false)
         setSelected((prev) => {
           if (!prev) return list[0] ?? null
           const match = list.find((e) => e.id === prev.id && e.direction === prev.direction && e.ts === prev.ts)
@@ -116,6 +123,12 @@ export default function Events() {
       } catch (err) {
         if (!mounted.current || ac.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return
         setError(err)
+        if (
+          (err instanceof ApiError && (err.status === 403 || err.status === 503)) ||
+          featureOff(err) !== null
+        ) {
+          setPollBlocked(true)
+        }
       } finally {
         if (mounted.current && reqAbort.current === ac) {
           setLoading(false)
@@ -123,7 +136,7 @@ export default function Events() {
         }
       }
     },
-    [client, channel, agent, chat, status],
+    [client, debouncedChannel, debouncedAgent, debouncedChat, status],
   )
 
   useEffect(() => {
@@ -131,12 +144,21 @@ export default function Events() {
   }, [loadEvents])
 
   useEffect(() => {
-    if (!autoRefresh) return
-    const timer = window.setInterval(() => {
+    if (!autoRefresh || pollBlocked) return
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
       void loadEvents(true)
-    }, 4000)
-    return () => window.clearInterval(timer)
-  }, [autoRefresh, loadEvents])
+    }
+    const timer = window.setInterval(tick, 4000)
+    const onVisible = () => {
+      if (!document.hidden) void loadEvents(true)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [autoRefresh, pollBlocked, loadEvents])
 
   useScreenActions({ refresh: () => void loadEvents(true) })
 
@@ -144,27 +166,27 @@ export default function Events() {
   const selectedHasTrace = selected?.has_trace ?? false
 
   useEffect(() => {
+    const gen = ++traceGen.current
+    setTrace([])
+    setTraceError('')
     if (!selectedSession || !selectedHasTrace) {
-      setTrace([])
-      setTraceError('')
       setTraceLoading(false)
       return
     }
     const ac = new AbortController()
     setTraceLoading(true)
-    setTraceError('')
     client
       .studioSessionTrace(selectedSession, ac.signal)
       .then((res) => {
-        if (!mounted.current) return
+        if (!mounted.current || traceGen.current !== gen || ac.signal.aborted) return
         setTrace(res.events ?? [])
       })
       .catch((err) => {
-        if (!mounted.current || (err instanceof Error && err.name === 'AbortError')) return
+        if (!mounted.current || traceGen.current !== gen || ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
         setTraceError(errorMessage(err))
       })
       .finally(() => {
-        if (mounted.current) setTraceLoading(false)
+        if (mounted.current && traceGen.current === gen) setTraceLoading(false)
       })
     return () => ac.abort()
   }, [client, selectedSession, selectedHasTrace])
@@ -344,7 +366,7 @@ export default function Events() {
                           </dd>
                         </div>
                       </dl>
-                      {(selected.text || selected.err) && (
+                      {(selected.text || selected.err || (selected.text_bytes ?? 0) > 0) && (
                         <div className="mt-2 border-t border-line/60 pt-2">
                           <div className="text-faint">{t('events.detail.payload')}</div>
                           <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-text">

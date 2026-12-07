@@ -101,5 +101,9 @@
   "tenancy.pools.ownerGroupPlaceholder": "群組（名稱或 UUID）",
   "tenancy.pools.ownerTenantAria": "所屬租戶",
   "tenancy.pools.ownerTenantPlaceholder": "擁有者的租戶 UUID",
-  "tenancy.pools.namesNote": "名稱為全域唯一，組態裡的儲存區依名稱綁定。保留期限一經設定就無法變更：要延長只能新增記憶池。"
+  "tenancy.pools.namesNote": "名稱為全域唯一，組態裡的儲存區依名稱綁定。保留期限一經設定就無法變更：要延長只能新增記憶池。",
+  "tenancy.filterPlaceholder": "依名稱、擁有者或 UUID 篩選…",
+  "tenancy.pools.deleteTitle": "刪除記憶池？",
+  "tenancy.pools.deleteMessage": "確定要刪除記憶池「{name}」並撤銷所有授權嗎？儲存區中的資料也將被移除。",
+  "tenancy.pools.deleted": "已刪除記憶池「{name}」"
 }

@@ -6,7 +6,7 @@ import { ApiError, Client, errorMessage } from '@/api/client'
 import type { Catalog, State } from '@/api/types'
 import { t } from '@/i18n'
 import { activeProfile, hydrateDesktopTokens, tokenFor, useConnections } from './connections'
-import { toast } from './ui'
+import { toast, useUI } from './ui'
 
 const EMPTY_CATALOG: Catalog = {
   models: [],
@@ -15,8 +15,9 @@ const EMPTY_CATALOG: Catalog = {
   default_capabilities: [],
   safety_profiles: [],
   memory_profiles: [],
+  net_profiles: [],
   prompt_keys: [],
-  prelude_version: 1,
+  prelude_version: 2,
   templates: [],
 }
 
@@ -64,6 +65,7 @@ export const CONNECT_TIMEOUT_MS = 20000
 let heartbeat: ReturnType<typeof setInterval> | null = null
 let restoreCtl: AbortController | null = null
 let pingInFlight: Promise<boolean> | null = null
+let connectGen = 0
 
 function stopHeartbeat() {
   if (heartbeat) clearInterval(heartbeat)
@@ -88,10 +90,12 @@ export const useSession = create<SessionState>((set, get) => ({
   restoreCause: undefined,
 
   connect: async (url, token, { remember, viaProxy, signal, onStep }) => {
+    const gen = ++connectGen
     const client = new Client({ url, token, viaProxy })
     onStep?.(t('connection.contacting', { url: client.displayURL }))
     // The state call is the ping: it proves the address and the token.
     const runtime = await client.state(signal)
+    if (gen !== connectGen) return
     onStep?.(t('connection.tokenAccepted'))
     const catalog = await client.catalog(signal).catch((err: unknown) => {
       if (signal?.aborted) throw err
@@ -105,18 +109,25 @@ export const useSession = create<SessionState>((set, get) => ({
       const text = t('connection.studioUnavailable', { message: errorMessage(err) })
       throw err instanceof ApiError ? new ApiError(err.status, text, err.network) : new Error(text)
     })
+    if (gen !== connectGen) return
     // Only a connection that worked is saved, so a wrong URL or token never
-    // becomes next launch's default.
-    useConnections.getState().remember(client.displayURL, client.token, remember, client.viaProxy)
+    // becomes next launch's default. Embedded mode skips modifying saved profiles.
+    if (!useUI.getState().embedded) {
+      useConnections.getState().remember(client.displayURL, client.token, remember, client.viaProxy)
+    }
     set({ client, catalog: { ...EMPTY_CATALOG, ...catalog }, online: true, runtime })
     startHeartbeat()
   },
 
   restore: async () => {
+    set({ restoring: true, restoreStep: '', restoreError: '', restoreCause: undefined })
     await hydrateDesktopTokens()
     const p = activeProfile()
     const token = tokenFor(p)
-    if (!p || !token) return false
+    if (!p || !token) {
+      set({ restoring: false, restoreStep: '' })
+      return false
+    }
     restoreCtl?.abort()
     const ctl = new AbortController()
     restoreCtl = ctl
@@ -158,13 +169,17 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   lock: () => {
+    connectGen++
     stopHeartbeat()
+    useUI.getState().closeDialog()
     useConnections.getState().forgetActiveToken()
     set({ client: null, online: false, runtime: null })
   },
 
   disconnect: () => {
+    connectGen++
     stopHeartbeat()
+    useUI.getState().closeDialog()
     set({ client: null, online: false, runtime: null })
   },
 

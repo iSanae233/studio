@@ -67,7 +67,13 @@ export function insertPreludeDirective(source: string, version: number): string 
   return source === '' ? `${directive}\n` : `${directive}\n${source}`
 }
 
+export function packageIdentifier(raw: string): string {
+  let id = raw.replace(/[^A-Za-z0-9_$]/g, '_')
+  if (!id || /^[0-9]/.test(id)) id = `_${id}`
+  return id
+}
+
 export function packageStarterSource(pkgName: string, version: number): string {
   const v = version > 0 ? version : 2
-  return `// af-prelude-version: ${v}\n// Shared package: ${pkgName}\n\nvar ${pkgName.replace(/[^A-Za-z0-9_]/g, '_')} = {};\n`
+  return `// af-prelude-version: ${v}\n// Shared package: ${pkgName}\n\nvar ${packageIdentifier(pkgName)} = {};\n`
 }

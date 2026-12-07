@@ -110,6 +110,7 @@ function byBillable(a: UsageLine, b: UsageLine): number {
   const bwA = a.sandbox_ingress_bytes + a.sandbox_egress_bytes
   const bwB = b.sandbox_ingress_bytes + b.sandbox_egress_bytes
   if (bwA !== bwB) return bwB - bwA
+  if (a.storage_bytes !== b.storage_bytes) return b.storage_bytes - a.storage_bytes
   const x = a.labels.join('\u0000')
   const y = b.labels.join('\u0000')
   return x < y ? -1 : x > y ? 1 : 0
@@ -194,6 +195,33 @@ export function buildTable(day: UsageDay, groupBy: GroupBy): UsageTable {
     g.sandbox_egress_bytes += r.sandbox_egress_bytes || 0
     g.slices++
   }
+  if (groupBy === 'tenant') {
+    for (const [uid, bytes] of Object.entries(storageMap)) {
+      if (!(bytes > 0)) continue
+      const k = tenantLabel(uid)
+      if (!groups.has(k)) {
+        groups.set(k, {
+          id: k,
+          labels: [k],
+          input: 0,
+          output: 0,
+          billable: 0,
+          calls: 0,
+          failed: 0,
+          cost_micro_usd: 0,
+          worker_cpu_ms: 0,
+          cpu_time_ms: 0,
+          memory_mb_ms: 0,
+          memory_mb_min: 0,
+          sandbox_ingress_bytes: 0,
+          sandbox_egress_bytes: 0,
+          storage_bytes: bytes,
+          slices: 0,
+          share: 0,
+        })
+      }
+    }
+  }
   const lines = [...groups.values()]
   for (const g of lines) {
     g.billable = g.input + g.output
@@ -211,7 +239,8 @@ export function sharePercent(share: number, total: number): string {
 }
 
 function csvCell(v: string | number): string {
-  const s = String(v)
+  const raw = String(v)
+  const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) ? "'" + raw : raw
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
 }
 

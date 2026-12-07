@@ -46,7 +46,7 @@
   "plugins.discardMessage": "当前脚本文件有未保存的修改，确定放弃吗？",
   "plugins.revertMessage": "把修改还原成上次加载的版本？",
   "plugins.statusUnsaved": "有未保存的修改",
-  "plugins.editorHint": "TypeScript (Goja) · Ctrl+Space 补全 · 保存后立即热重载到会话和路由器",
+  "plugins.editorHint": "TypeScript (QuickJS-NG) · Ctrl+Space 补全 · 保存后立即热重载到会话和路由器",
   "plugins.whatSource": "脚本源码",
   "plugins.selectPrompt": "从列表中选择一个内置片段或共享包文件。",
   "plugins.dialogNewPackageTitle": "新建共享脚本包",

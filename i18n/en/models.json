@@ -13,7 +13,7 @@
   "models.saveToConfig": "Save to config",
   "models.revertToConfig": "Revert to config",
   "models.emptyTitle": "No models yet",
-  "models.emptyGuidance": "Add an Sandclave Router, OpenAI, Anthropic, or Gemini endpoint to give agents a model.",
+  "models.emptyGuidance": "Add a Sandclave Router, OpenAI, Anthropic, or Gemini endpoint to give agents a model.",
   "models.emptyAction": "Add a model",
   "models.col.model": "Model",
   "models.col.endpoint": "Endpoint",
@@ -97,5 +97,9 @@
   "models.nextCreateAgent": "Model ready — next, create your first agent.",
   "models.createAgentAction": "Create an agent",
   "models.sharedChip": "shared",
-  "models.savedCell": "model {name} saved to virtual cell"
+  "models.savedCell": "model {name} saved to virtual cell",
+  "models.key.userCredential": "user cred · {service}",
+  "models.testUnsavedHint": "Test live checked the currently running model configuration, not your unsaved form changes.",
+  "models.persistErrorDetail": "model {name} applied live, but saving to config failed: {message}",
+  "models.error.nameNoColon": "virtual-cell model names cannot contain ':'"
 }

@@ -157,6 +157,11 @@ export function sliceTraceAt(events: TraceEvent[], requestedStep: number): TimeT
   }
 }
 
+/** True when the scenario YAML explicitly specifies a non-empty `agent:` field. */
+export function yamlHasExplicitAgent(yaml: string): boolean {
+  return /^[ \t]*agent[ \t]*:[ \t]*["']?[^\s"'#]+/m.test(yaml)
+}
+
 export function starterScenarioYAML(agent: string): string {
   const target = agent.trim() || 'assistant'
   return [

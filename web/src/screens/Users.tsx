@@ -138,7 +138,14 @@ export default function Users() {
           }}
         />
       ) : detail.error && !detail.loading ? (
-        <Banner tone="danger">{errorMessage(detail.error)}</Banner>
+        <Banner tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{errorMessage(detail.error)}</span>
+            <Button size="sm" icon={RotateCw} onClick={() => detail.reload()}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        </Banner>
       ) : (
         <Loading text={t('users.loadingProfile')} />
       )}

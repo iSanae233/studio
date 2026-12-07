@@ -6,7 +6,7 @@ import { Button, Chip, CopyButton, Dot, IconButton, KV, Section, StatusChip } fr
 import { humanDuration, orDash, shortID } from '@/lib/format'
 import { tokenFor, useConnections, type Profile } from '@/state/connections'
 import { useClient, useSession } from '@/state/session'
-import { confirm } from '@/state/ui'
+import { confirm, confirmDiscardIfDirty } from '@/state/ui'
 import { t } from '@/i18n'
 import { tr } from '@/i18n/rich'
 import { Fact, FieldLabel } from './parts'
@@ -49,6 +49,7 @@ function TokenChip({ state }: { state: TokenState }) {
 
 /** Leaves this runtime for another saved one, exactly as the shell's connection menu does. */
 async function switchTo(name: string) {
+  if (!(await confirmDiscardIfDirty())) return
   useConnections.getState().select(name)
   useSession.getState().disconnect()
   // A profile with a token reconnects at once; without one the welcome
@@ -57,6 +58,7 @@ async function switchTo(name: string) {
 }
 
 async function forget(p: Profile, isActive: boolean) {
+  if (isActive && !(await confirmDiscardIfDirty())) return
   const ok = await confirm({
     title: t('settings.forgetTitle'),
     message: isActive ? t('settings.forgetMessageActive', { name: p.name }) : t('settings.forgetMessage', { name: p.name }),
@@ -136,16 +138,27 @@ export function ConnectionSection() {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button icon={Lock} onClick={() => useSession.getState().lock()} title={t('settings.lockTitle')}>
+          <Button
+            icon={Lock}
+            onClick={() => {
+              void confirmDiscardIfDirty().then((ok) => {
+                if (ok) useSession.getState().lock()
+              })
+            }}
+            title={t('settings.lockTitle')}
+          >
             {t('settings.lock')}
           </Button>
           <Button
             icon={Plus}
             onClick={() => {
-              // Keep the saved profiles; only the active mirror is cleared so
-              // the welcome screen starts blank.
-              useConnections.getState().clearActive()
-              useSession.getState().disconnect()
+              void confirmDiscardIfDirty().then((ok) => {
+                if (!ok) return
+                // Keep the saved profiles; only the active mirror is cleared so
+                // the welcome screen starts blank.
+                useConnections.getState().clearActive()
+                useSession.getState().disconnect()
+              })
             }}
           >
             {t('shell.useAnotherConnection')}

@@ -79,6 +79,35 @@ describe('openai channel form', () => {
   })
 })
 
+describe('telegram channel form', () => {
+  it('preserves api_base on round-trip and omits path in polling mode', () => {
+    const tg: Channel = {
+      ...base,
+      name: 'tg',
+      type: 'telegram',
+      agent: 'assistant',
+      mode: 'polling',
+      path: '/old-webhook',
+      api_base: 'https://tg-proxy.example.com',
+      has_token: true,
+    }
+    const f = formFor(tg, ['assistant'])
+    expect(f.apiBase).toBe('https://tg-proxy.example.com')
+    expect(buildDraft(f).draft).toEqual({
+      name: 'tg',
+      type: 'telegram',
+      agent: 'assistant',
+      mode: 'polling',
+      api_base: 'https://tg-proxy.example.com',
+    })
+    expect(buildDraft({ ...f, mode: 'auto' }).draft).toMatchObject({
+      mode: 'auto',
+      path: '/old-webhook',
+      api_base: 'https://tg-proxy.example.com',
+    })
+  })
+})
+
 describe('qq channel form', () => {
   const qqForm = (over: Partial<ChannelForm> = {}): ChannelForm => ({
     ...formFor(null, ['assistant']),

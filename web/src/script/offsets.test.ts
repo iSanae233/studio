@@ -123,7 +123,34 @@ describe('completion and hover by offset', () => {
     expect(hoverAt(loop, loop.indexOf('function'), opts)).toBeNull()
 
     expect(hoverAt('user.list', 6, opts)?.markdown).toContain('*maintenance provenance only (system or scheduler turns)*')
-    expect(hoverAt('JSON.stringify', 2, opts)?.markdown).toBe('**JSON**\n\nECMAScript / Goja standard library.')
+    expect(hoverAt('JSON.stringify', 2, opts)?.markdown).toBe('**JSON**\n\nECMAScript / QuickJS-NG standard library.')
+  })
+
+  it('completes search and browser namespaces and enforces net.search / net.browser capabilities', () => {
+    const sSrc = '// af-prelude-version: 2\nfunction loop() {\n  search.\n}\n'
+    const sAt = sSrc.indexOf('search.') + 'search.'.length
+    expect(completionsAt(sSrc, sAt, opts).items.map((it) => it.label)).toEqual(['engines', 'web'])
+
+    const bSrc = '// af-prelude-version: 2\nfunction loop() {\n  browser.\n}\n'
+    const bAt = bSrc.indexOf('browser.') + 'browser.'.length
+    expect(completionsAt(bSrc, bAt, opts).items.map((it) => it.label)).toEqual([
+      'click',
+      'close',
+      'content',
+      'eval',
+      'fill',
+      'goto',
+      'open',
+      'press',
+      'screenshot',
+      'type',
+      'wait_for',
+    ])
+
+    const callSrc = '// af-prelude-version: 2\nfunction loop() {\n  search.web("q");\n  browser.open();\n}\n'
+    const missing = analyze(callSrc, { preludeVersion: 2, capabilities: [] }).filter((d) => d.code === 'capability.missing')
+    expect(missing.map((d) => d.capability)).toEqual(['net.search', 'net.browser'])
+    expect(analyze(callSrc, { preludeVersion: 2, capabilities: ['net.search', 'net.browser'] })).toEqual([])
   })
 })
 

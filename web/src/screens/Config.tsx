@@ -79,17 +79,16 @@ export default function Config() {
       setText('')
       return
     }
-    const raw = data.raw ?? ''
+    const raw = (data.raw ?? '').replace(/\r\n?/g, '\n')
     setDoc({ path: data.path, file: data.file, mtime: data.mtime, original: raw, view: data.view })
     setText(raw)
-    if (data.file && selectedFile === '') setSelectedFile(data.file)
-  }, [data, selectedFile])
+  }, [data])
 
-  const dirty = doc !== null && text !== doc.original
+  const dirty = doc !== null && text.replace(/\r\n?/g, '\n') !== doc.original.replace(/\r\n?/g, '\n')
   useUnsavedGuard(dirty)
 
   const switchFile = async (next: string) => {
-    if (!next || next === selectedFile) return
+    if (!next || next === (doc?.file ?? selectedFile)) return
     if (dirty) {
       const ok = await confirm({
         title: t('config.discardTitle'),
@@ -241,11 +240,34 @@ export default function Config() {
   // A reload that failed with the file still on screen; a first load that
   // fails is AsyncView's to report.
   const reloadFailed = data !== undefined && !!error
+  const missingFragment = selectedFile !== '' && (!!error || (data !== undefined && !data.ok))
   // Page makes room for the banner slot whenever it is handed anything.
-  const banner = !reloadFailed && !directory && !notice ? null : (
+  const banner = !reloadFailed && !directory && !notice && !missingFragment ? null : (
     <>
-      {reloadFailed && <Banner tone="danger">{errorMessage(error)}</Banner>}
-      {directory && <Banner tone="warning">{`${data?.error ?? ''}\n\n${t('config.directoryNote')}`}</Banner>}
+      {reloadFailed && (
+        <Banner tone="danger">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{errorMessage(error)}</span>
+            {selectedFile !== '' && (
+              <Button size="sm" onClick={() => setSelectedFile('')}>
+                {t('config.backToDefault')}
+              </Button>
+            )}
+          </div>
+        </Banner>
+      )}
+      {directory && (
+        <Banner tone="warning">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="whitespace-pre-wrap">{`${data?.error ?? ''}\n\n${t('config.directoryNote')}`}</span>
+            {selectedFile !== '' && (
+              <Button size="sm" onClick={() => setSelectedFile('')}>
+                {t('config.backToDefault')}
+              </Button>
+            )}
+          </div>
+        </Banner>
+      )}
       {notice && (
         <Banner tone={notice.tone} onClose={() => setNotice(null)}>
           {shownNotice}
@@ -363,6 +385,7 @@ export default function Config() {
               hint={t('config.editHint', { placeholder: '${VAR}', mod: MOD })}
             >
               <CodeEditor
+                key={doc.file ?? doc.path}
                 value={text}
                 onChange={setText}
                 language="yaml"

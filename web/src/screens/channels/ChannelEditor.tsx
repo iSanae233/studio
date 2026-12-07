@@ -18,6 +18,7 @@ import type {
 } from '@/api/types'
 import { Banner, Button, Checkbox, Chip, CopyButton, Field, Input, Modal, QRCode, Segmented, Select, StatusChip, type Tone } from '@/components/ui'
 import { splitList } from '@/lib/format'
+import { confirm } from '@/state/ui'
 import { useClient, useSession } from '@/state/session'
 import { t } from '@/i18n'
 import {
@@ -78,6 +79,7 @@ function SecretField({
 export function ChannelEditor({
   existing,
   initialProvisionMode,
+  editable = true,
   agents,
   runtimeOnlyAgents = [],
   mtime,
@@ -89,6 +91,7 @@ export function ChannelEditor({
   /** null adds a channel. */
   existing: Channel | null
   initialProvisionMode?: 'managed' | 'byo'
+  editable?: boolean
   agents: string[]
   runtimeOnlyAgents?: string[]
   /** The list's mtime, passed back untouched so the runtime can detect a hand edit. */
@@ -130,6 +133,35 @@ export function ChannelEditor({
   const [emailInfo, setEmailInfo] = useState<EmailConnectionInfo | null>(null)
 
   const set = <K extends keyof ChannelForm>(key: K, value: ChannelForm[K]) => setForm((f) => ({ ...f, [key]: value }))
+  const changeType = (nextType: string) => {
+    setForm((f) => ({
+      ...f,
+      type: nextType,
+      token: '',
+      secret: '',
+      secretToken: '',
+      clearToken: false,
+      clearSecret: false,
+      clearSecretToken: false,
+      appToken: '',
+      clearAppToken: false,
+      encryptKey: '',
+      clearEncryptKey: false,
+      password: '',
+      clearPassword: false,
+      smtpPassword: '',
+      clearSMTPPassword: false,
+      keys: '',
+      clearKeys: false,
+    }))
+    setBotInfo(null)
+    setQQInfo(null)
+    setFeishuInfo(null)
+    setDiscordInfo(null)
+    setSlackInfo(null)
+    setEmailInfo(null)
+    setNotice(null)
+  }
   const text = (
     key:
       | 'name'
@@ -239,30 +271,44 @@ export function ChannelEditor({
     if (!claim) return
     if (claimState && claimState.status !== 'pending') return
     let active = true
-    let ctl = new AbortController()
+    let ctl: AbortController | null = null
+    let timer = 0
+    let failures = 0
     const poll = async () => {
+      if (!active) return
+      ctl = new AbortController()
       try {
         const res = await client.telegramManagedClaim(claim.claim_id, ctl.signal)
         if (!active || !alive.current) return
+        failures = 0
         setClaimState(res)
         if (res.status === 'ready') {
           void useSession.getState().ping()
-        } else if (res.status === 'failed' && res.error) {
-          setNotice({ tone: 'danger', text: res.error })
+          return
         }
-      } catch {
-        /* retry next tick */
+        if (res.status === 'failed' && res.error) {
+          setNotice({ tone: 'danger', text: res.error })
+          return
+        }
+        if (res.status === 'expired') return
+      } catch (err) {
+        if (!active || !alive.current || ctl.signal.aborted) return
+        failures++
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403 || err.status === 410)) {
+          setNotice({ tone: 'danger', text: errorMessage(err) })
+          return
+        }
+        if (failures >= 3) {
+          setNotice({ tone: 'warning', text: t('channels.telegram.pollFailed', { message: errorMessage(err) }) })
+        }
       }
+      if (active) timer = window.setTimeout(() => void poll(), 2000)
     }
-    const timer = window.setInterval(() => {
-      ctl.abort()
-      ctl = new AbortController()
-      void poll()
-    }, 2000)
+    timer = window.setTimeout(() => void poll(), 2000)
     return () => {
       active = false
-      ctl.abort()
-      window.clearInterval(timer)
+      ctl?.abort()
+      window.clearTimeout(timer)
     }
   }, [claim, claimState?.status, client, alive])
 
@@ -327,7 +373,14 @@ export function ChannelEditor({
   }
 
   const rotateManagedToken = async () => {
-    if (busy || !existing) return
+    if (busy || !existing || !editable) return
+    const ok = await confirm({
+      title: t('channels.telegram.rotateTokenTitle'),
+      message: t('channels.telegram.rotateTokenMessage', { name: channelTitle(existing) }),
+      confirmLabel: t('channels.telegram.rotateToken'),
+      danger: true,
+    })
+    if (!ok || !alive.current) return
     setBusy('rotate')
     setNotice(null)
     try {
@@ -540,13 +593,17 @@ export function ChannelEditor({
     />
   )
 
+  const closeModal = () => {
+    if (busy) return
+    if (claimState?.status === 'ready' && claimState.channels) onSaved(claimState.channels)
+    else onClose()
+  }
+
   return (
     <Modal
       open
       // Stays open while a request is in flight; the answer decides what happens next.
-      onClose={() => {
-        if (!busy) onClose()
-      }}
+      onClose={closeModal}
       title={existing ? t('channels.editNamed', { name: channelTitle(existing) }) : t('channels.newChannel')}
       subtitle={t('channels.editorSubtitle')}
       width={660}
@@ -621,7 +678,7 @@ export function ChannelEditor({
           <Field label={t('channels.field.type')}>
             <Select
               value={form.type}
-              onChange={(v) => set('type', v)}
+              onChange={changeType}
               options={isVirtualCell ? (!existing || existing.type === 'telegram' ? ['telegram'] : [existing.type]) : CHANNEL_TYPES}
               placeholder={form.type === '' ? t('channels.chooseType') : undefined}
             />
@@ -637,7 +694,7 @@ export function ChannelEditor({
           )}
           {!isVirtualCell &&
             !email &&
-            !(form.type === 'telegram' && form.mode !== 'webhook') &&
+            !(form.type === 'telegram' && (form.mode === '' || form.mode === 'polling')) &&
             !(qq && form.qqMode === 'websocket') &&
             !(feishu && form.feishuMode === 'websocket') &&
             !(discord && form.discordMode === 'gateway') &&
@@ -750,7 +807,16 @@ export function ChannelEditor({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-3 rounded-ctl border border-line bg-surface2 p-3 sm:col-span-2 sm:flex-row sm:items-center">
-                    <QRCode value={claim.deep_link} size={148} label={t('channels.telegram.qrLabel')} />
+                    <QRCode
+                      value={claim.deep_link}
+                      size={148}
+                      label={t('channels.telegram.qrLabel')}
+                      fallback={
+                        <div className="flex h-[148px] w-[148px] shrink-0 items-center justify-center rounded-ctl border border-line bg-surface p-2 text-center text-xs text-muted">
+                          {t('channels.telegram.qrTooLong')}
+                        </div>
+                      }
+                    />
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
                       <div className="text-sm font-medium text-text">
                         {claimState?.status === 'expired'
@@ -785,7 +851,7 @@ export function ChannelEditor({
                       {existing?.source === 'managed' && (
                         <div className="flex items-center gap-2">
                           {existing.bot_username && <Chip tone="accent">@{existing.bot_username}</Chip>}
-                          <Button size="sm" icon={RefreshCw} loading={busy === 'rotate'} disabled={busy !== null} onClick={rotateManagedToken}>
+                          <Button size="sm" icon={RefreshCw} loading={busy === 'rotate'} disabled={!editable || busy !== null} onClick={rotateManagedToken}>
                             {t('channels.telegram.rotateToken')}
                           </Button>
                         </div>
@@ -795,14 +861,18 @@ export function ChannelEditor({
                   </div>
                 ) : (
                   <Field label={t('channels.field.telegramMode')} hint={t('channels.hint.telegramMode')}>
-                    <Select value={form.mode} onChange={(v) => set('mode', v)} options={TELEGRAM_MODES} />
+                    <Select
+                      value={form.mode}
+                      onChange={(v) => setForm((f) => ({ ...f, mode: v, path: v === 'polling' ? '' : f.path }))}
+                      options={TELEGRAM_MODES}
+                    />
                   </Field>
                 )}
                 <Field label={t('channels.field.allowedUsers')} hint={t('channels.hint.allowedUsers')}>
                   <Input mono placeholder="123456789, 987654321" {...text('allowUsers')} />
                 </Field>
                 {!(isVirtualCell && existing?.source === 'managed') && tokenField(t('channels.field.botToken'), t('channels.placeholder.botToken'))}
-                {!isVirtualCell && form.mode === 'webhook' && (
+                {!isVirtualCell && (form.mode === 'webhook' || form.mode === 'auto') && (
                   <SecretField
                     label={t('channels.field.webhookSecretToken')}
                     value={form.secretToken}

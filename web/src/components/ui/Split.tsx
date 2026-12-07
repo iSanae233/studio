@@ -77,9 +77,12 @@ export function Split({
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', stop)
+    window.addEventListener('pointercancel', stop)
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', stop)
+      window.removeEventListener('pointercancel', stop)
+      stop()
     }
   }, [onMove])
 

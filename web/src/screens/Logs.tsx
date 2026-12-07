@@ -1,6 +1,6 @@
 // Logs: the runtime's live log tail. The ring is replayed on connect, then
 // lines arrive as they are written; the stream reconnects by itself.
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Copy, Eraser, Pause, Play } from 'lucide-react'
 import { featureOff } from '@/api/client'
 import { Button, Dot, EmptyState, IconButton, Page, Panel, SearchBox, Select } from '@/components/ui'
@@ -18,6 +18,10 @@ export default function Logs() {
   const { buffer, version, status, error, refresh, restart } = useLogTail(client)
   const [filter, setFilter] = useState('')
   const [floor, setFloor] = useState(DEFAULT_FLOOR)
+  useEffect(() => {
+    setFilter('')
+    setFloor(DEFAULT_FLOOR)
+  }, [client])
   useScreenActions({ refresh: restart })
 
   const copyLine = useCallback(async (text: string) => {

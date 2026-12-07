@@ -95,7 +95,7 @@
   "users.bundle.exportSubtitle": "下载包含用户资料、关联账号、记忆行、工作区文件和凭据的 .zip 归档。",
   "users.bundle.downloadZip": "下载 .zip",
   "users.bundle.publicKey": "X25519 公钥（可选）",
-  "users.bundle.publicKeyHint": "用于密封存储凭据的 Base64 32 字节 X25519 公钥；留空则导出未加密包。",
+  "users.bundle.publicKeyHint": "用于密封存储凭据的 Base64 32 字节 X25519 公钥；留空将省略凭据（脱敏导出）。",
   "users.bundle.publicKeyPlaceholder": "可选 · Base64 X25519 公钥",
   "users.bundle.importTitle": "导入迁移包",
   "users.bundle.importSubtitle": "上传从另一个单元导出的用户迁移包 .zip。",
@@ -109,7 +109,10 @@
   "users.bundle.privateKeyHint": "仅当导出的迁移包使用 X25519 公钥密封凭据时才需要填写。",
   "users.bundle.privateKeyPlaceholder": "可选 · Base64 X25519 私钥",
   "users.bundle.importSummary": "已导入 {identities} 个关联账号、{memory} 条记忆、{files} 个文件、{credentials} 项凭据、{groups} 个群组（丢弃向量：{dropped}）。",
+  "users.bundle.importSkipped": "已跳过 {groupsSkipped} 个群组和 {credentialsSkipped} 项凭据。",
   "users.bundle.importedToast": "迁移包已导入",
   "users.trust.verified": "已验证",
-  "users.trust.unverified": "未验证"
+  "users.trust.unverified": "未验证",
+  "users.trust.asserted": "声明（asserted）",
+  "users.trust.system": "系统（system）"
 }

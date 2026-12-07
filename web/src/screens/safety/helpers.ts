@@ -266,7 +266,7 @@ export function classifierForm(existing: SafetyClassifier | null, models: string
       mode: 'enforce',
       ingress: true,
       egress: true,
-      sources: { channel: true, agent: true, scheduler: false, system: false },
+      sources: { channel: true, agent: true, scheduler: true, system: true },
       threshold: '',
       categories: '',
       timeout: '',
@@ -285,8 +285,8 @@ export function classifierForm(existing: SafetyClassifier | null, models: string
   }
   const directions = existing.directions ?? []
   const sources = existing.sources ?? []
-  // An unset list means the runtime defaults: both directions, channel + agent.
-  const source = (s: Source) => (sources.length === 0 ? s === 'channel' || s === 'agent' : sources.includes(s))
+  // An unset list means all four sources apply.
+  const source = (s: Source) => sources.length === 0 || sources.includes(s)
   return {
     name: existing.name,
     model: existing.model ?? '',
@@ -409,7 +409,7 @@ export function scriptFilterForm(existing: SafetyScriptFilter | null): ScriptFil
       file: '',
       ingress: true,
       egress: true,
-      sources: { channel: true, agent: true, scheduler: false, system: false },
+      sources: { channel: true, agent: true, scheduler: true, system: true },
       timeout: '200ms',
       instrBudget: '100000',
       onError: 'pass',

@@ -117,9 +117,10 @@ function count(text: string): number | null {
 export type DraftResult = { name: string; draft: ModelDraft; error?: undefined } | { name?: undefined; draft?: undefined; error: string }
 
 /** Checks the form and builds the draft; the runtime validates the rest. */
-export function buildDraft(f: ModelForm): DraftResult {
+export function buildDraft(f: ModelForm, opts?: { virtualCell?: boolean }): DraftResult {
   const name = f.name.trim()
   if (!MODEL_NAME.test(name)) return { error: t('models.error.name') }
+  if (opts?.virtualCell && name.includes(':')) return { error: t('models.error.nameNoColon') }
   if (f.provider === '') return { error: t('models.error.chooseProvider') }
   const model = f.model.trim()
   if (model === '') return { error: t('models.error.modelRequired') }
@@ -135,7 +136,7 @@ export function buildDraft(f: ModelForm): DraftResult {
     draft: {
       provider: f.provider,
       model,
-      api_key: f.apiKey.trim(),
+      api_key: keySource === 'user' ? '' : f.apiKey.trim(),
       base_url: f.baseURL.trim(),
       timeout: f.timeout.trim(),
       retry,

@@ -263,7 +263,7 @@ export class Client {
     return this.json('PUT', '/admin/api/studio/agents/' + enc(name), req, signal)
   }
 
-  deleteAgent(name: string, persist: boolean, force: boolean): Promise<void> {
+  deleteAgent(name: string, persist: boolean, force: boolean): Promise<T.ApplyResult> {
     return this.json('DELETE', `/admin/api/studio/agents/${enc(name)}${query({ persist, force })}`)
   }
 
@@ -751,6 +751,10 @@ export class Client {
   async createPool(draft: T.PoolDraft): Promise<T.Pool> {
     const r = await this.json<{ pool: T.Pool }>('POST', '/admin/api/pools', draft)
     return r.pool
+  }
+
+  deletePool(id: string): Promise<void> {
+    return this.json('DELETE', '/admin/api/pools/' + enc(id))
   }
 
   async grants(pool: string, signal?: AbortSignal): Promise<T.Grant[]> {

@@ -45,7 +45,7 @@ export default function Workers() {
   const [name, setName] = useState('')
   const [labelsRaw, setLabelsRaw] = useState('')
   const [minting, setMinting] = useState(false)
-  const [createdToken, setCreatedToken] = useState<string | null>(null)
+  const [minted, setMinted] = useState<{ token: string; labels: string[] } | null>(null)
 
   const off = error ? featureOff(error) : null
   const now = Date.now() / 1000
@@ -54,7 +54,7 @@ export default function Workers() {
     setMintOpen(false)
     setName('')
     setLabelsRaw('')
-    setCreatedToken(null)
+    setMinted(null)
   }
 
   async function submitMint() {
@@ -67,7 +67,7 @@ export default function Workers() {
     setMinting(true)
     try {
       const res = await client.createWorkerToken(trimmed, labels)
-      setCreatedToken(res.token)
+      setMinted({ token: res.token, labels })
       toast(t('workers.tokenMinted'), 'success')
       reload()
     } catch (err) {
@@ -94,8 +94,14 @@ export default function Workers() {
     }
   }
 
-  const commandExample = createdToken
-    ? `sandclave worker -server ${client.displayURL} -token ${createdToken}`
+  const serverURL = /^https?:\/\//i.test(client.displayURL) ? client.displayURL : 'https://<core-gateway-url>'
+  const commandExample = minted
+    ? [
+        'sandclave worker',
+        `-server ${serverURL}`,
+        `-token ${minted.token}`,
+        ...(minted.labels.length > 0 ? [`-labels ${minted.labels.join(',')}`] : []),
+      ].join(' ')
     : ''
 
   return (
@@ -103,9 +109,7 @@ export default function Workers() {
       title={t('workers.title')}
       subtitle={t('workers.subtitle')}
       banner={
-        off ? (
-          <Banner tone="warning">{off}</Banner>
-        ) : data && error ? (
+        data && error && !off ? (
           <Banner tone="warning">{t('workers.refreshFailed', { message: errorMessage(error) })}</Banner>
         ) : null
       }
@@ -141,7 +145,7 @@ export default function Workers() {
                     title: t('workers.colStatus'),
                     width: 110,
                     render: (w) => {
-                      const online = now - w.last_seen <= 45
+                      const online = w.last_seen > 0 && now - w.last_seen <= 45
                       return online ? (
                         <StatusChip tone="success" pulse>{t('workers.statusOnline')}</StatusChip>
                       ) : (
@@ -181,7 +185,12 @@ export default function Workers() {
                     key: 'seen',
                     title: t('workers.colLastSeen'),
                     width: 120,
-                    render: (w) => (now - w.last_seen <= 5 ? t('workers.seenNow') : t('workers.seenAgo', { duration: humanDuration(now - w.last_seen) })),
+                    render: (w) =>
+                      w.last_seen <= 0
+                        ? '—'
+                        : now - w.last_seen <= 5
+                          ? t('workers.seenNow')
+                          : t('workers.seenAgo', { duration: humanDuration(now - w.last_seen) }),
                   },
                 ]}
               />
@@ -225,7 +234,7 @@ export default function Workers() {
                     width: 60,
                     align: 'right',
                     render: (tok) =>
-                      tok.revoked_at === 0 ? (
+                      !tok.revoked_at ? (
                         <IconButton icon={Trash2} label={t('workers.revokeAction')} size="sm" onClick={() => revoke(tok)} />
                       ) : null,
                   },
@@ -238,11 +247,12 @@ export default function Workers() {
 
       <Modal
         open={mintOpen}
+        dismissable={!minted}
         onClose={closeMint}
         title={t('workers.mintTitle')}
         subtitle={t('workers.mintSubtitle')}
         footer={
-          createdToken ? (
+          minted ? (
             <Button variant="primary" onClick={closeMint}>
               {t('common.done')}
             </Button>
@@ -256,13 +266,13 @@ export default function Workers() {
           )
         }
       >
-        {createdToken ? (
+        {minted ? (
           <div className="flex flex-col gap-3">
             <Banner tone="accent">{t('workers.mintOnceNotice')}</Banner>
             <Field label={t('workers.tokenLabel')}>
               <div className="flex items-center gap-2">
-                <Input readOnly mono value={createdToken} />
-                <CopyButton text={createdToken} />
+                <Input readOnly mono value={minted.token} />
+                <CopyButton text={minted.token} />
               </div>
             </Field>
             <Field label={t('workers.cliCommand')}>

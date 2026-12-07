@@ -94,7 +94,23 @@ export function UpdatesSection() {
 
         <div className="flex flex-col gap-1.5">
           <Checkbox checked={autoCheck} onChange={setAutoCheck} label={t('settings.updateAutoCheck')} />
-          <Checkbox checked={autoInstall} onChange={setAutoInstall} label={t('settings.updateAutoInstall')} />
+          <Checkbox
+            checked={autoInstall}
+            onChange={(v) => {
+              if (!v) {
+                setAutoInstall(false)
+                return
+              }
+              void confirm({
+                title: t('settings.updateAutoInstall'),
+                message: t('settings.updateAutoInstallHint'),
+                confirmLabel: t('common.confirm'),
+              }).then((ok) => {
+                if (ok) setAutoInstall(true)
+              })
+            }}
+            label={t('settings.updateAutoInstall')}
+          />
           <p className="pl-6 text-xs text-faint">{t('settings.updateAutoInstallHint')}</p>
         </div>
 

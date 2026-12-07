@@ -1,6 +1,6 @@
 ## Architecture
 
-A request moves down through a short stack. A channel driver turns platform bytes into a `session.Message`. The optional identity layer resolves who sent it, and the router's script handler picks a session key. The supervisor finds or creates the session actor, which runs one TypeScript/JS loop in a Goja VM. The loop calls capability-backed ops through the async bridge (and configured Goja or `wazero` Wasm External APIs), and drivers reach external systems. The core owns the safety filters, the audit journal and provenance. They sit on the path itself, so a loop cannot remove or forge them.
+A request moves down through a short stack. A channel driver turns platform bytes into a `session.Message`. The optional identity layer resolves who sent it, and the router's script handler picks a session key. The supervisor finds or creates the session actor, which runs one TypeScript/JS loop in a QuickJS-NG VM. The loop calls capability-backed ops through the async bridge (and configured QuickJS-NG or `wazero` Wasm External APIs), and drivers reach external systems. The core owns the safety filters, the audit journal and provenance. They sit on the path itself, so a loop cannot remove or forge them.
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -15,7 +15,7 @@ A request moves down through a short stack. A channel driver turns platform byte
 │  handle → user:<uuid> · /link codes consumed here · unregistered allow|reject │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             ▼
-┌─ Router (one Goja service VM per process) ──────────────────────────────────┐
+┌─ Router (one QuickJS-NG service VM per process) ────────────────────────────┐
 │  audit journal (inbound) ──► gateway.route handler (default plugin:per_chat)  │
 │  computes the session key, may propose a group; router.state.* is durable     │
 └───────────┬──────────────────────────────────────────────────────────────────┘
@@ -28,9 +28,9 @@ A request moves down through a short stack. A channel driver turns platform byte
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ one mailbox per session
             ▼
-┌─ Actor (1 goroutine + 1 Goja VM per session) ───────────────────────────────┐
+┌─ Actor (1 goroutine + 1 QuickJS-NG VM per session) ─────────────────────────┐
 │  session.inbox() ──► safety ingress ──► loop() continues                      │
-│  llm.* / memory.* / tools.run / shell.* / http.* / files.* / agent.* / …      │
+│  llm.* / memory.* / search.* / browser.* / shell.* / http.* / files.* / …   │
 │  __af_op(json) yields ── inline op, or worker pool (fair-share per tenant)    │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ op handlers, gated per agent by `capabilities`
@@ -38,7 +38,7 @@ A request moves down through a short stack. A channel driver turns platform byte
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
 │  llm:    sandclave · anthropic · openai · openai-responses · gemini · rerank  │
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
-│  tools:  builtin:* · tools.http (declarative) · MCP (stdio | Streamable HTTP) │
+│  tools:  tool.def (script) · tools.http · MCP (stdio | Streamable HTTP)     │
 │  shell:  sandbox (gVisor · microsandbox · remote worker+netstack) · ssh      │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.send / session.push / session.push_user
@@ -68,7 +68,7 @@ user ─► [channel driver]
        session.inbox() returns ◄── safety ingress ran here (drop | skip | rewrite)
           │  ├─ memory.recall(...)            ── async bridge ──► store backend
           │  ├─ llm.chat(messages, {tools})   ── async bridge ──► llm driver
-          │  ├─ tools.run(name, args)         ── async bridge ──► builtin / http / mcp
+          │  ├─ tools.run(name, args)         ── async bridge ──► script / http / mcp
           │  └─ memory.write(record)          ── async bridge ──► store backend
           ▼
        session.send(reply)
@@ -76,7 +76,7 @@ user ─► [channel driver]
        safety egress ─► journal "delivered" ─► gateway.Send ─► channel ─► user
 ```
 
-A loop decides when and how to call tools. There is no `on_tool_call` hook: a loop reads `reply.tool_calls` from `llm.chat` and calls `tools.run` itself (see [Writing Loops — Tool loop](loops.md#tool-loop)). A `tools.run` that answers `needs_confirm` parks the script execution while the actor asks the user, then resumes it.
+A loop decides when and how to call tools. There is no `on_tool_call` hook: a loop reads `reply.tool_calls` from `llm.chat` and calls `tools.run` itself (see [Writing Loops — Tool loop](loops.md#74-multi-round-tool-loop)). A `tools.run` that answers `needs_confirm` parks the script execution while the actor asks the user, then resumes it.
 
 ---
 
@@ -110,10 +110,10 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | --- | --- | --- |
 | channels | Transport | Normalize raw platform bytes into the shared `session.Message` and deliver replies back out. `studio` is a synthetic channel registered for the playground. |
 | identity | Who | Optional. Resolves a channel handle to `user:<uuid>`, consumes `/link` codes, and refuses unregistered senders when `runtime.users.unregistered: reject`. |
-| router | Routing | Journals the inbound, then runs the `gateway.route` script handler in one Goja service VM per process to compute a session key (and, optionally, propose a group identity). Hot-reloadable. |
+| router | Routing | Journals the inbound, then runs the `gateway.route` script handler in one QuickJS-NG service VM per process to compute a session key (and, optionally, propose a group identity). Hot-reloadable. |
 | supervisor | Authority | Session lookup and spawn, provenance stamping, group-membership validation, per-tenant session caps, `can_contact` on agent hops, spawn/request/reply, fleet hand-off through the session hub. |
-| actor | Execution | One goroutine + one Goja VM per session. Drives the loop, parks on `__af_op`, resumes on results, runs safety ingress at `session.inbox()` and safety egress on every send. |
-| capabilities | Ops | Script-facing APIs (`llm`, `memory`, `store`, `tools`, `api`, `shell`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `user`, `credential`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
+| actor | Execution | One goroutine + one QuickJS-NG VM per session. Drives the loop, parks on `__af_op`, resumes on results, runs safety ingress at `session.inbox()` and safety egress on every send. |
+| capabilities | Ops | Script-facing APIs (`llm`, `memory`, `store`, `tools`, `api`, `search`, `browser`, `shell`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `user`, `credential`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
 | drivers | I/O | Reach real systems: LLM providers, storage and vector backends, shell providers, MCP servers, `wazero` Wasm External API modules, search engines, the browser, mail, S3. |
 | safety | Guard | Core-owned filter chain (`profiles.safety`, model-backed `safety.classifiers`, `safety.script_filters`) that runs inside the actor on ingress and egress regardless of the loop. Cannot be uninstalled from a loop script. |
 | admin plane | Operators | `/healthz`, `/readyz`, `/metrics`, and the `/admin/api/*` JSON API used by Studio, over TCP and/or a local socket or pipe. |

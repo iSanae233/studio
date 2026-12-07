@@ -167,8 +167,9 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
         params: { id: shortID(id) },
         tone: 'accent',
       })
+      const mine = epoch.current
       const evs = await fetchTrace()
-      if (!evs) return
+      if (!evs || !alive.current || epoch.current !== mine) return
       setEvents(evs)
       // This tab never saw the thread's turns, so the only transcript on offer
       // is what the trace recorded.
@@ -179,12 +180,14 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
   )
 
   const refreshTrace = useCallback(async () => {
+    const mine = epoch.current
     const evs = await fetchTrace()
-    if (evs) setEvents(evs)
+    if (evs && alive.current && epoch.current === mine) setEvents(evs)
   }, [fetchTrace])
 
   const stop = useCallback(async () => {
     const mine = session.current
+    const mineEpoch = epoch.current
     if (mine.agent === '') return
     // Aborting first lets the turn report "turn canceled" before the stop lands.
     chatCtl.current?.abort()
@@ -192,11 +195,15 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
     setStopping(true)
     try {
       await client.stopThread(mine.agent, mine.thread)
-      if (alive.current && session.current === mine) setStatus({ key: 'playground.statusStopRequested', tone: 'warning' })
+      if (alive.current && session.current === mine && epoch.current === mineEpoch) {
+        setStatus({ key: 'playground.statusStopRequested', tone: 'warning' })
+      }
     } catch (err) {
       if (alive.current) {
         toastError(err)
-        if (session.current === mine) setStatus({ key: 'playground.statusError', tone: 'danger' })
+        if (session.current === mine && epoch.current === mineEpoch) {
+          setStatus({ key: 'playground.statusError', tone: 'danger' })
+        }
       }
     } finally {
       if (alive.current) setStopping(false)
@@ -208,6 +215,9 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
     const atts = attachments && attachments.length > 0 ? attachments : undefined
     if (inFlight.current || a === '' || (text.trim() === '' && !atts)) return false
     inFlight.current = true
+    traceCtl.current?.abort()
+    traceCtl.current = null
+    setTracing(false)
     setSending(true)
     setStatus({ key: 'playground.statusRunning', tone: 'accent' })
     // The trace shows this turn alone while it streams; refresh brings the thread's ring back.
@@ -330,7 +340,15 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
       if (chatCtl.current === ctl) chatCtl.current = null
       inFlight.current = false
       setSending(false)
-      setMessages((m) => m.map((x) => (x.id === pending ? { ...x, pending: false } : x)))
+      const dropIfEmpty = ctl.signal.aborted || !!err || loopFailed || !sawEvent
+      setMessages((m) =>
+        m.flatMap((x) => {
+          if (x.id !== pending) return [x]
+          const hasReplyContent = x.text !== '' || !!x.note || (x.attachments?.length ?? 0) > 0
+          if (dropIfEmpty && !hasReplyContent) return []
+          return [{ ...x, pending: false }]
+        }),
+      )
       if (ctl.signal.aborted) {
         setStatus({ key: 'playground.statusCanceled', tone: 'warning' })
       } else if (err instanceof ApiError) {

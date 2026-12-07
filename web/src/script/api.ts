@@ -24,7 +24,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   // session
   { path: 'session', signature: 'session', summary: 'The current session: inbox, replies, pushes and durable state.', kind: 'table' },
   { path: 'session.inbox', signature: 'session.inbox(): Message', summary: 'Wait for the next inbound message. This parks the session.', kind: 'function', insert: 'inbox()', yields: true },
-  { path: 'session.send', signature: 'session.send(text, opts?): boolean', summary: 'Reply to the active inbound message. Needs an active message: timer, cron and boot turns have none.', kind: 'function', insert: 'send(${1:text})', yields: true },
+  { path: 'session.send', signature: 'session.send(text, opts?): void', summary: 'Reply to the active inbound message. Needs an active message: timer, cron and boot turns have none.', kind: 'function', insert: 'send(${1:text})', yields: true },
   { path: 'session.reply', signature: 'session.reply({ text, tool_calls, finish_reason, usage, reasoning }): boolean', summary: 'Finish the turn with a structured assistant message; an llm.forward() result can be passed as it is.', kind: 'function', insert: 'reply({ text: ${1:text} })', yields: true },
   { path: 'session.send_delta', signature: 'session.send_delta(text): boolean', summary: 'One fragment of a streamed answer. Held until end of turn when the safety profile has filters.', kind: 'function', insert: 'send_delta(${1:text})', yields: true },
   { path: 'session.push', signature: 'session.push(channel, reply_to, text, opts?)', summary: 'Send proactively to a channel. reply_to may be null.', capability: 'channel.push', kind: 'function', insert: 'push(${1:channel}, ${2:reply_to}, ${3:text})', yields: true },
@@ -93,8 +93,8 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'tool', signature: 'tool', summary: 'Declare script-implemented tools.', kind: 'table' },
   { path: 'tool.def', signature: 'tool.def(spec)', summary: 'Declare a model-visible tool at chunk top level before loop().', capability: 'tools', kind: 'function', insert: 'def({\n  name: ${1:"script:tool"},\n  description: ${2:"..."},\n  params: ${3:{ type: "object", properties: {} }},\n  handler(args) {\n    $0\n  },\n})' },
 
-  // external APIs (Goja / wazero)
-  { path: 'api', signature: 'api', summary: 'Configured external APIs (Goja TypeScript modules and Wasm/wazero modules). Call api.list(), api.call(), api.batch(), or api.<pkg>.<action>(args).', capability: 'apis', kind: 'table' },
+  // external APIs (QuickJS-NG / wazero)
+  { path: 'api', signature: 'api', summary: 'Configured external APIs (QuickJS-NG TypeScript modules and Wasm/wazero modules). Call api.list(), api.call(), api.batch(), or api.<pkg>.<action>(args).', capability: 'apis', kind: 'table' },
   { path: 'api.list', signature: 'api.list(): APIDescriptor[]', summary: 'List configured external API packages and their actions.', capability: 'apis', kind: 'function', insert: 'list()', yields: true },
   { path: 'api.call', signature: 'api.call(pkg, action, args?, opts?): unknown', summary: 'Invoke an external API action by package and action name. opts: { idempotency_key }.', capability: 'apis', kind: 'function', insert: 'call(${1:pkg}, ${2:action}, ${3:{}})', yields: true },
   { path: 'api.batch', signature: 'api.batch(calls): BatchAPIResult[]', summary: 'Run multiple external API calls concurrently from Go and return ordered results.', capability: 'apis', kind: 'function', insert: 'batch(${1:calls})', yields: true },
@@ -116,7 +116,7 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // http / os
   { path: 'http', signature: 'http', summary: 'Outbound HTTP with a private-address guard.', kind: 'table' },
-  { path: 'http.request', signature: 'http.request(req): HTTPResponse', summary: 'Execute an HTTP request (supports auth_service credentials resolved in Go and optional idempotency_key).', capability: 'net.http', kind: 'function', insert: 'request({ url: ${1:"..."} })', yields: true },
+  { path: 'http.request', signature: 'http.request(req): HTTPResponse', summary: 'Execute an HTTP request (supports auth: { service } credentials resolved in Go and optional idempotency_key).', capability: 'net.http', kind: 'function', insert: 'request({ url: ${1:"..."} })', yields: true },
   { path: 'http.get', signature: 'http.get(url, opts?): HTTPResponse', summary: 'HTTP GET helper.', capability: 'net.http', kind: 'function', insert: 'get(${1:url})', yields: true },
   { path: 'http.post', signature: 'http.post(url, body, opts?): HTTPResponse', summary: 'HTTP POST helper.', capability: 'net.http', kind: 'function', insert: 'post(${1:url}, ${2:body})', yields: true },
   { path: 'os', signature: 'os', summary: 'UTC clock and allow-listed environment access.', kind: 'table' },
@@ -128,6 +128,25 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'mail', signature: 'mail', summary: 'IMAP and SMTP; credentials resolve in Go, never in script.', kind: 'table' },
   { path: 'mail.imap_fetch', signature: 'mail.imap_fetch(opts): { ok, mailbox, count, messages }', summary: 'Fetch mailbox messages. opts: host, port, user, mailbox, unseen, limit, auth.', capability: 'net.mail', kind: 'function', insert: 'imap_fetch({ ${1:host: "..."} })', yields: true },
   { path: 'mail.smtp_send', signature: 'mail.smtp_send(opts): { ok, sent }', summary: 'Send email. opts: host, port, user, from, to, subject, text_body, auth.', capability: 'net.mail', kind: 'function', insert: 'smtp_send({ ${1:to: []} })', yields: true },
+
+  // search
+  { path: 'search', signature: 'search', summary: 'Native multi-engine web search governed by unified network ACLs.', capability: 'net.search', kind: 'table' },
+  { path: 'search.engines', signature: 'search.engines(): { engines, default }', summary: 'List enabled search engines and the default engine.', capability: 'net.search', kind: 'function', insert: 'engines()', yields: true },
+  { path: 'search.web', signature: 'search.web(query, opts?): SearchWebResponse', summary: 'Search the web via configured native engines (opts: engine, engines, limit, lang, safe_search, categories, time_range, page).', capability: 'net.search', kind: 'function', insert: 'web(${1:query})', yields: true },
+
+  // browser
+  { path: 'browser', signature: 'browser', summary: 'Native Playwright browser automation governed by unified network ACLs.', capability: 'net.browser', kind: 'table' },
+  { path: 'browser.open', signature: 'browser.open(opts?): BrowserPageInfo', summary: 'Open an isolated Playwright browser page handle (opts: session_id, timeout_ms, viewport).', capability: 'net.browser', kind: 'function', insert: 'open()', yields: true },
+  { path: 'browser.goto', signature: 'browser.goto(handle, url, opts?): BrowserGotoResult', summary: 'Navigate an open page to URL (opts: wait_until, timeout_ms).', capability: 'net.browser', kind: 'function', insert: 'goto(${1:handle}, ${2:url})', yields: true },
+  { path: 'browser.click', signature: 'browser.click(handle, selector, opts?): { ok }', summary: 'Click an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'click(${1:handle}, ${2:selector})', yields: true },
+  { path: 'browser.fill', signature: 'browser.fill(handle, selector, value, opts?): { ok }', summary: 'Clear and fill an input/textarea matched by selector.', capability: 'net.browser', kind: 'function', insert: 'fill(${1:handle}, ${2:selector}, ${3:value})', yields: true },
+  { path: 'browser.type', signature: 'browser.type(handle, selector, text, opts?): { ok }', summary: 'Type characters into an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'type(${1:handle}, ${2:selector}, ${3:text})', yields: true },
+  { path: 'browser.press', signature: 'browser.press(handle, selector, key, opts?): { ok }', summary: 'Press a keyboard key on an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'press(${1:handle}, ${2:selector}, ${3:key})', yields: true },
+  { path: 'browser.wait_for', signature: 'browser.wait_for(handle, selector, opts?): { ok }', summary: 'Wait until selector satisfies state (visible, attached, hidden, detached).', capability: 'net.browser', kind: 'function', insert: 'wait_for(${1:handle}, ${2:selector})', yields: true },
+  { path: 'browser.content', signature: 'browser.content(handle, opts?): BrowserContentResult', summary: 'Read text, links, title, or sanitized HTML from an open page.', capability: 'net.browser', kind: 'function', insert: 'content(${1:handle})', yields: true },
+  { path: 'browser.screenshot', signature: 'browser.screenshot(handle, opts?): BrowserScreenshotResult', summary: 'Capture a screenshot to a media handle (opts: full_page, format, save_to_scratch).', capability: 'net.browser', kind: 'function', insert: 'screenshot(${1:handle})', yields: true },
+  { path: 'browser.eval', signature: 'browser.eval(handle, expression, arg?): { ok, value }', summary: 'Evaluate an expression in the page context.', capability: 'net.browser', kind: 'function', insert: 'eval(${1:handle}, ${2:expression})', yields: true },
+  { path: 'browser.close', signature: 'browser.close(handle): { ok }', summary: 'Close a browser page handle.', capability: 'net.browser', kind: 'function', insert: 'close(${1:handle})', yields: true },
 
   // files
   { path: 'files', signature: 'files', summary: 'User-scoped project files with engine-native commits and refs.', kind: 'table' },
@@ -170,13 +189,25 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'memory_semantic_recall_handler', signature: 'memory_semantic_recall_handler(query, opts): Hit[]', summary: 'Recall hook for semantic memory (used by memory.recall).', kind: 'function', insert: 'memory_semantic_recall_handler(${1:query}, ${2:opts})' },
 ]
 
-/** ECMAScript + Goja standard globals available in sandboxed scripts. */
+/** ECMAScript (QuickJS-NG ES2023+) standard globals available in sandboxed scripts. */
 export const stdlibGlobals: ReadonlySet<string> = new Set([
+  'AggregateError',
   'Array',
+  'ArrayBuffer',
+  'BigInt',
+  'BigInt64Array',
+  'BigUint64Array',
   'Boolean',
+  'DataView',
   'Date',
   'Error',
+  'EvalError',
+  'Float32Array',
+  'Float64Array',
   'Infinity',
+  'Int16Array',
+  'Int32Array',
+  'Int8Array',
   'JSON',
   'Map',
   'Math',
@@ -184,16 +215,27 @@ export const stdlibGlobals: ReadonlySet<string> = new Set([
   'Number',
   'Object',
   'Promise',
+  'Proxy',
   'RangeError',
   'ReferenceError',
+  'Reflect',
   'RegExp',
   'Set',
   'String',
   'Symbol',
   'SyntaxError',
   'TypeError',
+  'URIError',
+  'Uint16Array',
+  'Uint32Array',
+  'Uint8Array',
+  'Uint8ClampedArray',
+  'WeakMap',
+  'WeakSet',
   'console',
+  'decodeURI',
   'decodeURIComponent',
+  'encodeURI',
   'encodeURIComponent',
   'globalThis',
   'isFinite',
@@ -206,17 +248,21 @@ export const stdlibGlobals: ReadonlySet<string> = new Set([
 /** Standard library globals that expose properties/methods rather than standalone calls. */
 export const stdlibModules: ReadonlySet<string> = new Set([
   'Array',
+  'ArrayBuffer',
   'Date',
   'JSON',
   'Math',
   'Number',
   'Object',
+  'Promise',
+  'Reflect',
   'String',
+  'Symbol',
   'console',
   'globalThis',
 ])
 
-/** Node/browser APIs not exposed inside the Sandclave Goja sandbox. */
+/** Node/browser APIs not exposed inside the Sandclave QuickJS-NG sandbox. */
 export const unavailableGlobals: ReadonlyMap<string, string> = new Map([
   ['require', 'script.unavailable.require'],
   ['process', 'script.unavailable.process'],

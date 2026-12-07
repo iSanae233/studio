@@ -305,6 +305,13 @@ export function buildDraft(f: ChannelForm): DraftResult {
   switch (draft.type) {
     case 'telegram': {
       draft.mode = f.mode
+      const base = f.apiBase.trim()
+      if (base) draft.api_base = base
+      if (draft.mode === 'polling') {
+        delete draft.path
+        delete draft.secret_token
+        delete draft.clear_secret_token
+      }
       const ids: number[] = []
       for (const part of splitList(f.allowUsers)) {
         const id = Number(part)

@@ -41,5 +41,6 @@
   "config.maskedHintDirty": "執行環境從磁碟檔案解析出的內容，敏感鍵已遮罩。唯讀，不含你未儲存的變更。",
   "config.whatMasked": "遮罩檢視",
   "config.noParse": "磁碟上的檔案無法解析為 YAML，沒有結構化檢視。",
-  "config.fragment": "組態片段"
+  "config.fragment": "組態片段",
+  "config.backToDefault": "返回主組態檔"
 }

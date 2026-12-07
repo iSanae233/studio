@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import type { ReactNode } from 'react'
 import { errorMessage } from '@/api/client'
 import { t } from '@/i18n'
+import { readStoredCloudSession, saveStoredCloudSession, type CloudSessionMeta } from '@/lib/cloudBridge'
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -70,12 +71,16 @@ interface UIState {
   railCollapsed: boolean
   guidedTour: boolean
   embedded: boolean
+  cloudSession: CloudSessionMeta | null
   actions: ScreenActions
+  unsavedGuard: { dirty: boolean; opts?: Partial<ConfirmOptions> } | null
   setPalette: (open: boolean) => void
   setNewAgent: (open: boolean) => void
   setShortcuts: (open: boolean) => void
   setGuidedTour: (guidedTour: boolean) => void
   setEmbedded: (embedded: boolean) => void
+  setCloudSession: (cloudSession: CloudSessionMeta | null) => void
+  setUnsavedGuard: (guard: { dirty: boolean; opts?: Partial<ConfirmOptions> } | null) => void
   toggleRail: () => void
   dismissToast: (id: number) => void
   closeDialog: () => void
@@ -93,6 +98,7 @@ export const useUI = create<UIState>((set) => ({
   shortcutsOpen: false,
   guidedTour: false,
   embedded: false,
+  cloudSession: readStoredCloudSession(),
   railCollapsed: (() => {
     try {
       return localStorage.getItem(RAIL_KEY) === '1'
@@ -101,11 +107,17 @@ export const useUI = create<UIState>((set) => ({
     }
   })(),
   actions: {},
+  unsavedGuard: null,
   setPalette: (paletteOpen) => set({ paletteOpen }),
   setNewAgent: (newAgentOpen) => set({ newAgentOpen }),
   setShortcuts: (shortcutsOpen) => set({ shortcutsOpen }),
   setGuidedTour: (guidedTour) => set({ guidedTour }),
   setEmbedded: (embedded) => set({ embedded }),
+  setCloudSession: (cloudSession) => {
+    saveStoredCloudSession(cloudSession)
+    set({ cloudSession })
+  },
+  setUnsavedGuard: (unsavedGuard) => set({ unsavedGuard }),
   toggleRail: () =>
     set((s) => {
       try {
@@ -116,7 +128,13 @@ export const useUI = create<UIState>((set) => ({
       return { railCollapsed: !s.railCollapsed }
     }),
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
-  closeDialog: () => set({ dialog: null }),
+  closeDialog: () => {
+    const d = useUI.getState().dialog
+    if (!d) return
+    if (d.kind === 'confirm') d.resolve(false)
+    else if (d.kind === 'prompt') d.resolve(null)
+    else d.resolve()
+  },
 }))
 
 /** Shows a transient status message in the corner. */
@@ -131,14 +149,27 @@ export function toastError(err: unknown): void {
   toast(t('common.error', { message: errorMessage(err) }), 'danger')
 }
 
+/** Resolves any currently open dialog negatively before replacing or closing it. */
+function dismissActiveDialog(): void {
+  const prev = useUI.getState().dialog
+  if (!prev) return
+  if (prev.kind === 'confirm') prev.resolve(false)
+  else if (prev.kind === 'prompt') prev.resolve(null)
+  else prev.resolve()
+}
+
 /** Asks a yes/no question in a modal. Resolves false on cancel or Esc. */
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
+  dismissActiveDialog()
   return new Promise((resolve) => {
+    let settled = false
     useUI.setState({
       dialog: {
         kind: 'confirm',
         opts,
         resolve: (ok) => {
+          if (settled) return
+          settled = true
           useUI.setState({ dialog: null })
           resolve(ok)
         },
@@ -149,12 +180,16 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
 
 /** Asks for one value in a modal. Resolves null on cancel. */
 export function prompt(opts: PromptOptions): Promise<string | null> {
+  dismissActiveDialog()
   return new Promise((resolve) => {
+    let settled = false
     useUI.setState({
       dialog: {
         kind: 'prompt',
         opts,
         resolve: (value) => {
+          if (settled) return
+          settled = true
           useUI.setState({ dialog: null })
           resolve(value)
         },
@@ -165,12 +200,16 @@ export function prompt(opts: PromptOptions): Promise<string | null> {
 
 /** Shows a message with a single Done button. */
 export function info(opts: InfoOptions): Promise<void> {
+  dismissActiveDialog()
   return new Promise((resolve) => {
+    let settled = false
     useUI.setState({
       dialog: {
         kind: 'info',
         opts,
         resolve: () => {
+          if (settled) return
+          settled = true
           useUI.setState({ dialog: null })
           resolve()
         },
@@ -182,4 +221,17 @@ export function info(opts: InfoOptions): Promise<void> {
 /** A validator for a field that must be filled in; `what` is its translated name. */
 export function requireNonEmpty(what: string) {
   return (v: string) => (v.trim() === '' ? t('common.required', { what }) : null)
+}
+
+/** Asks to discard unsaved edits if the active screen registered a dirty guard. */
+export async function confirmDiscardIfDirty(): Promise<boolean> {
+  const g = useUI.getState().unsavedGuard
+  if (!g?.dirty) return true
+  return confirm({
+    title: t('common.discardTitle'),
+    message: t('common.discardMessage'),
+    confirmLabel: t('common.discard'),
+    danger: true,
+    ...g.opts,
+  })
 }

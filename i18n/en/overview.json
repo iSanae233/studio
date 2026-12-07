@@ -24,7 +24,7 @@
   "overview.counterLlmTokens": "LLM tokens",
   "overview.counterIngress": "Inbound messages",
   "overview.counterSafetyDrops": "Safety drops",
-  "overview.counterDelta": "+{delta} in the sampled window",
+  "overview.counterDelta": "{delta} in the sampled window",
   "overview.countersUnavailable": "Counters unavailable: {message}",
   "overview.sessionsSubtitle": "One actor per (agent, session key). Busy means a turn is running.",
   "overview.sessionsEmpty": "No live sessions. A session starts on its agent's first message.",

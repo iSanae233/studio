@@ -11,6 +11,8 @@ export interface Directory {
   pools: Pool[]
   /** Known profile ids, offered as suggestions; any uuid can still be typed. */
   userIDs: string[]
+  /** Known profile ids with display names alongside UUIDs for datalist pickers. */
+  userOptions: Array<{ value: string; label: string }>
   /** Configured (non-spawn) agent names. */
   agents: string[]
   /** A tenant uuid with its display name when one is known. */
@@ -87,7 +89,7 @@ export function FormModal({
         }}
       >
         {children}
-        <Banner tone="danger">{error}</Banner>
+        {error && <Banner tone="danger">{error}</Banner>}
         {/* Lets Enter in a field submit the form. */}
         <button type="submit" hidden />
       </form>

@@ -2,11 +2,11 @@
 // seconds while open.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Circle, FlaskConical, Pencil, RotateCw, ScrollText, Sparkles } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, FlaskConical, Pencil, RotateCw, Sparkles } from 'lucide-react'
 import type { Metrics, State, StateAgent, StateChannel } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { AsyncView, Banner, Button, Chip, IconButton, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
-import { useAsync, useScreenActions } from '@/lib/hooks'
+import { useAlive, useAsync, useScreenActions } from '@/lib/hooks'
 import { humanCount, humanDuration, orDash, shortID } from '@/lib/format'
 import { t, useLang } from '@/i18n'
 import { useClient, useSession } from '@/state/session'
@@ -53,6 +53,9 @@ export default function Overview() {
           () => 0,
         ),
       ])
+      if (state.cell?.mode === 'virtual') {
+        return { state, modelsCount, metrics: null, metricsError: '' }
+      }
       try {
         return { state, modelsCount, metrics: await client.metrics(signal), metricsError: '' }
       } catch (err) {
@@ -70,6 +73,7 @@ export default function Overview() {
   const tgManagedEnabled = Boolean(st?.cell?.telegram_managed?.enabled)
   const guidedTour = useUI((s) => s.guidedTour)
   const [creatingStarter, setCreatingStarter] = useState(false)
+  const alive = useAlive()
   const meta = useMemo(() => {
     if (!st) return null
     const parts: string[] = []
@@ -123,9 +127,9 @@ export default function Overview() {
       )
       const loop =
         tpl?.loop ||
-        `// af-prelude-version: ${cat.prelude_version || 2}\nfunction loop(): void {\n  while (true) {\n    const m = session.inbox();\n    if (!m || !m.text) continue;\n    const res = af.llm.chat({ messages: [{ role: 'user', content: String(m.text) }] });\n    session.reply(res.text || '');\n  }\n}\n`
+        `// af-prelude-version: ${cat.prelude_version || 2}\nfunction loop(): void {\n  while (true) {\n    const m = session.inbox();\n    if (!m || !m.text) continue;\n    const res = llm.chat([{ role: 'user', content: String(m.text) }]);\n    session.send(res.text || '');\n  }\n}\n`
       const instructions = tpl?.instructions || 'You are a helpful AI assistant.'
-      const yamlLines = [`model: ${model}`, 'capabilities:']
+      const yamlLines = [`loop: ./loops/assistant.ts`, `model: ${model}`, 'capabilities:']
       for (const c of caps) yamlLines.push(`  - ${c}`)
       if (skills.length > 0) {
         yamlLines.push('skills:')
@@ -140,6 +144,7 @@ export default function Overview() {
         force: false,
         expect_mtime: 0,
       })
+      if (!alive.current) return
       void useSession.getState().reloadCatalog()
       reload()
       if (isVirtualCell && tgManagedEnabled) {
@@ -147,9 +152,9 @@ export default function Overview() {
         navigate('/channels?new=managed')
       }
     } catch (err) {
-      toastError(err)
+      if (alive.current) toastError(err)
     } finally {
-      setCreatingStarter(false)
+      if (alive.current) setCreatingStarter(false)
     }
   }
 
@@ -248,17 +253,23 @@ export default function Overview() {
               />
             </div>
 
-            {data.metrics ? (
+            {!isVirtualCell && (data.metrics ? (
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 {COUNTERS.map((c) => {
                   const vals = (data.metrics!.series?.[c.name] ?? []).map((p) => p.v)
-                  const delta = vals.length > 1 ? t('overview.counterDelta', { delta: humanCount(vals[vals.length - 1] - vals[0]) }) : undefined
+                  const raw = vals.length > 1 ? vals[vals.length - 1] - vals[0] : null
+                  const delta =
+                    raw !== null
+                      ? t('overview.counterDelta', {
+                          delta: (raw > 0 ? '+' : raw < 0 ? '-' : '') + humanCount(Math.abs(raw)),
+                        })
+                      : undefined
                   return <StatTile key={c.name} label={t(c.labelKey)} value={humanCount(data.metrics!.latest?.[c.name] ?? 0)} sub={delta} spark={vals} />
                 })}
               </div>
             ) : (
               <div className="rounded-card border border-line bg-surface px-3 py-2.5 text-xs text-muted">{t('overview.countersUnavailable', { message: data.metricsError })}</div>
-            )}
+            ))}
 
             <div className="grid gap-3 lg:grid-cols-2">
               <Section title={t('overview.liveSessions')} subtitle={t('overview.sessionsSubtitle')} flush>
@@ -316,8 +327,8 @@ export default function Overview() {
                     {channels.map((ch) => (
                       <div key={ch.index} className="flex h-8 min-w-0 items-center gap-2">
                         <Chip>{ch.type}</Chip>
-                        <span className="shrink-0 text-base font-semibold">{ch.name}</span>
-                        <span className="min-w-0 truncate font-mono text-xs text-muted">
+                        <span className="min-w-0 max-w-[45%] truncate text-base font-semibold">{ch.name}</span>
+                        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
                           → {orDash(ch.agent)}
                           {ch.path ? ' · ' + ch.path : ''}
                           {ch.media_enabled ? ' · ' + t('overview.media') : ''}
@@ -340,7 +351,13 @@ export default function Overview() {
                   <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3 xl:grid-cols-4">
                     {extraNames.map((name) => {
                       const vals = (data.metrics!.series?.[name] ?? []).map((p) => p.v)
-                      const delta = vals.length > 1 ? t('overview.counterDelta', { delta: humanCount(vals[vals.length - 1] - vals[0]) }) : undefined
+                      const raw = vals.length > 1 ? vals[vals.length - 1] - vals[0] : null
+                      const delta =
+                        raw !== null
+                          ? t('overview.counterDelta', {
+                              delta: (raw > 0 ? '+' : raw < 0 ? '-' : '') + humanCount(Math.abs(raw)),
+                            })
+                          : undefined
                       return (
                         <StatTile
                           key={name}

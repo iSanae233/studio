@@ -15,8 +15,9 @@ export async function deleteSandclave(client: Client, name: string): Promise<boo
     danger: true,
   })
   if (!ok) return false
+  let res
   try {
-    await client.deleteAgent(name, true, false)
+    res = await client.deleteAgent(name, true, false)
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 409) {
       toastError(err)
@@ -30,13 +31,17 @@ export async function deleteSandclave(client: Client, name: string): Promise<boo
     })
     if (!force) return false
     try {
-      await client.deleteAgent(name, true, true)
+      res = await client.deleteAgent(name, true, true)
     } catch (err2) {
       toastError(err2)
       return false
     }
   }
-  toast(t('agents.deleted', { name }), 'success')
+  if (res?.persist_error) {
+    toast(t('builder.persistFailed', { error: res.persist_error }), 'warning')
+  } else {
+    toast(t('agents.deleted', { name }), 'success')
+  }
   void useSession.getState().reloadCatalog()
   return true
 }

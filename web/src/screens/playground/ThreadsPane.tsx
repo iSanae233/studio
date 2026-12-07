@@ -19,6 +19,7 @@ export function ThreadsPane({
   actAs,
   onActAs,
   userIDs,
+  showActAs = true,
 }: {
   agents: string[]
   agent: string
@@ -30,6 +31,7 @@ export function ThreadsPane({
   actAs: string
   onActAs: (v: string) => void
   userIDs: string[]
+  showActAs?: boolean
 }) {
   return (
     <Panel className="flex h-full min-h-0 flex-col gap-2">
@@ -65,11 +67,13 @@ export function ThreadsPane({
         )}
       </div>
 
-      <div className="border-t border-line pt-2">
-        <Field label={t('playground.actAs')} hint={t('playground.actAsHint')}>
-          <ComboInput aria-label={t('playground.actAs')} mono options={userIDs} value={actAs} onChange={(e) => onActAs(e.target.value)} placeholder={t('playground.actAsPlaceholder')} />
-        </Field>
-      </div>
+      {showActAs && (
+        <div className="border-t border-line pt-2">
+          <Field label={t('playground.actAs')} hint={t('playground.actAsHint')}>
+            <ComboInput aria-label={t('playground.actAs')} mono options={userIDs} value={actAs} onChange={(e) => onActAs(e.target.value)} placeholder={t('playground.actAsPlaceholder')} />
+          </Field>
+        </div>
+      )}
     </Panel>
   )
 }

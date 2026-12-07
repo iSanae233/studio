@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen, Braces, Check, FileCode, FileText, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
-import { errorMessage } from '@/api/client'
+import { errorMessage, ApiError } from '@/api/client'
 import type { AgentDetail, ApplyResult, Template } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, IconButton, Spinner, SplitButton, Tabs, cx, toneText, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
@@ -32,6 +32,7 @@ import {
   headerStatus,
   initialForm,
   lf,
+  loopHasToolDefs,
   nameError,
   type BuilderForm,
   type Notice,
@@ -153,6 +154,8 @@ function BuilderView({
 }) {
   const client = useClient()
   const catalog = useCatalog()
+  const runtime = useSession((s) => s.runtime)
+  const isVirtualCell = runtime?.cell?.mode === 'virtual'
   const navigate = useNavigate()
 
   // The applied name: '' until a new agent is first applied.
@@ -182,6 +185,8 @@ function BuilderView({
   // the form is ignored until the YAML is rebuilt from it.
   const [rawDirty, setRawDirty] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [unpersisted, setUnpersisted] = useState(() => Boolean(initialDetail && !initialDetail.persisted))
+  const [conflict, setConflict] = useState(false)
   // The Apply button's choice, remembered across agents like a merge button's.
   const [persistChoice, setPersist] = useStored<boolean>('sandclave-studio:builder.persist', true)
   const persist = persistChoice === true
@@ -216,10 +221,20 @@ function BuilderView({
   }, [])
   const patch = useCallback(
     (p: Partial<BuilderForm>) => {
-      setForm((f) => ({ ...f, ...p }))
+      setForm((prev) => {
+        const next = { ...prev, ...p }
+        if (!rawDirty) {
+          try {
+            setYaml(buildYAML(next, detail))
+          } catch {
+            /* invalid extras keeps last valid yaml */
+          }
+        }
+        return next
+      })
       markDirty()
     },
-    [markDirty],
+    [markDirty, rawDirty, detail],
   )
   // The editors echo a programmatic replacement (load, rebuild) back through
   // onChange; only a text that differs from the state is an edit.
@@ -240,9 +255,8 @@ function BuilderView({
     markDirty()
   }
 
-  // Every way out of a dirty builder (back, Test, the rail, the palette, a
-  // shortcut, the browser's Back button) asks this one question.
-  useUnsavedGuard(dirty, discardPrompt())
+  // Every way out of a dirty or live-only builder asks before losing unsaved work.
+  useUnsavedGuard(dirty || unpersisted, discardPrompt())
 
   // Entries the loaded definition selects but the catalog does not list stay
   // in the grids for the life of this view, checked or not.
@@ -344,13 +358,26 @@ function BuilderView({
   }
 
   /** Applies the definition (and saves it with `save`); true once it is live. */
-  const apply = async (save = persist): Promise<boolean> => {
+  const apply = async (save = persist, force = false): Promise<boolean> => {
     if (inFlight.current) return false
     const draft = prepare()
     if (!draft) return false
     const first = isNew
+    if (first && !force) {
+      const existing = runtime?.agents?.some((a) => a.name === draft.name)
+      if (existing) {
+        const ok = await confirm({
+          title: t('builder.overwriteTitle'),
+          message: t('builder.overwriteMessage', { name: draft.name }),
+          confirmLabel: t('builder.forceSave'),
+          danger: true,
+        })
+        if (!ok || !alive.current) return false
+      }
+    }
     const editsAtSend = edits.current
     setNotice(null)
+    setConflict(false)
     begin(t('builder.applying'))
     let res: ApplyResult
     try {
@@ -359,13 +386,14 @@ function BuilderView({
         loop,
         instructions,
         apply: true,
-        persist: save,
-        force: false,
+        persist: isVirtualCell ? true : save,
+        force,
         expect_mtime: mtime,
       })
     } catch (err) {
       if (!alive.current) return false
       end()
+      if (err instanceof ApiError && err.status === 409) setConflict(true)
       setError(errorMessage(err))
       return false
     }
@@ -379,7 +407,13 @@ function BuilderView({
     }
     if (!alive.current) return false
     end()
-    if (edits.current === editsAtSend) setDirty(false)
+    const persisted = Boolean(res.persisted && !res.persist_error)
+    if (edits.current === editsAtSend) {
+      setDirty(false)
+      setUnpersisted(res.applied && !persisted && !isVirtualCell)
+    } else if (res.applied && !persisted && !isVirtualCell) {
+      setUnpersisted(true)
+    }
     if (first) {
       setName(draft.name)
       setForm((f) => ({ ...f, name: draft.name }))
@@ -482,6 +516,13 @@ function BuilderView({
   useScreenActions({ save: () => void apply(), send: () => void run(), back, refresh, help: () => toggleDock('docs') })
 
   const selectTab = (next: TabID) => {
+    if (next === 'yaml' && !rawDirty) {
+      try {
+        setYaml(buildYAML(form, detail))
+      } catch {
+        /* keep prior yaml when extras is invalid */
+      }
+    }
     setTab(next)
     setVisited((v) => (v[next] ? v : { ...v, [next]: true }))
   }
@@ -504,8 +545,9 @@ function BuilderView({
   // ---- render -----------------------------------------------------------------
 
   const locked = busy !== '' || deleting
-  const status = headerStatus(dirty, detail)
-  const applyLabel = busy || (persist ? t('builder.applySave') : t('common.apply'))
+  const hasToolDefs = useMemo(() => loopHasToolDefs(loop), [loop])
+  const status = headerStatus(dirty, detail, unpersisted)
+  const applyLabel = busy || (isVirtualCell ? t('common.save') : persist ? t('builder.applySave') : t('common.apply'))
   const dockToggle = (on: boolean) => cx(on && 'border-accent/50 bg-surface2 text-text')
 
   const tabs: TabDef<TabID>[] = [
@@ -556,34 +598,40 @@ function BuilderView({
         <Button icon={Check} onClick={() => void validate()} disabled={locked}>
           {t('builder.validate')}
         </Button>
-        <SplitButton
-          label={applyLabel}
-          icon={Upload}
-          onClick={() => void apply()}
-          disabled={locked}
-          className="min-w-[136px]"
-          menuLabel={t('builder.applyOptions')}
-          options={[
-            {
-              label: t('common.apply'),
-              hint: t('builder.applyHint'),
-              checked: !persist,
-              onSelect: () => {
-                setPersist(false)
-                void apply(false)
+        {isVirtualCell ? (
+          <Button variant="primary" icon={Upload} onClick={() => void apply(true)} disabled={locked}>
+            {applyLabel}
+          </Button>
+        ) : (
+          <SplitButton
+            label={applyLabel}
+            icon={Upload}
+            onClick={() => void apply()}
+            disabled={locked}
+            className="min-w-[136px]"
+            menuLabel={t('builder.applyOptions')}
+            options={[
+              {
+                label: t('common.apply'),
+                hint: t('builder.applyHint'),
+                checked: !persist,
+                onSelect: () => {
+                  setPersist(false)
+                  void apply(false)
+                },
               },
-            },
-            {
-              label: t('builder.applySave'),
-              hint: t('builder.applySaveHint'),
-              checked: persist,
-              onSelect: () => {
-                setPersist(true)
-                void apply(true)
+              {
+                label: t('builder.applySave'),
+                hint: t('builder.applySaveHint'),
+                checked: persist,
+                onSelect: () => {
+                  setPersist(true)
+                  void apply(true)
+                },
               },
-            },
-          ]}
-        />
+            ]}
+          />
+        )}
         <Button
           icon={Play}
           onClick={() => toggleDock('run')}
@@ -602,8 +650,20 @@ function BuilderView({
         <IconButton icon={Trash2} label={t('common.delete')} tone="danger" onClick={() => void remove()} disabled={locked || isNew} />
       </div>
       {notice && (
-        <Banner tone={notice.tone} onClose={() => setNotice(null)} className="mt-2">
-          {notice.text}
+        <Banner tone={notice.tone} onClose={() => { setNotice(null); setConflict(false) }} className="mt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap">{notice.text}</span>
+            {conflict && (
+              <>
+                <Button size="sm" onClick={refresh} disabled={locked}>
+                  {t('plugins.reloadNow')}
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => void apply(persist, true)} disabled={locked}>
+                  {t('builder.forceSave')}
+                </Button>
+              </>
+            )}
+          </div>
         </Banner>
       )}
     </header>
@@ -620,6 +680,10 @@ function BuilderView({
           patch={patch}
           catalog={catalog}
           isNew={isNew}
+          isVirtualCell={isVirtualCell}
+          rawDirty={rawDirty}
+          onRebuild={rebuild}
+          hasToolDefs={hasToolDefs}
           capLabels={capLabels}
           skillLabels={skillLabels}
           onConfigureModel={() => navigate('/models')}
@@ -645,6 +709,11 @@ function BuilderView({
 
       {visited.instructions && (
         <div className={tab === 'instructions' ? PANEL : 'hidden'}>
+          {detail?.agent?.instructions_prompt && (
+            <Banner tone="accent" className="mb-2">
+              {t('builder.instructionsPromptActive', { key: detail.agent.instructions_prompt })}
+            </Banner>
+          )}
           <EditorFrame
             title={t('builder.tabInstructions')}
             hint={t('builder.instructionsHint')}

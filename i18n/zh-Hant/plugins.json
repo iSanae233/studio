@@ -46,7 +46,7 @@
   "plugins.discardMessage": "此指令碼檔案有未儲存的變更，確定要捨棄嗎？",
   "plugins.revertMessage": "把變更還原成上次載入的版本？",
   "plugins.statusUnsaved": "有未儲存的變更",
-  "plugins.editorHint": "TypeScript (Goja) · Ctrl+Space 自動完成 · 儲存後立即熱重載到工作階段與路由器",
+  "plugins.editorHint": "TypeScript (QuickJS-NG) · Ctrl+Space 自動完成 · 儲存後立即熱重載到工作階段與路由器",
   "plugins.whatSource": "指令碼原始碼",
   "plugins.selectPrompt": "從清單中選擇一個內建片段或共用套件檔案。",
   "plugins.dialogNewPackageTitle": "新增共用指令碼套件",

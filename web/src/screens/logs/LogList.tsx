@@ -81,11 +81,17 @@ export function LogList({
     const dropped = buffer.takeDropped()
     if (follow.current) {
       el.scrollTop = el.scrollHeight
-    } else if (dropped > 0) {
-      // The buffer rolled over above a reader who scrolled up: move with the
-      // lines so the ones being read stay where they are.
-      el.scrollTop = Math.max(0, el.scrollTop - dropped * ROW)
-      setTop(Math.floor(el.scrollTop / ROW))
+    } else {
+      if (dropped > 0) {
+        // The buffer rolled over above a reader who scrolled up: move with the
+        // lines so the ones being read stay where they are.
+        el.scrollTop = Math.max(0, el.scrollTop - dropped * ROW)
+        setTop(Math.floor(el.scrollTop / ROW))
+      }
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 4) {
+        follow.current = true
+        setFollowing(true)
+      }
     }
   }, [buffer, version, viewport])
 

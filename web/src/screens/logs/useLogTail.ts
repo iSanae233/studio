@@ -2,7 +2,7 @@
 // connect, replay, follow, and reconnect with the desktop app's backoff
 // (1s doubling to 16s) when the stream ends.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { errorMessage, type Client } from '@/api/client'
+import { ApiError, errorMessage, featureOff, type Client } from '@/api/client'
 import type { Params } from '@/i18n'
 import type { Tone } from '@/state/ui'
 import { LogBuffer } from './buffer'
@@ -102,6 +102,19 @@ export function useLogTail(client: Client) {
         if (signal.aborted) return
         if (openedAt > 0 && Date.now() - openedAt >= HEALTHY_AFTER) backoff = BACKOFF_START
         if (failure !== undefined) setError(failure)
+        if (
+          failure !== undefined &&
+          (featureOff(failure) !== null ||
+            (failure instanceof ApiError && (failure.status === 401 || failure.status === 403 || failure.status === 503)))
+        ) {
+          setStatus({
+            key: 'logs.streamStopped',
+            params: { message: errorMessage(failure) },
+            tone: 'danger',
+            live: false,
+          })
+          return
+        }
         const seconds = backoff / 1000
         setStatus({
           key: failure !== undefined ? 'logs.reconnecting' : 'logs.endedReconnecting',
@@ -124,6 +137,7 @@ export function useLogTail(client: Client) {
 
   /** Drops what is on screen and reconnects (the screen's refresh action). */
   const restart = useCallback(() => {
+    buffer.resume()
     buffer.clear()
     refresh()
     setGeneration((g) => g + 1)

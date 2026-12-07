@@ -1,6 +1,6 @@
 ## 架构
 
-一个请求沿着一条不长的链路往下走。渠道驱动把平台字节变成 `session.Message`；可选的身份层判定发送者是谁；路由器的脚本处理器算出会话键。supervisor 找到或创建会话 actor，它在一个 Goja VM 里跑一段 TypeScript/JS 循环。循环通过异步桥调用由能力支撑的操作（以及配置好的 Goja 或 `wazero` Wasm 外部 API），驱动再去够外部系统。安全过滤器、审计日志和来源标记由核心掌管，它们就长在链路上，循环既删不掉也伪造不了。
+一个请求沿着一条不长的链路往下走。渠道驱动把平台字节变成 `session.Message`；可选的身份层判定发送者是谁；路由器的脚本处理器算出会话键。supervisor 找到或创建会话 actor，它在一个 QuickJS-NG VM 里跑一段 TypeScript/JS 循环。循环通过异步桥调用由能力支撑的操作（以及配置好的 QuickJS-NG 或 `wazero` Wasm 外部 API），驱动再去够外部系统。安全过滤器、审计日志和来源标记由核心掌管，它们就长在链路上，循环既删不掉也伪造不了。
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -15,7 +15,7 @@
 │  handle → user:<uuid> · /link codes consumed here · unregistered allow|reject │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             ▼
-┌─ Router (one Goja service VM per process) ──────────────────────────────────┐
+┌─ Router (one QuickJS-NG service VM per process) ────────────────────────────┐
 │  audit journal (inbound) ──► gateway.route handler (default plugin:per_chat)  │
 │  computes the session key, may propose a group; router.state.* is durable     │
 └───────────┬──────────────────────────────────────────────────────────────────┘
@@ -28,9 +28,9 @@
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ one mailbox per session
             ▼
-┌─ Actor (1 goroutine + 1 Goja VM per session) ───────────────────────────────┐
+┌─ Actor (1 goroutine + 1 QuickJS-NG VM per session) ─────────────────────────┐
 │  session.inbox() ──► safety ingress ──► loop() continues                      │
-│  llm.* / memory.* / tools.run / shell.* / http.* / files.* / agent.* / …      │
+│  llm.* / memory.* / search.* / browser.* / shell.* / http.* / files.* / …   │
 │  __af_op(json) yields ── inline op, or worker pool (fair-share per tenant)    │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ op handlers, gated per agent by `capabilities`
@@ -38,7 +38,7 @@
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
 │  llm:    sandclave · anthropic · openai · openai-responses · gemini · rerank  │
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
-│  tools:  builtin:* · tools.http (declarative) · MCP (stdio | Streamable HTTP) │
+│  tools:  tool.def (script) · tools.http · MCP (stdio | Streamable HTTP)     │
 │  shell:  sandbox (gVisor · microsandbox · remote worker+netstack) · ssh      │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.send / session.push / session.push_user
@@ -68,7 +68,7 @@ user ─► [channel driver]
        session.inbox() returns ◄── safety ingress ran here (drop | skip | rewrite)
           │  ├─ memory.recall(...)            ── async bridge ──► store backend
           │  ├─ llm.chat(messages, {tools})   ── async bridge ──► llm driver
-          │  ├─ tools.run(name, args)         ── async bridge ──► builtin / http / mcp
+          │  ├─ tools.run(name, args)         ── async bridge ──► script / http / mcp
           │  └─ memory.write(record)          ── async bridge ──► store backend
           ▼
        session.send(reply)
@@ -76,7 +76,7 @@ user ─► [channel driver]
        safety egress ─► journal "delivered" ─► gateway.Send ─► channel ─► user
 ```
 
-循环自己决定何时、如何调用工具。没有 `on_tool_call` 钩子：循环从 `llm.chat` 的 `reply.tool_calls` 里读，然后自己调 `tools.run`（见 [编写循环 — 工具循环](loops.md#tool-loop)）。`tools.run` 遇到 `needs_confirm` 会把脚本执行挂起，等 actor 向用户确认后再恢复。
+循环自己决定何时、如何调用工具。没有 `on_tool_call` 钩子：循环从 `llm.chat` 的 `reply.tool_calls` 里读，然后自己调 `tools.run`（见 [编写循环 — 工具循环](loops.md#74-multi-round-tool-loop)）。`tools.run` 遇到 `needs_confirm` 会把脚本执行挂起，等 actor 向用户确认后再恢复。
 
 ---
 
@@ -110,10 +110,10 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | --- | --- | --- |
 | channels | 传输 | 把平台原始字节转成共享的 `session.Message`，再把回复送回去。`studio` 是为演练场注册的合成渠道。 |
 | identity | 身份 | 可选。把渠道账号解析成 `user:<uuid>`，消费 `/link` 码；当 `runtime.users.unregistered: reject` 时拒绝未注册的发送者。 |
-| router | 路由 | 先记录入站，再在每个进程一个 Goja 服务 VM 里运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
+| router | 路由 | 先记录入站，再在每个进程一个 QuickJS-NG 服务 VM 里运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
 | supervisor | 权威 | 会话查找与派生、来源标记、群组成员校验、按租户的会话上限、智能体跳转时的 `can_contact`、派生/请求/回复，以及通过会话中枢完成的集群交接。 |
-| actor | 执行 | 每个会话一个 goroutine 加一个 Goja VM。驱动循环，在 `__af_op` 上挂起、拿到结果后恢复，在 `session.inbox()` 处跑安全入站，在每次发送时跑安全出站。 |
-| capabilities | 操作 | 面向脚本的 API（`llm`、`memory`、`store`、`tools`、`api`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
+| actor | 执行 | 每个会话一个 goroutine 加一个 QuickJS-NG VM。驱动循环，在 `__af_op` 上挂起、拿到结果后恢复，在 `session.inbox()` 处跑安全入站，在每次发送时跑安全出站。 |
+| capabilities | 操作 | 面向脚本的 API（`llm`、`memory`、`store`、`tools`、`api`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
 | drivers | I/O | 够到真实系统：LLM 提供商、存储与向量后端、Shell 提供方、MCP 服务器、`wazero` Wasm 外部 API 模块、搜索引擎、浏览器、邮件、S3。 |
 | safety | 防护 | 由核心掌管的过滤链（`profiles.safety`、基于模型的 `safety.classifiers`、`safety.script_filters`），在 actor 内部的入站和出站处运行，与循环怎么写无关。循环脚本卸不掉它。 |
 | admin plane | 运维 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和/或本地套接字、命名管道。 |

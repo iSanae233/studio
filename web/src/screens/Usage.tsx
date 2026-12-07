@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Download, RotateCw } from 'lucide-react'
 import { AsyncView, Button, EmptyState, IconButton, Input, Page, Panel, Segmented, StatTile, Table, type Column } from '@/components/ui'
 import { t, useLang } from '@/i18n'
 import { useAsync, useScreenActions, useStored } from '@/lib/hooks'
-import { downloadText, humanBytes, humanCPUMS, humanCount, humanMBMin, humanUSD, utcDay } from '@/lib/format'
+import { downloadText, humanBytes, humanCPUMS, humanCount, humanMBMin, humanUSD, localDate, utcDay } from '@/lib/format'
 import { useClient } from '@/state/session'
 import { toast } from '@/state/ui'
 import { COLUMN_TITLE_KEY, GROUP_LABEL_KEY, buildTable, extraTotals, sharePercent, toCSV, type GroupBy, type UsageLine } from './usage/aggregate'
@@ -43,11 +43,13 @@ export default function Usage() {
   // not shown while the next one loads.
   const current = data && data.day === day ? data : undefined
   const today = utcDay()
+  const localToday = localDate(new Date())
+  const maxDay = localToday > today ? localToday : today
 
   const pick = (next: string) => {
     // The ledger has no future; a cleared date input is not a day either.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return
-    setDay(next > today ? today : next)
+    setDay(next > maxDay ? maxDay : next)
   }
 
   const rows = current?.rows ?? []
@@ -170,9 +172,9 @@ export default function Usage() {
         <>
           <IconButton icon={ChevronLeft} label={t('usage.prevDay')} onClick={() => setDay(shiftDay(day, -1))} />
           <div className="w-[140px]">
-            <Input type="date" mono aria-label={t('usage.day')} title={t('usage.day')} value={day} max={today} onChange={(e) => pick(e.target.value)} />
+            <Input type="date" mono aria-label={t('usage.day')} title={t('usage.day')} value={day} max={maxDay} onChange={(e) => pick(e.target.value)} />
           </div>
-          <IconButton icon={ChevronRight} label={t('usage.nextDay')} disabled={day >= today} onClick={() => pick(shiftDay(day, 1))} />
+          <IconButton icon={ChevronRight} label={t('usage.nextDay')} disabled={day >= maxDay} onClick={() => pick(shiftDay(day, 1))} />
           <Button
             onClick={() => {
               if (day === today) reload()
@@ -217,7 +219,7 @@ export default function Usage() {
               />
             </div>
 
-            {rows.length === 0 ? (
+            {table.lines.length === 0 ? (
               <EmptyState
                 title={t('usage.emptyTitle')}
                 guidance={t('usage.emptyGuidance')}

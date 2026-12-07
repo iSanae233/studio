@@ -26,7 +26,7 @@
 
 ## 1. 最小的迴圈
 
-工作階段迴圈是一個定義了全域或匯出函式 `loop()` 的 TypeScript / JavaScript 模組。執行環境為每個工作階段新建一個隔離的 Goja VM 狀態並呼叫 `loop()`；這個函式會在該工作階段的整個生命週期內持續執行。
+工作階段迴圈是一個定義了全域或匯出函式 `loop()` 的 TypeScript / JavaScript 模組。執行環境為每個工作階段新建一個隔離的 QuickJS-NG VM 狀態並呼叫 `loop()`；這個函式會在該工作階段的整個生命週期內持續執行。
 
 ```ts
 // af-prelude-version: 2
@@ -78,7 +78,7 @@ Studio 應用程式（`/admin/api/studio/*`）驗證迴圈的方式是：檢查�
 
 每個工作階段都是一個 **actor**：
 
-- 一個 actor goroutine、一個信箱、一個隔離的 Goja VM 狀態加一個 worker goroutine；
+- 一個 actor goroutine、一個信箱、一個隔離的 QuickJS-NG VM 狀態加一個 worker goroutine；
 - 訊息依序逐則處理；
 - 迴圈永遠不會和自己並行。
 
@@ -120,7 +120,7 @@ return json.decode(resp);
 
 ### 一次一個操作
 
-每個工作階段跑一個單執行緒的 Goja 執行環境，由工作階段 actor 一次驅動一個操作（沒有 `setTimeout` / `setInterval` 事件迴圈）。輔助函式與 `tool.def` 的處理常式被呼叫時就在同一個 VM goroutine 上同步執行，可以依序呼叫宿主操作，做完後正常交回控制權。
+每個工作階段跑一個單執行緒的 QuickJS-NG 執行環境，由工作階段 actor 一次驅動一個操作（沒有 `setTimeout` / `setInterval` 事件迴圈）。輔助函式與 `tool.def` 的處理常式被呼叫時就在同一個 VM goroutine 上同步執行，可以依序呼叫宿主操作，做完後正常交回控制權。
 
 ---
 
@@ -518,7 +518,7 @@ http.post(url, body, opts?)
 
 任何 HTTP 狀態都是成功的請求結果（`ok` 說請求完成了，`status` 說伺服器說了什麼）。回應主體上限 10 MiB（被截斷時置 `truncated`）；`save_to` 讓大回應主體不進入 JS，並回傳 `saved: { name, handle, size }`。私有、回送、連結本地與保留位址在撥號器裡就被拒絕。需要 `net.http`（它同時閘門控管 `os.env`）。
 
-`builtin:fetch` **工具**是另一套更豐富的介面：它額外支援 `follow`/`max_redirects`、`user_agent`、`max_bytes`，以及 `insecure`（關閉 TLS 驗證，總會記日誌並計數）。該由模型呼叫時用這個工具；迴圈自己要送請求時用 `http.request`。
+宣告式的 `tools.http` 項目也會依各自名稱註冊為模型可見的工具，並受同一套 `net` ACL 原則約束。該由模型直接呼叫結構化 HTTP 工具時使用它們；迴圈自己要送請求時用 `http.request`。
 
 ### 6.10 `mail`
 
@@ -606,7 +606,7 @@ api.batch(calls) -> [ { ok, data?, error? } ]   // calls: [{ api, action, args, 
 api.<pkg>.<action>(args?) -> result              // api.call 的 Proxy 簡寫
 ```
 
-外部 API 是獨立的 TypeScript（`goja`）或 WebAssembly（`wazero`）套件，在 `apis:` 下設定（`apis` 能力，在預設集合裡）。每個套件在自己的隔離執行環境、自己的權限與逾時下執行。直接呼叫 `api.call` 與 `api.batch` 會通過與 `api:<pkg>.<action>` 工具封裝相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 驗證。`api.call` 與 `api.<pkg>.<action>` 出錯會拋，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（任何需要確認的批次項目會單獨失敗，必須改用 `api.call` 呼叫）。標記為 `expose_as_tool: true` 的操作，在代理同時擁有 `apis` 與 `tools` 時，也會作為 `api:<pkg>.<action>` 工具出現。
+外部 API 是獨立的 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）套件，在 `apis:` 下設定（`apis` 能力，在預設集合裡）。每個套件在自己的隔離執行環境、自己的權限與逾時下執行。直接呼叫 `api.call` 與 `api.batch` 會通過與 `api:<pkg>.<action>` 工具封裝相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 驗證。`api.call` 與 `api.<pkg>.<action>` 出錯會拋，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（任何需要確認的批次項目會單獨失敗，必須改用 `api.call` 呼叫）。標記為 `expose_as_tool: true` 的操作，在代理同時擁有 `apis` 與 `tools` 時，也會作為 `api:<pkg>.<action>` 工具出現。
 
 ---
 
@@ -812,7 +812,7 @@ const reply = llm.chat(messages, { model: info.model });
 - `info.instructions` 已經包含任何依使用者的指令層。
 - `token_budget` 依 `ceil(chars / 4)` 估算 Token，保留系統訊息與最新訊息，從最舊的歷史開始丟直到放得下。估算涵蓋一則訊息的文字、重放的思考區塊，以及它發起的工具呼叫的參數。
 - **一次工具往來永不拆開。** 帶 `tool_calls` 的 assistant 輪和它後面的 `role = "tool"` 訊息一起保留或丟棄。工具迴圈的輪次之間，最新的訊息就是工具結果，所以即使這一整個交換本身超預算，也會被完整保留。
-- **大的工具結果依它的重量計費。** 它和其他訊息一樣計數，所以一個巨大的回應主體可能擠掉真實歷史，而引擎裡沒有任何地方會截斷工具結果：限制工具輸出（`builtin:fetch` 有 `max_bytes`，預設 1 MiB），在迴圈裡對大的結果做摘要。
+- **大的工具結果依它的重量計費。** 它和其他訊息一樣計數，所以一個巨大的回應主體可能擠掉真實歷史，而引擎裡沒有任何地方會截斷工具結果：限制工具輸出（如 `tools.http` 的 `max_bytes` 或指令碼摘要），在迴圈裡對大的結果做摘要。
 - `token_budget` 只裁剪，不修復。已經含有一個沒有對應呼叫的工具結果的歷史，會原樣傳下去。
 - 預算在呼叫前強制執行：宣告的 `budget.tokens_per_day` 是每個代理的硬池；依使用者配額從帳冊裡扣。
 - 思考 Token 在 `usage.reasoning` 裡回報；它們計入預算。
@@ -920,7 +920,7 @@ const reply = llm.chat(messages, { model: info.model });
 
 ### 路由處理常式
 
-`gateway.route`（預設 `plugin:per_chat`）是另一個面：每行程一個 Goja VM 狀態，位於任何工作階段之外。它的 `loop()` 接收 `{ message: Message, agent: "..." }` 項，決定訊息去哪：
+`gateway.route`（預設 `plugin:per_chat`）是另一個面：每行程一個 QuickJS-NG VM 狀態，位於任何工作階段之外。它的 `loop()` 接收 `{ message: Message, agent: "..." }` 項，決定訊息去哪：
 
 ```ts
 function loop() {
