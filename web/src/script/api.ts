@@ -64,12 +64,13 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'scheduler.cancel', signature: 'scheduler.cancel(timer_id)', summary: 'Cancel a timer. Timers survive hot reload, so cancel before re-registering.', kind: 'function', insert: 'cancel(${1:timer_id})', yields: true },
 
   // llm
-  { path: 'llm', signature: 'llm', summary: 'Model calls: chat, streaming, embeddings and reranking.', kind: 'table' },
+  { path: 'llm', signature: 'llm', summary: 'Model calls: chat, streaming, decisions, embeddings and reranking.', kind: 'table' },
   { path: 'llm.chat', signature: 'llm.chat(messages, opts?): ChatResponse', summary: 'One model call. opts: model, temperature, max_tokens, thinking, tools, tool_choice.', capability: 'llm.chat', kind: 'function', insert: 'chat(${1:messages}, ${2:opts})', yields: true },
   { path: 'llm.stream', signature: 'llm.stream(messages, opts?): Iterable<StreamEvent>', summary: 'Token stream iterable. Use `for (const ev of llm.stream(...))`; early break closes automatically.', capability: 'llm.chat', kind: 'function', insert: 'stream(${1:messages})', yields: true },
   { path: 'llm.forward', signature: 'llm.forward(opts?): ChatResponse', summary: 'Forward the current OpenAI-channel request on the metered path. Pass the result to session.reply().', capability: 'llm.chat', kind: 'function', insert: 'forward()', yields: true },
   { path: 'llm.embed', signature: 'llm.embed(inputs, opts?): { vectors, usage }', summary: 'Embed a string, an array of strings, or multimodal parts.', capability: 'llm.chat', kind: 'function', insert: 'embed(${1:inputs})', yields: true },
   { path: 'llm.rerank', signature: 'llm.rerank(query, documents, opts?): { results }', summary: 'Rerank documents; result indexes are zero-based.', capability: 'llm.chat', kind: 'function', insert: 'rerank(${1:query}, ${2:documents})', yields: true },
+  { path: 'llm.decide', signature: 'llm.decide(input, questions, opts?): DecisionResponse', summary: 'Evaluate closed-set boolean, choice, and score questions with calibrated probabilities.', capability: 'llm.chat', kind: 'function', insert: 'decide(${1:input}, ${2:questions})', yields: true },
 
   // openai
   { path: 'openai', signature: 'openai', summary: 'The request behind the current OpenAI-compatible turn (read-only).', kind: 'table' },

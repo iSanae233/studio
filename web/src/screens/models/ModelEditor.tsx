@@ -148,7 +148,17 @@ export function ModelEditor({
             {/* When editing, the name is locked, so typing starts here. */}
             <Input
               mono
-              placeholder={form.provider === 'sandclave' ? 'sandclave/auto' : 'gpt-4o-mini'}
+              placeholder={
+                form.provider === 'sandclave'
+                  ? 'sandclave/auto'
+                  : form.provider === 'openai-decisions'
+                    ? 'gpt-6-luna'
+                    : form.provider === 'gemini-decisions'
+                      ? 'gemini-decision-1'
+                      : form.provider === 'systemone'
+                        ? 'jev-latest'
+                        : 'gpt-4o-mini'
+              }
               autoFocus={existing !== null}
               {...text('model')}
             />
@@ -189,7 +199,13 @@ export function ModelEditor({
           <Field label={t('models.field.baseUrl')}>
             <Input
               mono
-              placeholder={form.provider === 'sandclave' ? 'https://api.sandclave.cloud/v1' : t('common.optional')}
+              placeholder={
+                form.provider === 'sandclave'
+                  ? 'https://api.sandclave.cloud/v1'
+                  : form.provider === 'systemone'
+                    ? 'https://api.typesafe.ai/v1'
+                    : t('common.optional')
+              }
               {...text('baseURL')}
             />
           </Field>

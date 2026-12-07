@@ -92,7 +92,7 @@ describe('completion and hover by offset', () => {
     const nested = src.replace('session.', 'session.state.')
     expect(completionsAt(nested, at + 6, opts).items.map((it) => it.label)).toEqual(['delete', 'get', 'list', 'set'])
     const llm = src.replace('session.', 'llm.')
-    expect(completionsAt(llm, at - 4, opts).items.map((it) => it.label)).toEqual(['chat', 'embed', 'forward', 'rerank', 'stream'])
+    expect(completionsAt(llm, at - 4, opts).items.map((it) => it.label)).toEqual(['chat', 'decide', 'embed', 'forward', 'rerank', 'stream'])
     const api = src.replace('session.', 'api.')
     expect(completionsAt(api, at - 4, opts).items.map((it) => it.label)).toEqual(['batch', 'call', 'list'])
   })
@@ -205,7 +205,7 @@ describe('editor sources', () => {
 
   it('completes after dot and stays quiet in comments and strings', () => {
     const fields = complete('function loop() {\n  llm.|\n}')
-    expect(fields?.options.map((o) => o.label)).toEqual(['chat', 'embed', 'forward', 'rerank', 'stream'])
+    expect(fields?.options.map((o) => o.label)).toEqual(['chat', 'decide', 'embed', 'forward', 'rerank', 'stream'])
     expect(fields?.filter).toBe(false)
 
     expect(complete('function loop() {\n  |\n}')).toBeNull()

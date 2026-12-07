@@ -9,7 +9,17 @@ import { t } from '@/i18n'
 /** The runtime's own rule for a model name: path- and YAML-safe. */
 const MODEL_NAME = /^[A-Za-z0-9_.:-]{1,64}$/
 
-export const MODEL_PROVIDERS = ['sandclave', 'openai', 'openai-responses', 'anthropic', 'gemini', 'rerank']
+export const MODEL_PROVIDERS = [
+  'sandclave',
+  'openai',
+  'openai-responses',
+  'openai-decisions',
+  'anthropic',
+  'gemini',
+  'gemini-decisions',
+  'systemone',
+  'rerank',
+]
 
 export const SANDCLAVE_MODELS = ['sandclave/auto', 'deepseek-v4.1-flash', 'glm-5.4', 'bge-m3']
 
