@@ -13,8 +13,11 @@
         var mode = s.mode === 'light' || s.mode === 'dark' ? s.mode
           : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
         document.documentElement.dataset.theme = mode
-        document.documentElement.dataset.palette = s.palette === 'obsidian' ? 'obsidian' : 'trans'
-      } catch (e) { document.documentElement.dataset.theme = 'dark' }
+        document.documentElement.dataset.palette = s.palette === 'trans' ? 'trans' : 'sandclave'
+      } catch (e) {
+        document.documentElement.dataset.theme = 'dark'
+        document.documentElement.dataset.palette = 'sandclave'
+      }
     </script>
   </head>
   <body>

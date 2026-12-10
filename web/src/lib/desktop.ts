@@ -202,7 +202,8 @@ async function importOldDesktopApp(): Promise<void> {
   if (!stored(LANGUAGE_KEY) && isLang(cfg.language)) useI18n.getState().setLang(cfg.language)
   if (!stored(APPEARANCE_KEY)) {
     if (cfg.theme === 'light' || cfg.theme === 'dark') useAppearance.getState().setMode(cfg.theme)
-    if (cfg.palette === 'trans' || cfg.palette === 'obsidian') useAppearance.getState().setPalette(cfg.palette)
+    if (cfg.palette === 'trans') useAppearance.getState().setPalette('trans')
+    else if (cfg.palette === 'sandclave' || cfg.palette === 'obsidian') useAppearance.getState().setPalette('sandclave')
   }
 }
 

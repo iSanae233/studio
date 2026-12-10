@@ -111,7 +111,7 @@ func main() {
 		// The light theme's page background, for the first paint. The web app
 		// sends its own background whenever the theme changes, so a resize
 		// never shows a different colour at the edges.
-		BackgroundColour: &options.RGBA{R: 246, G: 249, B: 252, A: 255},
+		BackgroundColour: &options.RGBA{R: 246, G: 243, B: 238, A: 255},
 		OnStartup: func(c context.Context) {
 			ctx = c
 			proxy.desktop.setContext(c)

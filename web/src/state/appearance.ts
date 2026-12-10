@@ -5,14 +5,18 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 export type Mode = 'system' | 'light' | 'dark'
-export type Palette = 'trans' | 'obsidian'
+export type Palette = 'sandclave' | 'trans'
 
 // The titles are proper names and stay as they are in every language; the
 // descriptions are catalogue keys.
 export const PALETTES: { id: Palette; title: string; descriptionKey: string }[] = [
+  { id: 'sandclave', title: 'Sandclave', descriptionKey: 'settings.paletteSandclaveDescription' },
   { id: 'trans', title: 'Trans Pride', descriptionKey: 'settings.paletteTransDescription' },
-  { id: 'obsidian', title: 'Obsidian', descriptionKey: 'settings.paletteObsidianDescription' },
 ]
+
+export function normalizePalette(p: unknown): Palette {
+  return p === 'trans' ? 'trans' : 'sandclave'
+}
 
 interface AppearanceState {
   mode: Mode
@@ -47,7 +51,7 @@ export const useAppearance = create<AppearanceState>()(
   persist(
     (set, get) => ({
       mode: 'system',
-      palette: 'trans',
+      palette: 'sandclave',
       setMode: (mode) => {
         set({ mode })
         apply(mode, get().palette)
@@ -65,8 +69,19 @@ export const useAppearance = create<AppearanceState>()(
     {
       name: 'sandclave-studio:appearance',
       partialize: (s) => ({ mode: s.mode, palette: s.palette }),
+      merge: (persisted, current) => {
+        const p = (persisted ?? {}) as Partial<AppearanceState>
+        return {
+          ...current,
+          ...p,
+          palette: normalizePalette(p.palette),
+        }
+      },
       onRehydrateStorage: () => (state) => {
-        if (state) apply(state.mode, state.palette)
+        if (state) {
+          state.palette = normalizePalette(state.palette)
+          apply(state.mode, state.palette)
+        }
       },
     },
   ),

@@ -114,7 +114,7 @@ switcher live in the connection pill in the command bar.
 - **Config** — the raw config with boot-equivalent validate and an
   mtime-guarded save.
 - **Documentation** — the full guide set, bundled and searchable offline.
-- **Settings** — language, light / dark / system, the Trans Pride and Obsidian
+- **Settings** — language, light / dark / system, the Sandclave and Trans Pride
   palettes, connections.
 
 ### Loop editor
