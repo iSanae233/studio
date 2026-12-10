@@ -19,6 +19,8 @@ Thumbs.db
 .claude/
 .zcode/
 .agents/
+AGENTS.md
+GEMINI.md
 
 # release build artifacts
 release-out/
