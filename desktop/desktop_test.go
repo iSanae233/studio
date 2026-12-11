@@ -143,6 +143,22 @@ func TestDesktopBackgroundAndUnknownActions(t *testing.T) {
 	if rec := call(t, newProxy(), "POST", "/__af/__desktop/save", "", `{}`, nil); rec.Code != 503 {
 		t.Fatalf("save before startup = %d", rec.Code)
 	}
+
+	// After clearContext (closing), window-bound calls return 503 without calling GTK/WebKit.
+	bgCalled := false
+	saveCalled := false
+	p.desktop.setBg = func(context.Context, uint8, uint8, uint8) { bgCalled = true }
+	p.desktop.saveDialog = func(context.Context, string) (string, error) { saveCalled = true; return "", nil }
+	p.desktop.clearContext()
+	if rec := call(t, p, "POST", "/__af/__desktop/background", "", `{"r":0,"g":0,"b":0}`, nil); rec.Code != 503 {
+		t.Fatalf("background after clearContext = %d, want 503", rec.Code)
+	}
+	if rec := call(t, p, "POST", "/__af/__desktop/save", "", `{"name":"x","content":"y"}`, nil); rec.Code != 503 {
+		t.Fatalf("save after clearContext = %d, want 503", rec.Code)
+	}
+	if bgCalled || saveCalled {
+		t.Fatalf("window callbacks invoked after clearContext: bg=%v save=%v", bgCalled, saveCalled)
+	}
 }
 
 func jsonString(s string) string {

@@ -81,6 +81,12 @@ func (d *desktop) setContext(ctx context.Context) {
 	d.mu.Unlock()
 }
 
+func (d *desktop) clearContext() {
+	d.mu.Lock()
+	d.ctx = nil
+	d.mu.Unlock()
+}
+
 func (d *desktop) context() context.Context {
 	d.mu.Lock()
 	defer d.mu.Unlock()

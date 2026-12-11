@@ -19,6 +19,8 @@ import (
 	"log"
 	"os"
 	goruntime "runtime"
+	"strings"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -62,6 +64,20 @@ func wantFrameless() bool {
 	return goruntime.GOOS == "windows"
 }
 
+// wantLinuxGPUPolicy chooses WebKitGTK's hardware acceleration policy on Linux.
+// It defaults to WebviewGpuPolicyNever to avoid WebKitGTK + Mesa EGL/Gallium
+// teardown heap corruption on close; SANDCLAVE_STUDIO_GPU can override it.
+func wantLinuxGPUPolicy() linux.WebviewGpuPolicy {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SANDCLAVE_STUDIO_GPU"))) {
+	case "1", "true", "yes", "always":
+		return linux.WebviewGpuPolicyAlways
+	case "ondemand", "on-demand", "auto":
+		return linux.WebviewGpuPolicyOnDemand
+	default:
+		return linux.WebviewGpuPolicyNever
+	}
+}
+
 func main() {
 	cleanupOldUpdateFiles()
 
@@ -79,13 +95,13 @@ func main() {
 	}
 	state := loadWindowState(dataDir)
 	var ctx context.Context
+	var closing atomic.Bool
 	proxy := newProxy()
 	frameless := wantFrameless()
 	proxy.desktop.frameless = frameless
-	// The app's own close button: save the window like the native one does,
-	// then quit.
+	// The app's own close button: quit the Wails loop (which triggers
+	// OnBeforeClose to save the window state once).
 	proxy.desktop.close = func(c context.Context) {
-		saveWindowState(dataDir, currentWindowState(c, state))
 		runtime.Quit(c)
 	}
 
@@ -125,15 +141,22 @@ func main() {
 			}
 		},
 		OnBeforeClose: func(c context.Context) bool {
+			if !closing.CompareAndSwap(false, true) {
+				return true
+			}
+			proxy.desktop.clearContext()
 			saveWindowState(dataDir, currentWindowState(c, state))
 			return false
+		},
+		OnShutdown: func(context.Context) {
+			proxy.tcp.CloseIdleConnections()
 		},
 		// A second launch brings the running window forward instead of
 		// opening another.
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "dev.sandclave.studio",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
-				if ctx == nil {
+				if ctx == nil || closing.Load() {
 					return
 				}
 				runtime.WindowUnminimise(ctx)
@@ -150,7 +173,10 @@ func main() {
 		},
 		// The Linux program name (which also names the webview's data folder)
 		// is set in prgname_linux.go, before GTK starts.
-		Linux: &linux.Options{Icon: appIcon},
+		Linux: &linux.Options{
+			Icon:             appIcon,
+			WebviewGpuPolicy: wantLinuxGPUPolicy(),
+		},
 	})
 	if err != nil {
 		log.Fatal(err)
