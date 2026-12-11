@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Bot,
   ChevronDown,
@@ -12,6 +12,7 @@ import {
   Settings2,
   Sparkles,
   Star,
+  Trash2,
 } from 'lucide-react'
 import type { AgentRow, ScriptPackage } from '@/api/types'
 import { IconButton, cx } from '@/components/ui'
@@ -26,10 +27,13 @@ export function Explorer({
   drafts,
   pkgDrafts,
   activeTabId,
+  revealKey,
   onSelectTab,
   onNewAgent,
   onNewSpawn,
   onNewLoopFile,
+  onSetLoopEntry,
+  onDeleteLoopFile,
   onNewPackage,
   onNewPackageFile,
 }: {
@@ -39,10 +43,13 @@ export function Explorer({
   drafts: Record<string, AgentDraft>
   pkgDrafts: Record<string, PackageFileDraft>
   activeTabId: string
+  revealKey?: string
   onSelectTab: (tab: ProjectTabInput) => void
   onNewAgent: () => void
   onNewSpawn: () => void
   onNewLoopFile: (name: string, spawn: boolean) => void
+  onSetLoopEntry?: (name: string, spawn: boolean, file: string) => void
+  onDeleteLoopFile?: (name: string, spawn: boolean, file: string) => void
   onNewPackage: () => void
   onNewPackageFile: (pkg: string) => void
 }) {
@@ -50,11 +57,17 @@ export function Explorer({
   const toggle = (k: string) => setExpanded((prev) => ({ ...prev, [k]: !prev[k] }))
   const isOpen = (k: string, def = true) => (k in expanded ? expanded[k] : def)
 
+  useEffect(() => {
+    if (!revealKey) return
+    setExpanded((prev) => (prev[revealKey] ? prev : { ...prev, [revealKey]: true }))
+  }, [revealKey])
+
   const renderLoopTree = (
     name: string,
     spawn: boolean,
     nodes: FileTreeNode[],
     entry: string,
+    fileCount: number,
     depth = 0,
   ) =>
     nodes.map((node) => {
@@ -73,7 +86,7 @@ export function Explorer({
               {open ? <FolderOpen className="size-3.5 shrink-0 text-accent" /> : <Folder className="size-3.5 shrink-0 text-accent" />}
               <span className="truncate font-mono">{node.name}</span>
             </button>
-            {open && node.children && renderLoopTree(name, spawn, node.children, entry, depth + 1)}
+            {open && node.children && renderLoopTree(name, spawn, node.children, entry, fileCount, depth + 1)}
           </div>
         )
       }
@@ -81,20 +94,48 @@ export function Explorer({
       const active = activeTabId === tid
       const isEntry = node.path === entry
       return (
-        <button
+        <div
           key={tid}
-          type="button"
-          onClick={() => onSelectTab({ kind: 'agent-loop', name, spawn, file: node.path })}
           style={{ paddingLeft: `${32 + depth * 12}px` }}
           className={cx(
-            'flex h-6 w-full items-center gap-1.5 pr-2 text-left text-xs',
+            'group flex h-6 items-center gap-1 pr-1.5 text-xs',
             active ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
           )}
         >
-          <FileCode2 className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
-          {isEntry && <Star className="size-3 shrink-0 fill-current text-accent" />}
-        </button>
+          <button
+            type="button"
+            onClick={() => onSelectTab({ kind: 'agent-loop', name, spawn, file: node.path })}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none"
+          >
+            <FileCode2 className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
+          </button>
+          {isEntry && (
+            <span title={t('builder.entryFileBadge')} className="shrink-0 text-accent">
+              <Star className="size-3 fill-current" />
+            </span>
+          )}
+          {!isEntry && onSetLoopEntry && (
+            <button
+              type="button"
+              onClick={() => onSetLoopEntry(name, spawn, node.path)}
+              title={t('builder.setAsEntry')}
+              className="hidden shrink-0 text-faint hover:text-accent group-hover:inline-flex"
+            >
+              <Star className="size-3" />
+            </button>
+          )}
+          {fileCount > 1 && onDeleteLoopFile && (
+            <button
+              type="button"
+              onClick={() => onDeleteLoopFile(name, spawn, node.path)}
+              title={t('common.delete')}
+              className="hidden shrink-0 text-faint hover:text-danger group-hover:inline-flex"
+            >
+              <Trash2 className="size-3" />
+            </button>
+          )}
+        </div>
       )
     })
 
@@ -116,7 +157,7 @@ export function Explorer({
             type="button"
             onClick={() => {
               toggle(key)
-              if (!draft) onSelectTab({ kind: 'agent-config', name: row.name, spawn })
+              if (!draft) onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })
             }}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-text focus-visible:outline-none"
           >
@@ -156,7 +197,7 @@ export function Explorer({
               <span className="truncate font-mono">{t('projects.instructionsFile')}</span>
             </button>
             {loopFiles && Object.keys(loopFiles).length > 0 ? (
-              renderLoopTree(row.name, spawn, buildFileTree(loopFiles), loopEntry)
+              renderLoopTree(row.name, spawn, buildFileTree(loopFiles), loopEntry, Object.keys(loopFiles).length)
             ) : (
               <button
                 type="button"

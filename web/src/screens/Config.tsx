@@ -45,8 +45,8 @@ function noticeText(n: Notice): string {
 const FRAGMENT_SCREENS = [
   { labelKey: 'config.screenAgents', path: '/agents' },
   { labelKey: 'config.screenChannels', path: '/channels' },
-  { labelKey: 'config.screenModels', path: '/models' },
-  { labelKey: 'config.screenSafety', path: '/safety' },
+  { labelKey: 'config.screenModels', path: '/configuration/models' },
+  { labelKey: 'config.screenSafety', path: '/configuration/safety' },
 ]
 
 export default function Config() {

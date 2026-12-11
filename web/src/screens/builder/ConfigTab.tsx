@@ -1,13 +1,15 @@
 // The Config tab: the definition as a form. Every change goes through
 // `patch`, which is what marks the builder dirty.
 import { useState } from 'react'
-import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Section, Select, Textarea, type Option } from '@/components/ui'
+import { ExternalLink, FileCode2 } from 'lucide-react'
+import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Panel, Section, Select, Textarea, type Option } from '@/components/ui'
 import type { Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
 import {
   AGENT_NAME_RE,
   DEFAULT_MODEL_LABEL_KEY,
   NAME_INVALID,
+  budgetTokensValid,
   effectiveCapabilities,
   extrasError,
   historyValid,
@@ -50,6 +52,28 @@ function CheckGrid({
   )
 }
 
+function ManageLink({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+    >
+      <span>{t('builder.managePreset')}</span>
+      <ExternalLink className="size-3" />
+    </button>
+  )
+}
+
+export interface LoopSummary {
+  path: string
+  fileCount: number
+  errors: number
+  warnings: number
+  onOpenLoop?: () => void
+  isNew?: boolean
+}
+
 export function ConfigTab({
   form,
   patch,
@@ -62,6 +86,9 @@ export function ConfigTab({
   capLabels,
   skillLabels,
   onConfigureModel,
+  onNavigate,
+  canEditRawConfig = false,
+  loopSummary,
   projects,
 }: {
   form: BuilderForm
@@ -75,6 +102,9 @@ export function ConfigTab({
   capLabels: string[]
   skillLabels: string[]
   onConfigureModel?: () => void
+  onNavigate?: (path: string) => void
+  canEditRawConfig?: boolean
+  loopSummary?: LoopSummary
   projects?: StudioProject[]
 }) {
   const [draftNums, setDraftNums] = useState<Record<string, string>>({})
@@ -92,6 +122,7 @@ export function ConfigTab({
   }
   const nameBad = isNew && form.name.trim() !== '' && !AGENT_NAME_RE.test(form.name.trim())
   const historyBad = !historyValid(form.history)
+  const budgetBad = !budgetTokensValid(form.budgetTokensPerDay)
   const extrasBad = extrasError(form.extras)
   const extrasObj = parseExtrasObject(form.extras)
   const starterSettings = matchingTemplateSettings(catalog, extrasObj)
@@ -106,6 +137,10 @@ export function ConfigTab({
   ]
   const caps = effectiveCapabilities(form.capabilities, catalog)
   const memoryNeedsCap = form.memory !== '' && caps.length > 0 && !caps.includes('memory')
+
+  const goTo = onNavigate ?? ((p: string) => {
+    if (p === '/configuration/models') onConfigureModel?.()
+  })
 
   return (
     <div className="flex flex-col gap-3 pb-6 pt-3">
@@ -125,14 +160,44 @@ export function ConfigTab({
         <Banner tone="warning">
           <span className="flex flex-wrap items-center gap-2">
             <span>{t('builder.noModelsWarning')}</span>
-            {onConfigureModel && (
-              <Button size="sm" onClick={onConfigureModel}>
+            {(onNavigate || onConfigureModel) && (
+              <Button size="sm" onClick={() => goTo('/configuration/models')}>
                 {t('builder.configureModel')}
               </Button>
             )}
           </span>
         </Banner>
       )}
+
+      {loopSummary && (
+        <Panel className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <FileCode2 className="size-4 shrink-0 text-accent" />
+              <span className="text-sm font-semibold text-text">{t('builder.loopSourceTitle')}</span>
+              <span className="truncate font-mono text-xs text-muted">{loopSummary.path}</span>
+              {loopSummary.fileCount > 1 && (
+                <Chip tone="accent">{t('builder.loopSourceFileCount', { n: loopSummary.fileCount })}</Chip>
+              )}
+              {loopSummary.errors > 0 && (
+                <Chip tone="danger">{t('builder.loopErrors', { n: loopSummary.errors })}</Chip>
+              )}
+              {loopSummary.errors === 0 && loopSummary.warnings > 0 && (
+                <Chip tone="warning">{t('builder.loopWarnings', { n: loopSummary.warnings })}</Chip>
+              )}
+            </div>
+            {loopSummary.isNew && (
+              <p className="mt-1 text-xs text-muted">{t('builder.loopSourceNewHint')}</p>
+            )}
+          </div>
+          {!loopSummary.isNew && loopSummary.onOpenLoop && (
+            <Button variant="primary" size="sm" icon={FileCode2} onClick={loopSummary.onOpenLoop}>
+              {t('builder.editLoopInProjects')}
+            </Button>
+          )}
+        </Panel>
+      )}
+
       <Section title={t('builder.identity')} subtitle={t('builder.identitySubtitle')}>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('common.name')} error={nameBad ? t(NAME_INVALID) : undefined}>
@@ -146,12 +211,6 @@ export function ConfigTab({
               onChange={(e) => patch({ name: e.target.value })}
             />
           </Field>
-          <Field label={t('builder.model')}>
-            <Select value={form.model} onChange={(model) => patch({ model })} options={modelOptions} />
-          </Field>
-          <Field label={t('builder.projectLabel')}>
-            <Select value={form.project} onChange={(project) => patch({ project })} options={projectOptions} />
-          </Field>
           <Field label={t('builder.kindLabel')}>
             <Select
               value={form.spawn ? 'spawn' : 'agent'}
@@ -160,7 +219,49 @@ export function ConfigTab({
               options={kindOptions}
             />
           </Field>
-          <Field label={t('builder.safetyProfile')}>
+          <Field label={t('builder.projectLabel')}>
+            <Select value={form.project} onChange={(project) => patch({ project })} options={projectOptions} />
+          </Field>
+          {!form.spawn && (
+            <div className="flex items-end pb-1.5">
+              <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Section title={t('builder.presetsSection')} subtitle={t('builder.presetsSubtitle')}>
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            label={
+              <span className="flex items-center justify-between gap-2">
+                <span>{t('builder.model')}</span>
+                {(onNavigate || onConfigureModel) && <ManageLink onClick={() => goTo('/configuration/models')} />}
+              </span>
+            }
+          >
+            <Select value={form.model} onChange={(model) => patch({ model })} options={modelOptions} />
+          </Field>
+          <Field
+            label={
+              <span className="flex items-center justify-between gap-2">
+                <span>{t('builder.memoryProfile')}</span>
+                {onNavigate && <ManageLink onClick={() => goTo('/configuration/memory')} />}
+              </span>
+            }
+            error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
+            hint={t('builder.memoryHint')}
+          >
+            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
+          </Field>
+          <Field
+            label={
+              <span className="flex items-center justify-between gap-2">
+                <span>{t('builder.safetyProfile')}</span>
+                {onNavigate && <ManageLink onClick={() => goTo('/configuration/safety')} />}
+              </span>
+            }
+          >
             <Select
               value={form.safety}
               onChange={(safety) => patch({ safety })}
@@ -168,15 +269,81 @@ export function ConfigTab({
               placeholder={form.safety === '' ? t('builder.selectOne') : undefined}
             />
           </Field>
+          <Field
+            label={
+              <span className="flex items-center justify-between gap-2">
+                <span>{t('builder.netProfile')}</span>
+                {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
+              </span>
+            }
+          >
+            <Select value={form.net} onChange={(net) => patch({ net })} options={netOptions(catalog, form.net)} />
+          </Field>
+          {!isVirtualCell && (
+            <>
+              <Field
+                label={
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{t('builder.shellProfile')}</span>
+                    {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
+                  </span>
+                }
+              >
+                <ComboInput
+                  mono
+                  options={catalog.shell_profiles ?? []}
+                  value={form.shell}
+                  placeholder={t('builder.noneParen')}
+                  onChange={(e) => patch({ shell: e.target.value })}
+                />
+              </Field>
+              <Field
+                label={
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{t('builder.sshProfile')}</span>
+                    {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
+                  </span>
+                }
+              >
+                <ComboInput
+                  mono
+                  options={catalog.ssh_profiles ?? []}
+                  value={form.ssh}
+                  placeholder={t('builder.noneParen')}
+                  onChange={(e) => patch({ ssh: e.target.value })}
+                />
+              </Field>
+            </>
+          )}
+        </div>
+      </Section>
+
+      <Section title={t('builder.limitsSection')} subtitle={t('builder.limitsSubtitle')}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label={t('builder.historyBudget')} error={historyBad ? t('builder.historyInvalid') : undefined}>
             <Input mono inputMode="numeric" value={form.history} invalid={historyBad} onChange={(e) => patch({ history: e.target.value })} />
           </Field>
           <Field
-            label={t('builder.memoryProfile')}
-            error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
-            hint={t('builder.memoryHint')}
+            label={t('builder.budgetTokensPerDay')}
+            hint={t('builder.budgetTokensHint')}
+            error={budgetBad ? t('builder.budgetTokensInvalid') : undefined}
           >
-            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
+            <Input
+              mono
+              inputMode="numeric"
+              placeholder="100000"
+              value={form.budgetTokensPerDay}
+              invalid={budgetBad}
+              onChange={(e) => patch({ budgetTokensPerDay: e.target.value })}
+            />
+          </Field>
+          <Field label={t('builder.budgetWindow')} hint={t('builder.budgetWindowHint')}>
+            <Input
+              mono
+              placeholder="168h"
+              value={form.budgetWindow}
+              onChange={(e) => patch({ budgetWindow: e.target.value })}
+            />
           </Field>
         </div>
       </Section>
@@ -300,39 +467,16 @@ export function ConfigTab({
             <Field label={t('builder.canContact')}>
               <Input mono value={form.canContact} placeholder="pm, researcher" onChange={(e) => patch({ canContact: e.target.value })} />
             </Field>
-            <Field label={t('builder.credentials')}>
+            <Field
+              label={
+                <span className="flex items-center justify-between gap-2">
+                  <span>{t('builder.credentials')}</span>
+                  {onNavigate && <ManageLink onClick={() => goTo('/configuration/credentials')} />}
+                </span>
+              }
+            >
               <Input mono value={form.credentials} placeholder="openai, stripe" onChange={(e) => patch({ credentials: e.target.value })} />
             </Field>
-            <Field label={t('builder.netProfile')}>
-              <Select value={form.net} onChange={(net) => patch({ net })} options={netOptions(catalog, form.net)} />
-            </Field>
-            {!isVirtualCell && (
-              <>
-                <Field label={t('builder.shellProfile')}>
-                  <ComboInput
-                    mono
-                    options={catalog.shell_profiles ?? []}
-                    value={form.shell}
-                    placeholder={t('builder.noneParen')}
-                    onChange={(e) => patch({ shell: e.target.value })}
-                  />
-                </Field>
-                <Field label={t('builder.sshProfile')}>
-                  <ComboInput
-                    mono
-                    options={catalog.ssh_profiles ?? []}
-                    value={form.ssh}
-                    placeholder={t('builder.noneParen')}
-                    onChange={(e) => patch({ ssh: e.target.value })}
-                  />
-                </Field>
-              </>
-            )}
-            {!form.spawn && (
-              <div className="col-span-2 pt-1">
-                <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
-              </div>
-            )}
           </div>
           <Field label={t('builder.extras')} error={extrasBad || undefined}>
             <Textarea mono rows={3} value={form.extras} invalid={extrasBad !== ''} onChange={(e) => patch({ extras: e.target.value })} />

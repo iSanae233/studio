@@ -56,5 +56,6 @@
   "agents.template.qq-group-bot.title": "QQ 群組機器人",
   "agents.template.qq-group-bot.description": "QQ 群組助手：保留近期群組上下文，回應 @ 提及、引用回覆、機器人名稱／別名或相關的群組訊息（不相關時輸出 [NO_REPLY]），並支援冷卻時間限制。",
   "agents.template.telegram-group-bot.title": "Telegram 群組機器人",
-  "agents.template.telegram-group-bot.description": "Telegram 群組助手：回應 @ 提及、回覆或可選觸發詞，依群組隔離上下文並支援冷卻時間限制，其餘訊息保持安靜。"
+  "agents.template.telegram-group-bot.description": "Telegram 群組助手：回應 @ 提及、回覆或可選觸發詞，依群組隔離上下文並支援冷卻時間限制，其餘訊息保持安靜。",
+  "agents.editLoop": "編輯 {name} 的迴圈"
 }

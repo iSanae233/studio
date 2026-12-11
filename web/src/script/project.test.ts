@@ -40,4 +40,48 @@ describe('script/project multi-file intelligence', () => {
     expect(cands.map((c) => c.spec)).toContain('../lib/math')
     expect(cands.map((c) => c.spec)).toContain('../main')
   })
+
+  it('handles multi-line imports, generics, arrow functions, strings with braces, packages, and sibling files', () => {
+    const richFiles: Record<string, string> = {
+      'lib/rich.ts': `// af-prelude-version: 2
+// comment with { brace }
+const msg = "template {not a block}"
+export function wrap<T>(
+  x: T,
+  y: number,
+): T {
+  return x
+}
+export const arrowHelper = (name: string): string => name
+`,
+      'lib/sibling.ts': `// af-prelude-version: 2
+export function siblingFn() { return 42 }
+`,
+      'loop.ts': `// af-prelude-version: 2
+import {
+  wrap as wrapVal,
+  arrowHelper,
+} from './lib/rich'
+import { sharedFn } from 'shared_pkg'
+
+function loop() {
+  return wrapVal(arrowHelper(sharedFn()), 1)
+}
+`,
+    }
+    const pkgFiles: Record<string, Record<string, string>> = {
+      shared_pkg: {
+        'helpers.ts': '// af-prelude-version: 2\nexport function sharedFn(): string { return "ok" }\n',
+      },
+    }
+    const info = analyzeBundleImports(richFiles['loop.ts'], 'loop.ts', richFiles, pkgFiles)
+    expect(info.diagnostics).toEqual([])
+    expect(info.hasUnresolvedExternalImport).toBe(false)
+    const names = info.importedSymbols.map((s) => s.name)
+    expect(names).toContain('wrapVal')
+    expect(names).toContain('arrowHelper')
+    expect(names).toContain('sharedFn')
+    expect(info.importedSymbols.find((s) => s.name === 'arrowHelper')?.kind).toBe('function')
+    expect(info.siblingSymbols.map((s) => s.name)).toContain('siblingFn')
+  })
 })

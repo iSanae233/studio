@@ -68,5 +68,6 @@
   "overview.metaCell": "cell {id}",
   "overview.metaPlan": "plan {plan}",
   "overview.onboardCreateStarter": "2. 1-click starter agent",
-  "overview.onboardCreateTelegramBot": "3. Create Telegram Bot"
+  "overview.onboardCreateTelegramBot": "3. Create Telegram Bot",
+  "overview.editLoop": "Edit loop of {name}"
 }

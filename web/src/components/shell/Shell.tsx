@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpCircle, BookOpen, Check, ChevronDown, ExternalLink, Keyboard, Lock, LogOut, Moon, PanelLeft, Plus, RotateCw, Search, ShieldAlert, Settings, Sun, X } from 'lucide-react'
 import { Dot, IconButton, Kbd, Logo, StatusChip, cx } from '@/components/ui'
-import { MOD, SECTIONS, digitShortcut, navForPath, sectionKey, visibleNav } from '@/nav'
+import { MOD, SECTIONS, digitShortcut, hubTabForPath, navForPath, sectionKey, visibleNav } from '@/nav'
 import { useAppearance, useResolvedMode } from '@/state/appearance'
 import { useConnections } from '@/state/connections'
 import { useSession } from '@/state/session'
@@ -41,6 +41,16 @@ function useBreadcrumb(): Crumb[] {
   if (!it) return [{ label: 'Studio' }]
   const label = t(it.labelKey)
   if (pathname === '/new-agent') return [{ label, to: it.path }, { label: t('shell.newAgent') }]
+  const tab = hubTabForPath(pathname)
+  if (tab) {
+    const rest = pathname.slice(tab.path.length).replace(/^\//, '')
+    const crumbs: Crumb[] = [
+      { label, to: it.path },
+      { label: t(tab.labelKey), to: rest ? tab.path : undefined },
+    ]
+    if (rest) crumbs.push({ label: safeDecode(rest) })
+    return crumbs
+  }
   const rest = pathname.slice(it.path.length).replace(/^\//, '')
   if (!rest || it.id === 'docs') return [{ label }]
   return [{ label, to: it.path }, { label: safeDecode(rest) }]

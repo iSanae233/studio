@@ -44,6 +44,8 @@ export interface BuilderForm {
   memory: string
   /** Inline memory profile definition when memory is MEMORY_INLINE. */
   memoryInline: Record<string, unknown> | null
+  budgetTokensPerDay: string
+  budgetWindow: string
   extras: string
 }
 
@@ -160,6 +162,14 @@ export function historyValid(text: string): boolean {
   return n !== null && n > 0
 }
 
+/** True when the daily token budget field is empty or a positive integer. */
+export function budgetTokensValid(text: string): boolean {
+  const trimmed = text.trim()
+  if (trimmed === '') return true
+  const n = atoi(trimmed)
+  return n !== null && n > 0
+}
+
 /** The JSON error for the extras field, or '' when it is empty or parses. */
 export function extrasError(text: string): string {
   const trimmed = text.trim()
@@ -198,6 +208,11 @@ export function initialForm(name: string, detail: AgentDetail | null, tpl: Templ
   const extras = ag.extras ?? null
   const memoryInline = ag.memory_inline && Object.keys(ag.memory_inline).length > 0 ? ag.memory_inline : null
   const netInline = ag.net_inline && Object.keys(ag.net_inline).length > 0 ? ag.net_inline : null
+  const rawBudget = (ag.budget ?? null) as Record<string, unknown> | null
+  const rawTokens = rawBudget?.tokens_per_day ?? rawBudget?.TokensPerDay
+  const budgetTokensPerDay = typeof rawTokens === 'number' && rawTokens > 0 ? String(rawTokens) : ''
+  const rawWin = rawBudget?.window ?? rawBudget?.Window
+  const budgetWindow = typeof rawWin === 'string' ? rawWin : ''
   return {
     name,
     project: detail?.project ?? ag.project ?? '',
@@ -216,6 +231,8 @@ export function initialForm(name: string, detail: AgentDetail | null, tpl: Templ
     ssh: ag.ssh ?? '',
     memory: memoryInline ? MEMORY_INLINE : (ag.memory ?? ''),
     memoryInline,
+    budgetTokensPerDay,
+    budgetWindow,
     extras: extras && Object.keys(extras).length > 0 ? JSON.stringify(sortKeys(extras), null, 2) : '',
   }
 }
@@ -269,8 +286,20 @@ export function buildYAML(form: BuilderForm, detail: AgentDetail | null): string
   if (detail?.agent?.inherit_user !== undefined && detail.agent.inherit_user !== null) {
     write('inherit_user', detail.agent.inherit_user)
   }
-  if (detail?.agent?.budget && Object.keys(detail.agent.budget).length > 0) {
-    write('budget', detail.agent.budget)
+  const budgetObj: Record<string, unknown> = {}
+  if (detail?.agent?.budget) {
+    for (const [k, v] of Object.entries(detail.agent.budget)) {
+      if (k !== 'tokens_per_day' && k !== 'TokensPerDay' && k !== 'window' && k !== 'Window') {
+        budgetObj[k] = v
+      }
+    }
+  }
+  const tokensCap = atoi(form.budgetTokensPerDay.trim())
+  if (tokensCap !== null && tokensCap > 0) budgetObj.tokens_per_day = tokensCap
+  const budgetWin = form.budgetWindow.trim()
+  if (budgetWin !== '') budgetObj.window = budgetWin
+  if (Object.keys(budgetObj).length > 0) {
+    write('budget', budgetObj)
   }
   const extras = form.extras.trim()
   if (extras !== '') {

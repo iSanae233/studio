@@ -44,6 +44,8 @@ export interface AnalysisContext {
   /** Optional multi-file bundle map and active file path for relative imports. */
   bundleFiles?: Record<string, string>
   activeFile?: string
+  /** Optional shared package files keyed by package name -> file path -> source. */
+  packageFiles?: Record<string, Record<string, string>>
 }
 
 export type LocalKind = 'local' | 'param' | 'loop' | 'function'
@@ -69,8 +71,10 @@ export interface Model {
   locals: Local[]
   globals: Set<string>
   importedSymbols?: ImportedSymbol[]
+  siblingSymbols?: ImportedSymbol[]
   bundleFiles?: Record<string, string>
   activeFile?: string
+  packageFiles?: Record<string, Record<string, string>>
 }
 
 /** A full analysis of one document. */
@@ -334,19 +338,34 @@ export function analyzeSource(src: string, ctx: AnalysisContext): AnalysisResult
     globals: new Set(),
     bundleFiles: ctx.bundleFiles,
     activeFile: ctx.activeFile,
+    packageFiles: ctx.packageFiles,
   }
 
   let importDiags: Diagnostic[] = []
-  if (ctx.bundleFiles && ctx.activeFile) {
-    const bundleInfo = analyzeBundleImports(src, ctx.activeFile, ctx.bundleFiles)
+  let allowUnknownGlobals = header.hasImport && !ctx.bundleFiles && !ctx.packageFiles
+  const importedTypes = new Set<string>()
+  let importedLoop = false
+  if (ctx.bundleFiles || ctx.packageFiles || header.hasImport) {
+    const bundleInfo = analyzeBundleImports(src, ctx.activeFile ?? '', ctx.bundleFiles, ctx.packageFiles)
     importDiags = bundleInfo.diagnostics
     model.importedSymbols = bundleInfo.importedSymbols
+    model.siblingSymbols = bundleInfo.siblingSymbols
     for (const sym of bundleInfo.importedSymbols) {
       model.globals.add(sym.name)
+      if (sym.kind === 'type' || sym.kind === 'class') importedTypes.add(sym.name)
+      if (sym.name === 'loop') importedLoop = true
+    }
+    for (const sym of bundleInfo.siblingSymbols) {
+      model.globals.add(sym.name)
+      if (sym.kind === 'type' || sym.kind === 'class') importedTypes.add(sym.name)
+      if (sym.name === 'loop') importedLoop = true
+    }
+    if (bundleInfo.hasUnresolvedExternalImport) {
+      allowUnknownGlobals = true
     }
   }
 
-  const analyzer = new Analyzer(tokens, braceEnds, header.hasImport, ctx, model)
+  const analyzer = new Analyzer(tokens, braceEnds, allowUnknownGlobals, importedTypes, importedLoop, ctx, model)
   analyzer.collectDeclarations()
   analyzer.analyzeRefs()
 
@@ -378,7 +397,7 @@ function dedupeDiagnostics(list: Diagnostic[]): Diagnostic[] {
 class Analyzer {
   private readonly tokens: Token[]
   private readonly braceEnds: Map<number, Position>
-  private readonly hasImport: boolean
+  private readonly allowUnknownGlobals: boolean
   private readonly ctx: AnalysisContext
   private readonly model: Model
   private readonly eofPos: Position
@@ -393,13 +412,17 @@ class Analyzer {
   constructor(
     tokens: Token[],
     braceEnds: Map<number, Position>,
-    hasImport: boolean,
+    allowUnknownGlobals: boolean,
+    importedTypes: Set<string>,
+    importedLoop: boolean,
     ctx: AnalysisContext,
     model: Model,
   ) {
     this.tokens = tokens
     this.braceEnds = braceEnds
-    this.hasImport = hasImport
+    this.allowUnknownGlobals = allowUnknownGlobals
+    this.topLevelLoop = importedLoop
+    for (const tn of importedTypes) this.typeNames.add(tn)
     this.ctx = ctx
     this.model = model
     const last = tokens[tokens.length - 1]
@@ -445,6 +468,172 @@ class Analyzer {
 
       const depth = scopeStack.length - 1
       const currentEnd = scopeStack[scopeStack.length - 1]
+
+      // ES `import ... from '...'` / `import '...'` at top level.
+      if (depth === 0 && t.kind === 'keyword' && t.lit === 'import' && toks[i + 1]?.lit !== '(' && toks[i + 1]?.lit !== '.') {
+        let j = i + 1
+        if (toks[j]?.kind === 'string') {
+          i = toks[j + 1]?.lit === ';' ? j + 1 : j
+          continue
+        }
+        let isTypeOnly = false
+        if (toks[j]?.kind === 'name' && toks[j].lit === 'type') {
+          isTypeOnly = true
+          this.declTokenIndices.add(j)
+          j++
+        }
+        let fromIdx = -1
+        let bDepth = 0
+        for (let k = j; k < toks.length; k++) {
+          const kt = toks[k]
+          if (kt.kind === 'eof') break
+          if (kt.lit === '{') bDepth++
+          else if (kt.lit === '}') bDepth = Math.max(0, bDepth - 1)
+          else if (bDepth === 0 && kt.kind === 'name' && kt.lit === 'from' && toks[k + 1]?.kind === 'string') {
+            fromIdx = k
+            break
+          } else if (bDepth === 0 && kt.lit === ';') {
+            break
+          }
+        }
+        if (fromIdx >= 0) {
+          this.declTokenIndices.add(fromIdx)
+          let p = j
+          while (p < fromIdx) {
+            const pt = toks[p]
+            if (pt.lit === ',' || pt.lit === '*') {
+              p++
+              continue
+            }
+            if (pt.kind === 'name' && pt.lit === 'as' && (toks[p + 1]?.kind === 'name' || toks[p + 1]?.kind === 'keyword')) {
+              this.declTokenIndices.add(p)
+              this.declTokenIndices.add(p + 1)
+              const localName = toks[p + 1].lit
+              if (isTypeOnly) this.typeNames.add(localName)
+              else {
+                this.model.globals.add(localName)
+                if (localName === 'loop') this.topLevelLoop = true
+              }
+              p += 2
+              continue
+            }
+            if (pt.lit === '{') {
+              let q = p + 1
+              while (q < fromIdx && toks[q].lit !== '}') {
+                if (toks[q].lit === ',') {
+                  q++
+                  continue
+                }
+                let specIsType = isTypeOnly
+                if (toks[q].kind === 'name' && toks[q].lit === 'type' && toks[q + 1]?.kind === 'name' && toks[q + 1].lit !== 'as') {
+                  specIsType = true
+                  this.declTokenIndices.add(q)
+                  q++
+                }
+                if (toks[q].kind === 'name' || toks[q].kind === 'keyword') {
+                  this.declTokenIndices.add(q)
+                  let localName = toks[q].lit
+                  if (toks[q + 1]?.kind === 'name' && toks[q + 1].lit === 'as' && (toks[q + 2]?.kind === 'name' || toks[q + 2]?.kind === 'keyword')) {
+                    this.declTokenIndices.add(q + 1)
+                    this.declTokenIndices.add(q + 2)
+                    localName = toks[q + 2].lit
+                    q += 3
+                  } else {
+                    q++
+                  }
+                  if (specIsType) this.typeNames.add(localName)
+                  else {
+                    this.model.globals.add(localName)
+                    if (localName === 'loop') this.topLevelLoop = true
+                  }
+                  continue
+                }
+                q++
+              }
+              p = q + 1
+              continue
+            }
+            if (pt.kind === 'name') {
+              this.declTokenIndices.add(p)
+              if (isTypeOnly) this.typeNames.add(pt.lit)
+              else {
+                this.model.globals.add(pt.lit)
+                if (pt.lit === 'loop') this.topLevelLoop = true
+              }
+            }
+            p++
+          }
+          i = toks[fromIdx + 2]?.lit === ';' ? fromIdx + 2 : fromIdx + 1
+          continue
+        }
+      }
+
+      // ES `export { a, b as c } [from '...']` at top level.
+      if (depth === 0 && t.kind === 'keyword' && t.lit === 'export' && toks[i + 1]?.lit === '{') {
+        let closeIdx = -1
+        for (let k = i + 2; k < toks.length; k++) {
+          if (toks[k].kind === 'eof') break
+          if (toks[k].lit === '}') {
+            closeIdx = k
+            break
+          }
+        }
+        if (closeIdx >= 0) {
+          const isReExport = toks[closeIdx + 1]?.kind === 'name' && toks[closeIdx + 1].lit === 'from' && toks[closeIdx + 2]?.kind === 'string'
+          if (isReExport) {
+            this.declTokenIndices.add(closeIdx + 1)
+            for (let k = i + 2; k < closeIdx; k++) {
+              if (toks[k].kind === 'name' || toks[k].kind === 'keyword') this.declTokenIndices.add(k)
+            }
+            i = toks[closeIdx + 3]?.lit === ';' ? closeIdx + 3 : closeIdx + 2
+          } else {
+            for (let k = i + 2; k < closeIdx; k++) {
+              if (toks[k].kind === 'name' && toks[k].lit === 'as' && (toks[k + 1]?.kind === 'name' || toks[k + 1]?.kind === 'keyword')) {
+                this.declTokenIndices.add(k)
+                this.declTokenIndices.add(k + 1)
+                k++
+              }
+            }
+            i = toks[closeIdx + 1]?.lit === ';' ? closeIdx + 1 : closeIdx
+          }
+          continue
+        }
+      }
+
+      // `class Name` or `enum Name` declarations.
+      if (t.kind === 'keyword' && (t.lit === 'class' || t.lit === 'enum') && toks[i + 1]?.kind === 'name') {
+        const nameTok = toks[i + 1]
+        this.declTokenIndices.add(i + 1)
+        this.typeNames.add(nameTok.lit)
+        if (depth === 0) {
+          this.model.globals.add(nameTok.lit)
+        } else {
+          this.model.locals.push({
+            name: nameTok.lit,
+            kind: 'local',
+            start: { line: nameTok.line, col: nameTok.col },
+            end: currentEnd,
+            decl: { line: nameTok.line, col: nameTok.col },
+          })
+        }
+        if (t.lit === 'enum') {
+          let open = i + 2
+          while (open < toks.length && toks[open].lit !== '{' && toks[open].lit !== ';') open++
+          if (toks[open]?.lit === '{') {
+            let bD = 0
+            for (let k = open; k < toks.length; k++) {
+              if (toks[k].lit === '{') bD++
+              else if (toks[k].lit === '}') {
+                bD--
+                if (bD === 0) break
+              } else if (bD === 1 && toks[k].kind === 'name' && (toks[k - 1]?.lit === '{' || toks[k - 1]?.lit === ',')) {
+                this.declTokenIndices.add(k)
+              }
+            }
+          }
+        }
+        continue
+      }
 
       // TS `type Foo = ...` or `interface Foo { ... }` declarations.
       if (
@@ -1036,7 +1225,7 @@ class Analyzer {
       }
 
       if (!isKnownGlobal(rootName) && !this.model.globals.has(rootName) && !this.typeNames.has(rootName)) {
-        if (!this.hasImport) {
+        if (!this.allowUnknownGlobals) {
           const candidates = [...globalNames(), ...stdlibGlobals, ...this.model.globals, ...this.localNamesAt(t.line, t.col)]
           const s = suggest(rootName, candidates)
           this.diag(

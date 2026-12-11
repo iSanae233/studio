@@ -172,6 +172,23 @@ describe('buildYAML', () => {
     expect(buildYAML(initialForm('a', d, null, catalog), d)).toBe('loop: "/srv/loops/a.ts"\nsafety: "default"\nhistory_budget: 6000\n')
   })
 
+  it('round-trips budget tokens_per_day and window from snake_case or Go PascalCase', () => {
+    const dSnake = detailOf({ budget: { tokens_per_day: 50000, window: '168h' } })
+    const fSnake = initialForm('a', dSnake, null, catalog)
+    expect(fSnake.budgetTokensPerDay).toBe('50000')
+    expect(fSnake.budgetWindow).toBe('168h')
+    expect(buildYAML(fSnake, dSnake)).toContain('budget: {"tokens_per_day":50000,"window":"168h"}')
+
+    const dPascal = detailOf({ budget: { TokensPerDay: 25000, Window: '24h' } as unknown as Record<string, unknown> })
+    const fPascal = initialForm('a', dPascal, null, catalog)
+    expect(fPascal.budgetTokensPerDay).toBe('25000')
+    expect(fPascal.budgetWindow).toBe('24h')
+    expect(buildYAML(fPascal, dPascal)).toContain('budget: {"tokens_per_day":25000,"window":"24h"}')
+
+    const cleared = { ...fSnake, budgetTokensPerDay: '', budgetWindow: '' }
+    expect(buildYAML(cleared, dSnake)).not.toMatch(/^budget:/m)
+  })
+
   it('leaves out a history budget that is not a positive integer', () => {
     for (const history of ['', '0', '-5', '6k', '1.5']) {
       expect(buildYAML({ ...initialForm('a', null, null, catalog), history }, null)).toBe('loop: "./a.ts"\nsafety: "default"\n')

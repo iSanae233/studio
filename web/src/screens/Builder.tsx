@@ -6,23 +6,22 @@
 // live definition. Ctrl+Enter applies pending edits and runs a turn.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BookOpen, Braces, Check, FileCode, FileText, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, BookOpen, Braces, Check, FileCode2, FileText, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
 import { errorMessage, ApiError } from '@/api/client'
-import type { AgentDetail, ApplyResult, StudioProject, Template } from '@/api/types'
+import type { AgentDetail, ApplyResult, PluginsList, StudioProject, Template } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, IconButton, Spinner, SplitButton, Tabs, cx, toneText, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAlive, useAsync, useDebounced, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
-import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions } from '@/script'
-import { MOD } from '@/nav'
+import { analyze, type ScriptDiagnostic, type ScriptOptions } from '@/script'
+import { MOD, isPathVisible, projectLoopPath } from '@/nav'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { EditorFrame } from './builder/EditorFrame'
-import { LoopTab } from './builder/LoopTab'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
 import {
   buildYAML,
@@ -38,7 +37,7 @@ import {
   type Notice,
 } from './builder/model'
 
-type TabID = 'config' | 'loop' | 'instructions' | 'yaml'
+type TabID = 'config' | 'instructions' | 'yaml'
 /** What the dock beside the editor shows; '' is closed. */
 type Dock = '' | 'run' | 'docs'
 
@@ -190,6 +189,7 @@ function BuilderView({
   const client = useClient()
   const catalog = useCatalog()
   const { data: projects } = useAsync((signal) => client.projects(signal).catch(() => [] as StudioProject[]), [client])
+  const { data: pluginsData } = useAsync((signal) => client.plugins(signal).catch(() => null as PluginsList | null), [client])
   const runtime = useSession((s) => s.runtime)
   const isVirtualCell = runtime?.cell?.mode === 'virtual'
   const navigate = useNavigate()
@@ -209,17 +209,11 @@ function BuilderView({
     }
     return f
   })
-  const [loop, setLoop] = useState(() => lf(initialDetail ? initialDetail.loop : template?.loop))
-  const [loopFiles, setLoopFiles] = useState<Record<string, string> | null>(() =>
+  const [loop] = useState(() => lf(initialDetail ? initialDetail.loop : template?.loop))
+  const [loopFiles] = useState<Record<string, string> | null>(() =>
     initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0 ? initialDetail.loop_files : null,
   )
-  const [loopEntry, setLoopEntry] = useState<string>(() => initialDetail?.loop_entry || 'loop.ts')
-  const [activeFile, setActiveFile] = useState<string>(() => {
-    if (initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0) {
-      return initialDetail.loop_entry || Object.keys(initialDetail.loop_files).sort()[0]
-    }
-    return 'loop.ts'
-  })
+  const [loopEntry] = useState<string>(() => initialDetail?.loop_entry || 'loop.ts')
   const [instructions, setInstructions] = useState(() => lf(initialDetail ? initialDetail.instructions : template?.instructions))
   // The YAML pane starts from the runtime's own rendering of the definition
   // and is only replaced by "Rebuild from form" or by typing in it.
@@ -251,7 +245,7 @@ function BuilderView({
   const [busy, setBusy] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [tab, setTab] = useState<TabID>('config')
-  const [visited, setVisited] = useState<Record<TabID, boolean>>(() => ({ config: true, loop: false, instructions: false, yaml: false }))
+  const [visited, setVisited] = useState<Record<TabID, boolean>>(() => ({ config: true, instructions: false, yaml: false }))
 
   const alive = useAlive()
   const inFlight = useRef(false)
@@ -288,11 +282,6 @@ function BuilderView({
   )
   // The editors echo a programmatic replacement (load, rebuild) back through
   // onChange; only a text that differs from the state is an edit.
-  const editLoop = (text: string) => {
-    if (text === loop) return
-    setLoop(text)
-    markDirty()
-  }
   const editInstructions = (text: string) => {
     if (text === instructions) return
     setInstructions(text)
@@ -322,28 +311,32 @@ function BuilderView({
   const preludeVersion = catalog.prelude_version > 0 ? catalog.prelude_version : 2
   // Keyed by content so the extension is rebuilt exactly when the effective
   // list changes: that is what re-lints the loop the moment a box is toggled.
+  const packageFiles = useMemo(() => {
+    const out: Record<string, Record<string, string>> = {}
+    for (const p of pluginsData?.packages ?? []) {
+      const files: Record<string, string> = {}
+      for (const f of p.files ?? []) files[f.path] = f.source
+      out[p.name] = files
+    }
+    return out
+  }, [pluginsData])
+
   const capsKey = effectiveCapabilities(form.capabilities, catalog).join('\n')
-  const activeLoopSrc = loopFiles ? (loopFiles[activeFile] ?? '') : loop
+  const entryLoopSrc = loopFiles ? (loopFiles[loopEntry] ?? loop) : loop
   const scriptOptions = useMemo<ScriptOptions>(
     // No selection and no deployment defaults: the effective list is unknown,
     // so capability checks are skipped rather than flagging every call.
     () => ({
       preludeVersion,
       capabilities: capsKey === '' ? null : capsKey.split('\n'),
-      requireLoop: !loopFiles || activeFile === loopEntry,
+      requireLoop: true,
       bundleFiles: loopFiles ?? undefined,
-      activeFile: loopFiles ? activeFile : undefined,
+      activeFile: loopFiles ? loopEntry : undefined,
+      packageFiles,
     }),
-    [preludeVersion, capsKey, loopFiles, activeFile, loopEntry],
+    [preludeVersion, capsKey, loopFiles, loopEntry, packageFiles],
   )
-  const support = useMemo(() => {
-    try {
-      return { extensions: [scriptSupport(scriptOptions)], failure: '' }
-    } catch (err) {
-      return { extensions: [], failure: errorMessage(err) }
-    }
-  }, [scriptOptions])
-  const linted = useDebounced(activeLoopSrc, 220)
+  const linted = useDebounced(entryLoopSrc, 220)
   // Diagnostics are written in the language current when they are computed.
   const lang = useLang()
   const analysis = useMemo<{ diagnostics: ScriptDiagnostic[]; failure: string }>(() => {
@@ -600,19 +593,9 @@ function BuilderView({
     setVisited((v) => (v[next] ? v : { ...v, [next]: true }))
   }
 
-  const insertDirective = () => {
-    const directive = `// af-prelude-version: ${preludeVersion}`
-    if (loop.split('\n').some((l) => l.trim().startsWith('// af-prelude-version:'))) return
-    editLoop(loop === '' ? `${directive}\n` : `${directive}\n${loop}`)
-  }
-
-  const enableCapability = (cap: string) => {
-    const base = effectiveCapabilities(form.capabilities, catalog)
-    if (base.includes(cap)) return
-    const nextSet = new Set([...base, cap])
-    const next = capLabels.filter((l) => nextSet.has(l))
-    if (!next.includes(cap)) next.push(cap)
-    patch({ capabilities: next })
+  const openLoopInProjects = () => {
+    if (isNew || inFlight.current || deleting) return
+    navigate(projectLoopPath(form.project || detail?.project, name, form.spawn, 'loop'))
   }
 
   // ---- render -----------------------------------------------------------------
@@ -622,26 +605,12 @@ function BuilderView({
   const status = headerStatus(dirty, detail, unpersisted)
   const applyLabel = busy || (isVirtualCell ? t('common.save') : persist ? t('builder.applySave') : t('common.apply'))
   const dockToggle = (on: boolean) => cx(on && 'border-accent/50 bg-surface2 text-text')
+  const canEditRawConfig = isPathVisible('/configuration/yaml', runtime)
+  const loopPathLabel = detail?.files?.loop_path || detail?.agent?.loop || loopEntry || 'loop.ts'
+  const loopFileCount = loopFiles ? Object.keys(loopFiles).length : 1
 
   const tabs: TabDef<TabID>[] = [
     { id: 'config', label: t('builder.tabConfig'), icon: Settings },
-    {
-      id: 'loop',
-      label: t('builder.tabLoop'),
-      icon: FileCode,
-      // The verdict stays visible from the other tabs: toggling a capability
-      // on Config can break (or fix) the loop.
-      badge:
-        loopErrors > 0 ? (
-          <span className="font-mono text-xs text-danger" title={t('builder.loopErrors', { n: loopErrors })}>
-            {loopErrors}
-          </span>
-        ) : loopWarnings > 0 ? (
-          <span className="font-mono text-xs text-warning" title={t('builder.loopWarnings', { n: loopWarnings })}>
-            {loopWarnings}
-          </span>
-        ) : undefined,
-    },
     { id: 'instructions', label: t('builder.tabInstructions'), icon: FileText },
     { id: 'yaml', label: 'YAML', icon: Braces },
   ]
@@ -715,9 +684,14 @@ function BuilderView({
           {t('builder.run')}
         </Button>
         {!isNew && (
-          <Button size="sm" onClick={() => navigate('/channels')}>
-            {t('builder.connectChannel')}
-          </Button>
+          <>
+            <Button size="sm" icon={FileCode2} onClick={openLoopInProjects} disabled={locked}>
+              {t('builder.editLoopInProjects')}
+            </Button>
+            <Button size="sm" onClick={() => navigate('/channels')}>
+              {t('builder.connectChannel')}
+            </Button>
+          </>
         )}
         <IconButton icon={BookOpen} label={t('builder.docsButton')} onClick={() => toggleDock('docs')} aria-pressed={dock === 'docs'} className={dockToggle(dock === 'docs')} />
         <IconButton icon={Trash2} label={t('common.delete')} tone="danger" onClick={() => void remove()} disabled={locked || isNew} />
@@ -759,45 +733,22 @@ function BuilderView({
           hasToolDefs={hasToolDefs}
           capLabels={capLabels}
           skillLabels={skillLabels}
-          onConfigureModel={() => navigate('/models')}
+          onConfigureModel={() => navigate('/configuration/models')}
+          onNavigate={(path) => navigate(path)}
+          canEditRawConfig={canEditRawConfig}
+          loopSummary={{
+            path: loopPathLabel,
+            fileCount: loopFileCount,
+            errors: loopErrors,
+            warnings: loopWarnings,
+            onOpenLoop: openLoopInProjects,
+            isNew,
+          }}
           projects={projects ?? []}
         />
       </div>
 
       {/* The source tabs mount on first visit and then stay, so each editor keeps its undo history and scroll position. */}
-      {visited.loop && (
-        <div className={tab === 'loop' ? PANEL : 'hidden'}>
-          <LoopTab
-            source={loop}
-            onChange={editLoop}
-            extensions={support.extensions}
-            diagnostics={analysis.diagnostics}
-            checking={linted !== activeLoopSrc}
-            failure={support.failure || analysis.failure}
-            active={tab === 'loop'}
-            onInsertDirective={insertDirective}
-            onEnableCapability={enableCapability}
-            loopFiles={loopFiles}
-            loopEntry={loopEntry}
-            activeFile={activeFile}
-            onSelectFile={setActiveFile}
-            onChangeFiles={(nextFiles, nextActive, nextEntry) => {
-              setLoopFiles(nextFiles)
-              if (nextActive) setActiveFile(nextActive)
-              if (nextEntry) setLoopEntry(nextEntry)
-              if (nextFiles) {
-                const ent = nextEntry || loopEntry
-                if (ent in nextFiles) setLoop(nextFiles[ent])
-              }
-              markDirty()
-            }}
-            onChangeEntry={(ent) => {
-              setLoopEntry(ent)
-              markDirty()
-            }}
-          />
-        </div>
-      )}
 
       {visited.instructions && (
         <div className={tab === 'instructions' ? PANEL : 'hidden'}>

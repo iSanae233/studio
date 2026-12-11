@@ -56,5 +56,6 @@
   "agents.template.qq-group-bot.title": "QQ Group Chatbot",
   "agents.template.qq-group-bot.description": "QQ group assistant: retains recent group context, answers @-mentions, quote-replies, bot names/aliases, or contextually relevant group messages ([NO_REPLY] otherwise), and enforces cooldowns.",
   "agents.template.telegram-group-bot.title": "Telegram Group Chatbot",
-  "agents.template.telegram-group-bot.description": "Telegram group assistant: answers @-mentions, replies, or an optional trigger phrase, enforces cooldowns, keeps each group's context separate with explicit retention, and stays quiet otherwise."
+  "agents.template.telegram-group-bot.description": "Telegram group assistant: answers @-mentions, replies, or an optional trigger phrase, enforces cooldowns, keeps each group's context separate with explicit retention, and stays quiet otherwise.",
+  "agents.editLoop": "Edit loop for {name}"
 }

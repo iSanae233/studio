@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { State } from '@/api/types'
-import { NAV, visibleNav } from '../nav'
+import {
+  ACCESS_TABS,
+  CONFIG_TABS,
+  NAV,
+  canonicalPath,
+  isPathVisible,
+  navForPath,
+  projectLoopPath,
+  visibleHubTabs,
+  visibleNav,
+} from '../nav'
 
 function baseState(partial: Partial<State> = {}): State {
   return {
@@ -32,44 +42,71 @@ describe('visibleNav', () => {
     expect(visibleNav(baseState())).toEqual(NAV)
   })
 
-  it('filters hidden_screens in virtual cell mode', () => {
+  it('filters hidden_screens in virtual cell mode and hides empty hubs', () => {
     const hidden = ['config', 'logs', 'workers', 'users', 'tenancy']
-    const items = visibleNav(
-      baseState({
-        cell: {
-          id: 'u-alice',
-          mode: 'virtual',
-          status: 'active',
-          plan: 'pro',
-          limits: {
-            max_agents: 20,
-            max_channels: 10,
-            max_sessions: 50,
-            daily_micro_usd_cap: 0,
-          },
-          hidden_screens: hidden,
+    const cellState = baseState({
+      cell: {
+        id: 'u-alice',
+        mode: 'virtual',
+        status: 'active',
+        plan: 'pro',
+        limits: {
+          max_agents: 20,
+          max_channels: 10,
+          max_sessions: 50,
+          daily_micro_usd_cap: 0,
         },
-      }),
-    )
+        hidden_screens: hidden,
+      },
+    })
 
+    const items = visibleNav(cellState)
     const ids = items.map((it) => it.id)
-    for (const h of hidden) expect(ids).not.toContain(h)
-    for (const kept of [
-      'overview',
-      'agents',
-      'models',
-      'channels',
-      'playground',
-      'memory',
-      'safety',
-      'plugins',
-      'usage',
-      'events',
-      'credentials',
-      'docs',
-    ]) {
+    expect(ids).not.toContain('logs')
+    expect(ids).not.toContain('workers')
+    // Access hub has only users + tenancy, both hidden -> hub is hidden too.
+    expect(ids).not.toContain('access')
+    // Configuration hub still has models, memory, safety, credentials, limits, plugins.
+    expect(ids).toContain('configuration')
+    for (const kept of ['overview', 'projects', 'agents', 'playground', 'channels', 'configuration', 'events', 'usage', 'docs', 'settings']) {
       expect(ids).toContain(kept)
     }
-    expect(items.length).toBe(NAV.length - hidden.length)
+
+    const configTabs = visibleHubTabs(CONFIG_TABS, cellState).map((t) => t.tab)
+    expect(configTabs).toEqual(['models', 'memory', 'safety', 'credentials', 'limits', 'plugins'])
+    expect(visibleHubTabs(ACCESS_TABS, cellState)).toEqual([])
+
+    expect(isPathVisible('/config', cellState)).toBe(false)
+    expect(isPathVisible('/configuration/yaml', cellState)).toBe(false)
+    expect(isPathVisible('/users', cellState)).toBe(false)
+    expect(isPathVisible('/access/users/u-1', cellState)).toBe(false)
+    expect(isPathVisible('/tenancy', cellState)).toBe(false)
+    expect(isPathVisible('/models', cellState)).toBe(true)
+    expect(isPathVisible('/configuration/models', cellState)).toBe(true)
+    expect(isPathVisible('/safety', cellState)).toBe(true)
+    expect(isPathVisible('/configuration/limits', cellState)).toBe(true)
+  })
+})
+
+describe('canonicalPath, navForPath, and projectLoopPath', () => {
+  it('maps legacy paths to hub routes', () => {
+    expect(canonicalPath('/models')).toBe('/configuration/models')
+    expect(canonicalPath('/memory')).toBe('/configuration/memory')
+    expect(canonicalPath('/safety?x=1')).toBe('/configuration/safety')
+    expect(canonicalPath('/credentials')).toBe('/configuration/credentials')
+    expect(canonicalPath('/plugins')).toBe('/configuration/plugins')
+    expect(canonicalPath('/config')).toBe('/configuration/yaml')
+    expect(canonicalPath('/users')).toBe('/access/users')
+    expect(canonicalPath('/users/u-123')).toBe('/access/users/u-123')
+    expect(canonicalPath('/tenancy')).toBe('/access/tenancy')
+
+    expect(navForPath('/models')?.id).toBe('configuration')
+    expect(navForPath('/users/u-123')?.id).toBe('access')
+    expect(navForPath('/new-agent')?.id).toBe('agents')
+  })
+
+  it('builds deep links into Projects', () => {
+    expect(projectLoopPath('team', 'lead', false, 'loop')).toBe('/projects/team?agent=lead&open=loop')
+    expect(projectLoopPath('', 'worker', true, 'loop')).toBe('/projects?agent=worker&open=loop&spawn=true')
   })
 })

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCw, Search, Send, type LucideIcon } from 'lucide-react'
 import { Kbd, cx } from '@/components/ui'
-import { ALT, digitShortcut, visibleNav } from '@/nav'
+import { ACCESS_TABS, ALT, CONFIG_TABS, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
 import { useAppearance } from '@/state/appearance'
 import { useSession } from '@/state/session'
 import { confirmDiscardIfDirty, useUI } from '@/state/ui'
@@ -72,6 +72,14 @@ export function CommandPalette() {
       icon: it.icon,
       run: () => navigate(it.path),
     }))
+    for (const tab of [...visibleHubTabs(CONFIG_TABS, runtime), ...visibleHubTabs(ACCESS_TABS, runtime)]) {
+      out.push({
+        title: t('shell.palette.goTo', { screen: t(tab.labelKey) }),
+        hint: t(tab.hintKey),
+        icon: tab.icon,
+        run: () => navigate(tab.path),
+      })
+    }
     for (const name of agents) {
       out.push({ title: t('shell.palette.editAgent', { name }), hint: t('shell.palette.editAgentHint', { name }), icon: Bot, run: () => navigate('/agents/' + encodeURIComponent(name)) })
       out.push({ title: t('shell.palette.chatWith', { name }), hint: t('shell.palette.chatWithHint', { name }), icon: FlaskConical, run: () => navigate('/playground?agent=' + encodeURIComponent(name)) })
@@ -84,7 +92,7 @@ export function CommandPalette() {
       { title: t('shell.toggleTheme'), hint: t('shell.palette.toggleThemeHint'), icon: Moon, run: () => useAppearance.getState().toggle() },
       { title: t('shell.toggleRail'), hint: t('shell.palette.toggleRailHint'), icon: PanelLeft, run: () => useUI.getState().toggleRail() },
       { title: t('shell.palette.shortcuts'), hint: t('shell.palette.shortcutsHint'), shortcut: '?', icon: Keyboard, run: () => useUI.getState().setShortcuts(true) },
-      ...(hideInvite ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/users?invite=1') }]),
+      ...(hideInvite ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/access/users?invite=1') }]),
       ...(cloudManaged
         ? []
         : [

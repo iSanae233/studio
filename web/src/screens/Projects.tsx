@@ -1,23 +1,26 @@
 // Projects Workbench: IDE-style explorer + multi-tab cross-resource editor
 // for managing multi-file loops, static agents, spawn profiles, and shared packages.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { BookOpen, Check, FolderKanban, Play, Plus, RefreshCw, Save, Settings } from 'lucide-react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { EditorView } from '@codemirror/view'
+import { startCompletion } from '@codemirror/autocomplete'
+import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
-import { AsyncView, Banner, Button, EmptyState, IconButton, Select, Spinner, type Option } from '@/components/ui'
+import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
-import { useAsync, useScreenActions, useUnsavedGuard } from '@/lib/hooks'
-import { scriptSupport } from '@/script'
+import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard } from '@/lib/hooks'
+import { isPathVisible } from '@/nav'
+import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { toast, toastError } from '@/state/ui'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
-import { addBundleFile, convertSingleToBundle, starterModuleSource } from './builder/loopFiles'
-import { buildYAML, checkLabels, effectiveCapabilities, initialForm, type BuilderForm } from './builder/model'
+import { addBundleFile, convertSingleToBundle, deleteBundleFile, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
+import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopStatus, type BuilderForm } from './builder/model'
 import {
   NewProjectDialog,
   NewResourceDialog,
@@ -43,13 +46,18 @@ import {
 
 type Dock = '' | 'run' | 'docs'
 
+const SEVERITY_TONE: Record<Severity, Tone> = { error: 'danger', warning: 'warning', info: 'accent', hint: 'neutral' }
+const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2, hint: 3 }
+
 export default function Projects() {
   const { project: paramProject = '' } = useParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const client = useClient()
   const catalog = useCatalog()
   const runtime = useSession((s) => s.runtime)
   const isVirtualCell = runtime?.cell?.mode === 'virtual'
+  const canEditRawConfig = isPathVisible('/configuration/yaml', runtime)
   const lang = useLang()
 
   const { data: projects, error: projErr, loading: projLoad, reload: reloadProjects } = useAsync(
@@ -62,14 +70,23 @@ export default function Projects() {
     [client],
   )
 
+  const wantAgent = searchParams.get('agent') ?? ''
+  const wantSpawn = searchParams.get('spawn') === 'true'
+  const wantOpen = searchParams.get('open') ?? 'loop'
+  const wantUnassigned = searchParams.get('unassigned') === '1'
+
   const [selectedProject, setSelectedProject] = useState<string>(paramProject || '__unassigned__')
+  const autoSelectedProjectRef = useRef(false)
   useEffect(() => {
     if (paramProject) {
       setSelectedProject(paramProject)
-    } else if (projects && projects.length > 0 && selectedProject === '__unassigned__') {
+      return
+    }
+    if (!wantAgent && !wantUnassigned && !autoSelectedProjectRef.current && projects && projects.length > 0) {
+      autoSelectedProjectRef.current = true
       setSelectedProject(projects[0].name)
     }
-  }, [paramProject, projects, selectedProject])
+  }, [paramProject, projects, wantAgent, wantUnassigned])
 
   const activeProjectObj = useMemo<StudioProject | null>(
     () => (projects ?? []).find((p) => p.name === selectedProject) ?? null,
@@ -78,9 +95,11 @@ export default function Projects() {
 
   const [tabs, setTabs] = useState<ProjectTab[]>([])
   const [activeTabId, setActiveTabId] = useState('')
+  const [revealKey, setRevealKey] = useState('')
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   const [pkgDrafts, setPkgDrafts] = useState<Record<string, PackageFileDraft>>({})
   const [dock, setDock] = useState<Dock>('')
+  const [issuesOpen, setIssuesOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' | 'danger' } | null>(null)
 
@@ -92,6 +111,7 @@ export default function Projects() {
   })
 
   const runPanel = useRef<RunPanelHandle>(null)
+  const editorViewRef = useRef<EditorView | null>(null)
 
   const dirtyCount = useMemo(() => {
     const a = Object.values(drafts).filter((d) => d.dirty).length
@@ -148,6 +168,7 @@ export default function Projects() {
 
   const handleSelectTab = useCallback(
     async (tab: ProjectTabInput) => {
+      let resolved: ProjectTabInput = tab
       if (tab.kind === 'package-file') {
         const pkey = packageDraftKey(tab.pkg, tab.file)
         if (!pkgDrafts[pkey]) {
@@ -161,15 +182,59 @@ export default function Projects() {
       } else {
         const d = await ensureAgentDraft(tab.name, tab.spawn)
         if (!d) return
+        if (tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
+          const entry = d.loopEntry || Object.keys(d.loopFiles).sort()[0]
+          resolved = { ...tab, file: entry }
+        }
       }
       setTabs((prev) => {
-        const next = openTab(prev, tab)
+        const next = openTab(prev, resolved)
         setActiveTabId(next.activeId)
         return next.tabs
       })
     },
     [ensureAgentDraft, pkgDrafts, pluginsData],
   )
+
+  const deepLinkRef = useRef('')
+  useEffect(() => {
+    if (!wantAgent || !allAgents) return
+    const sig = `${paramProject}|${wantAgent}|${wantSpawn ? '1' : '0'}|${wantOpen}`
+    if (deepLinkRef.current === sig) return
+    deepLinkRef.current = sig
+    let cancelled = false
+    const matchedRow = allAgents.find((a) => a.name === wantAgent && Boolean(a.spawn) === wantSpawn) ?? allAgents.find((a) => a.name === wantAgent)
+    const targetProject = matchedRow?.project || paramProject || '__unassigned__'
+    setSelectedProject(targetProject)
+    setRevealKey(agentDraftKey(wantAgent, wantSpawn))
+
+    void ensureAgentDraft(wantAgent, wantSpawn).then((d) => {
+      if (cancelled || !d) return
+      const entryFile = d.loopFiles && Object.keys(d.loopFiles).length > 0 ? (d.loopEntry || Object.keys(d.loopFiles).sort()[0]) : 'loop.ts'
+      const targetTab: ProjectTabInput =
+        wantOpen === 'config'
+          ? { kind: 'agent-config', name: wantAgent, spawn: wantSpawn }
+          : wantOpen === 'prompt'
+            ? { kind: 'agent-prompt', name: wantAgent, spawn: wantSpawn }
+            : { kind: 'agent-loop', name: wantAgent, spawn: wantSpawn, file: entryFile }
+      setTabs((prev) => {
+        const next = openTab(prev, targetTab)
+        setActiveTabId(next.activeId)
+        return next.tabs
+      })
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('agent')
+      nextParams.delete('spawn')
+      nextParams.delete('open')
+      if (targetProject === '__unassigned__' && !paramProject) {
+        nextParams.set('unassigned', '1')
+      }
+      setSearchParams(nextParams, { replace: true, state: SKIP_GUARD })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [wantAgent, wantSpawn, wantOpen, allAgents, paramProject, ensureAgentDraft, searchParams, setSearchParams])
 
   const handleCloseTab = (id: string) => {
     const next = closeTab(tabs, activeTabId, id)
@@ -178,6 +243,85 @@ export default function Projects() {
   }
 
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? null, [tabs, activeTabId])
+
+  const packageFiles = useMemo(() => {
+    const out: Record<string, Record<string, string>> = {}
+    for (const p of pluginsData?.packages ?? []) {
+      const files: Record<string, string> = {}
+      for (const f of p.files ?? []) files[f.path] = f.source
+      out[p.name] = files
+    }
+    for (const pd of Object.values(pkgDrafts)) {
+      if (!out[pd.pkg]) out[pd.pkg] = {}
+      out[pd.pkg][pd.file] = pd.source
+    }
+    return out
+  }, [pluginsData, pkgDrafts])
+
+  const activeScriptCtx = useMemo<{ source: string; options: ScriptOptions; kind: 'agent-loop' | 'package-file' } | null>(() => {
+    const preludeVersion = catalog.prelude_version > 0 ? catalog.prelude_version : 2
+    if (!activeTab) return null
+    if (activeTab.kind === 'package-file') {
+      const pd = pkgDrafts[packageDraftKey(activeTab.pkg, activeTab.file)]
+      if (!pd) return null
+      return {
+        kind: 'package-file',
+        source: pd.source,
+        options: {
+          preludeVersion,
+          capabilities: null,
+          requireLoop: false,
+          bundleFiles: packageFiles[activeTab.pkg],
+          activeFile: activeTab.file,
+          packageFiles,
+        },
+      }
+    }
+    if (activeTab.kind === 'agent-loop') {
+      const draft = drafts[agentDraftKey(activeTab.name, activeTab.spawn)]
+      if (!draft) return null
+      const isMulti = !!draft.loopFiles && Object.keys(draft.loopFiles).length > 0
+      const caps = effectiveCapabilities(draft.form.capabilities, catalog)
+      const src = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
+      return {
+        kind: 'agent-loop',
+        source: src,
+        options: {
+          preludeVersion,
+          capabilities: caps.length > 0 ? caps : null,
+          requireLoop: !isMulti || activeTab.file === draft.loopEntry,
+          bundleFiles: isMulti ? draft.loopFiles! : undefined,
+          activeFile: isMulti ? activeTab.file : undefined,
+          packageFiles,
+        },
+      }
+    }
+    return null
+  }, [activeTab, catalog, drafts, pkgDrafts, packageFiles])
+
+  const editorExtensions = useMemo(() => {
+    if (!activeScriptCtx) return []
+    return [scriptSupport(activeScriptCtx.options)]
+  }, [activeScriptCtx])
+
+  const debouncedScriptSource = useDebounced(activeScriptCtx?.source ?? '', 220)
+  const activeAnalysis = useMemo<{ diagnostics: ScriptDiagnostic[]; failure: string }>(() => {
+    if (!activeScriptCtx) return { diagnostics: [], failure: '' }
+    try {
+      return { diagnostics: analyze(debouncedScriptSource, activeScriptCtx.options), failure: '' }
+    } catch (err) {
+      return { diagnostics: [], failure: errorMessage(err) }
+    }
+  }, [activeScriptCtx, debouncedScriptSource, lang])
+
+  const activeIssues = useMemo(
+    () => [...activeAnalysis.diagnostics].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.from - b.from),
+    [activeAnalysis.diagnostics],
+  )
+  const activeLoopStatus = useMemo(() => {
+    if (!activeScriptCtx) return null
+    return loopStatus(activeAnalysis.diagnostics, debouncedScriptSource !== activeScriptCtx.source, activeAnalysis.failure)
+  }, [activeScriptCtx, activeAnalysis, debouncedScriptSource])
 
   const patchAgentDraft = (key: string, fn: (d: AgentDraft) => AgentDraft) => {
     setDrafts((prev) => {
@@ -414,6 +558,99 @@ export default function Projects() {
     return projectAgents[0]?.name ?? ''
   }, [activeTab, projectAgents])
 
+  useScreenActions({
+    save: () => void saveAll(),
+    send: activeRunAgent
+      ? () => {
+          setDock('run')
+          setTimeout(() => runPanel.current?.run(activeRunAgent), 0)
+        }
+      : undefined,
+    refresh: refreshAll,
+    help: () => setDock((d) => (d === 'docs' ? '' : 'docs')),
+  })
+
+  const jumpToDiagnostic = (d: ScriptDiagnostic) => {
+    const v = editorViewRef.current
+    if (!v) return
+    const len = v.state.doc.length
+    const from = Math.min(Math.max(d.from, 0), len)
+    const to = Math.min(Math.max(d.to, from), len)
+    v.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: 'center' }) })
+    v.focus()
+  }
+
+  const insertDirectiveInActive = () => {
+    if (!activeTab) return
+    const preludeVersion = catalog.prelude_version > 0 ? catalog.prelude_version : 2
+    const directive = `// af-prelude-version: ${preludeVersion}`
+    if (activeTab.kind === 'package-file') {
+      const pkey = packageDraftKey(activeTab.pkg, activeTab.file)
+      setPkgDrafts((prev) => {
+        const pd = prev[pkey]
+        if (!pd || pd.source.split('\n').some((l) => l.trim().startsWith('// af-prelude-version:'))) return prev
+        const nextSrc = pd.source === '' ? `${directive}\n` : `${directive}\n${pd.source}`
+        return { ...prev, [pkey]: { ...pd, source: nextSrc, dirty: true } }
+      })
+      return
+    }
+    if (activeTab.kind === 'agent-loop') {
+      const akey = agentDraftKey(activeTab.name, activeTab.spawn)
+      patchAgentDraft(akey, (cur) => {
+        const src = cur.loopFiles ? (cur.loopFiles[activeTab.file] ?? '') : cur.loop
+        if (src.split('\n').some((l) => l.trim().startsWith('// af-prelude-version:'))) return cur
+        const nextSrc = src === '' ? `${directive}\n` : `${directive}\n${src}`
+        if (cur.loopFiles && Object.keys(cur.loopFiles).length > 0) {
+          return {
+            ...cur,
+            loopFiles: { ...cur.loopFiles, [activeTab.file]: nextSrc },
+            loop: activeTab.file === cur.loopEntry ? nextSrc : cur.loop,
+          }
+        }
+        return { ...cur, loop: nextSrc }
+      })
+    }
+  }
+
+  const enableCapabilityInActive = (cap: string) => {
+    if (!activeTab || activeTab.kind !== 'agent-loop') return
+    const akey = agentDraftKey(activeTab.name, activeTab.spawn)
+    patchAgentDraft(akey, (cur) => {
+      const base = effectiveCapabilities(cur.form.capabilities, catalog)
+      if (base.includes(cap)) return cur
+      const nextSet = new Set([...base, cap])
+      const allLabels = checkLabels(catalog.capabilities, [...cur.form.capabilities, cap])
+      const next = allLabels.filter((l) => nextSet.has(l))
+      return { ...cur, form: { ...cur.form, capabilities: next } }
+    })
+  }
+
+  const handleSetLoopEntry = (name: string, spawn: boolean, file: string) => {
+    const akey = agentDraftKey(name, spawn)
+    patchAgentDraft(akey, (cur) => {
+      if (!cur.loopFiles || !(file in cur.loopFiles)) return cur
+      return { ...cur, loopEntry: file, loop: cur.loopFiles[file] ?? cur.loop }
+    })
+  }
+
+  const handleDeleteLoopFile = (name: string, spawn: boolean, file: string) => {
+    const akey = agentDraftKey(name, spawn)
+    const cur = drafts[akey]
+    if (!cur?.loopFiles) return
+    const res = deleteBundleFile(cur.loopFiles, file, cur.loopEntry)
+    if (!res) return
+    patchAgentDraft(akey, (d) => ({
+      ...d,
+      loopFiles: res.files,
+      loopEntry: res.entry,
+      loop: res.files[res.entry] ?? d.loop,
+    }))
+    const closedId = tabId({ kind: 'agent-loop', name, spawn, file })
+    if (tabs.some((tb) => tb.id === closedId)) {
+      handleCloseTab(closedId)
+    }
+  }
+
   const editorBody = (() => {
     if (!activeTab) {
       return (
@@ -431,29 +668,50 @@ export default function Projects() {
       const pkey = packageDraftKey(activeTab.pkg, activeTab.file)
       const pd = pkgDrafts[pkey]
       if (!pd) return null
-      const pkg = (pluginsData?.packages ?? []).find((p) => p.name === activeTab.pkg)
-      const pkgFiles: Record<string, string> = {}
-      for (const f of pkg?.files ?? []) pkgFiles[f.path] = f.source
-      pkgFiles[activeTab.file] = pd.source
       return (
-        <CodeEditor
-          key={activeTab.id}
-          language="typescript"
-          value={pd.source}
-          onChange={(val) =>
-            setPkgDrafts((prev) => ({ ...prev, [pkey]: { ...prev[pkey], source: val, dirty: true } }))
-          }
-          extensions={[
-            scriptSupport({
-              preludeVersion: catalog.prelude_version > 0 ? catalog.prelude_version : 2,
-              capabilities: null,
-              requireLoop: false,
-              bundleFiles: pkgFiles,
-              activeFile: activeTab.file,
-            }),
-          ]}
-          className="flex-1"
-        />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-mono text-muted">{`${activeTab.pkg}/${activeTab.file}`}</span>
+              {activeLoopStatus && (
+                <span className="flex min-w-0 items-center gap-1.5" role="status">
+                  <Dot tone={activeLoopStatus.tone} />
+                  <span className={cx('truncate', activeLoopStatus.tone === 'neutral' ? 'text-muted' : toneText(activeLoopStatus.tone))}>
+                    {activeLoopStatus.text}
+                  </span>
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <CopyButton text={`// af-import: ${activeTab.pkg}`} what={t('projects.copyImport')} size="sm" />
+              <CopyButton text={pd.source} what={t('builder.whatLoop')} size="sm" />
+              <IconButton
+                icon={List}
+                size="sm"
+                label={t('builder.preludeApi')}
+                onClick={() => {
+                  const v = editorViewRef.current
+                  if (!v) return
+                  v.focus()
+                  startCompletion(v)
+                }}
+              />
+            </div>
+          </div>
+          <CodeEditor
+            key={activeTab.id}
+            language="typescript"
+            value={pd.source}
+            onChange={(val) =>
+              setPkgDrafts((prev) => ({ ...prev, [pkey]: { ...prev[pkey], source: val, dirty: true } }))
+            }
+            extensions={editorExtensions}
+            onReady={(v) => {
+              editorViewRef.current = v
+            }}
+            className="min-h-0 flex-1"
+          />
+        </div>
       )
     }
     const akey = agentDraftKey(activeTab.name, activeTab.spawn)
@@ -474,7 +732,9 @@ export default function Projects() {
             rawDirty={draft.rawDirty}
             capLabels={capLabels}
             skillLabels={skillLabels}
-            onConfigureModel={() => navigate('/models')}
+            onConfigureModel={() => navigate('/configuration/models')}
+            onNavigate={(path) => navigate(path)}
+            canEditRawConfig={canEditRawConfig}
             projects={projects ?? []}
           />
         </div>
@@ -494,36 +754,73 @@ export default function Projects() {
     }
     const isMulti = !!draft.loopFiles && Object.keys(draft.loopFiles).length > 0
     const value = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
-    const caps = effectiveCapabilities(draft.form.capabilities, catalog)
+    const isEntry = !isMulti || activeTab.file === draft.loopEntry
     return (
-      <CodeEditor
-        key={activeTab.id}
-        language="typescript"
-        value={value}
-        onChange={(val) =>
-          patchAgentDraft(akey, (cur) => {
-            if (cur.loopFiles && Object.keys(cur.loopFiles).length > 0) {
-              const nextFiles = { ...cur.loopFiles, [activeTab.file]: val }
-              return {
-                ...cur,
-                loopFiles: nextFiles,
-                loop: activeTab.file === cur.loopEntry ? val : cur.loop,
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-mono text-muted">{activeTab.file}</span>
+            {isEntry && (
+              <Chip tone="accent">
+                <Star className="mr-1 inline size-3 fill-current" />
+                {t('builder.entryFileBadge')}
+              </Chip>
+            )}
+            {activeLoopStatus && (
+              <span className="flex min-w-0 items-center gap-1.5" role="status">
+                <Dot tone={activeLoopStatus.tone} />
+                <span className={cx('truncate', activeLoopStatus.tone === 'neutral' ? 'text-muted' : toneText(activeLoopStatus.tone))}>
+                  {activeLoopStatus.text}
+                </span>
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {isMulti && !isEntry && (
+              <CopyButton
+                text={relativeImportSnippet(draft.loopEntry || 'loop.ts', activeTab.file)}
+                what={t('builder.importSnippet')}
+                size="sm"
+              />
+            )}
+            <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
+            <IconButton
+              icon={List}
+              size="sm"
+              label={t('builder.preludeApi')}
+              onClick={() => {
+                const v = editorViewRef.current
+                if (!v) return
+                v.focus()
+                startCompletion(v)
+              }}
+            />
+          </div>
+        </div>
+        <CodeEditor
+          key={activeTab.id}
+          language="typescript"
+          value={value}
+          onChange={(val) =>
+            patchAgentDraft(akey, (cur) => {
+              if (cur.loopFiles && Object.keys(cur.loopFiles).length > 0) {
+                const nextFiles = { ...cur.loopFiles, [activeTab.file]: val }
+                return {
+                  ...cur,
+                  loopFiles: nextFiles,
+                  loop: activeTab.file === cur.loopEntry ? val : cur.loop,
+                }
               }
-            }
-            return { ...cur, loop: val }
-          })
-        }
-        extensions={[
-          scriptSupport({
-            preludeVersion: catalog.prelude_version > 0 ? catalog.prelude_version : 2,
-            capabilities: caps.length > 0 ? caps : null,
-            requireLoop: !isMulti || activeTab.file === draft.loopEntry,
-            bundleFiles: isMulti ? draft.loopFiles! : undefined,
-            activeFile: isMulti ? activeTab.file : undefined,
-          }),
-        ]}
-        className="flex-1"
-      />
+              return { ...cur, loop: val }
+            })
+          }
+          extensions={editorExtensions}
+          onReady={(v) => {
+            editorViewRef.current = v
+          }}
+          className="min-h-0 flex-1"
+        />
+      </div>
     )
   })()
 
@@ -543,6 +840,51 @@ export default function Projects() {
         </Banner>
       )}
       {editorBody}
+      {activeScriptCtx && activeIssues.length > 0 && (
+        <div className="shrink-0 border-t border-line bg-bg">
+          <button
+            type="button"
+            onClick={() => setIssuesOpen((o) => !o)}
+            aria-expanded={issuesOpen}
+            className="flex h-7 w-full items-center gap-1.5 px-3 text-left text-xs font-semibold text-faint hover:text-text"
+          >
+            {issuesOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+            {t('builder.issues')}
+            <span className="font-mono normal-case tracking-normal">{activeIssues.length}</span>
+          </button>
+          {issuesOpen && (
+            <ul className="max-h-40 overflow-y-auto pb-1.5">
+              {activeIssues.map((d, i) => (
+                <li key={`${d.from}:${d.to}:${d.code ?? ''}:${i}`}>
+                  <div className="flex w-full items-center gap-2 px-3 py-1 hover:bg-hover">
+                    <button
+                      type="button"
+                      onClick={() => jumpToDiagnostic(d)}
+                      title={t('builder.jumpToLine')}
+                      className="flex min-w-0 flex-1 items-baseline gap-2 text-left text-xs focus-visible:outline-none"
+                    >
+                      <Dot tone={SEVERITY_TONE[d.severity]} className="translate-y-[-1px] self-center" />
+                      <span className="w-12 shrink-0 font-mono text-xs text-faint">L{d.line}</span>
+                      <span className="min-w-0 flex-1 break-words text-text">{d.message}</span>
+                      {d.code && <Chip>{d.code}</Chip>}
+                    </button>
+                    {d.code === 'prelude.missing-directive' && (
+                      <Button size="sm" icon={Plus} onClick={insertDirectiveInActive}>
+                        {t('builder.insertDirective')}
+                      </Button>
+                    )}
+                    {d.code === 'capability.missing' && d.capability && activeTab?.kind === 'agent-loop' && (
+                      <Button size="sm" icon={Plus} onClick={() => enableCapabilityInActive(d.capability!)}>
+                        {t('builder.enableCapability', { cap: d.capability })}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 
@@ -554,10 +896,13 @@ export default function Projects() {
       drafts={drafts}
       pkgDrafts={pkgDrafts}
       activeTabId={activeTabId}
+      revealKey={revealKey}
       onSelectTab={(tab) => void handleSelectTab(tab)}
       onNewAgent={() => setNewRes({ open: true, kind: 'agent' })}
       onNewSpawn={() => setNewRes({ open: true, kind: 'spawn' })}
       onNewLoopFile={(name, spawn) => setNewRes({ open: true, kind: 'loop-file', target: name, spawn })}
+      onSetLoopEntry={handleSetLoopEntry}
+      onDeleteLoopFile={handleDeleteLoopFile}
       onNewPackage={() => setNewRes({ open: true, kind: 'package' })}
       onNewPackageFile={(pkg) => setNewRes({ open: true, kind: 'package-file', target: pkg })}
     />
@@ -593,7 +938,7 @@ export default function Projects() {
           value={selectedProject}
           onChange={(p) => {
             setSelectedProject(p)
-            navigate(p === '__unassigned__' ? '/projects' : '/projects/' + encodeURIComponent(p), { replace: true })
+            navigate(p === '__unassigned__' ? '/projects?unassigned=1' : '/projects/' + encodeURIComponent(p), { replace: true })
           }}
           options={projectOptions}
         />
@@ -657,6 +1002,7 @@ export default function Projects() {
 
       <NewProjectDialog open={newProjOpen} onClose={() => setNewProjOpen(false)} onCreate={handleCreateProject} />
       <ProjectSettingsDialog
+        key={activeProjectObj?.name ?? 'none'}
         open={settingsOpen}
         project={activeProjectObj}
         allPackages={pluginsData?.packages ?? []}
@@ -675,6 +1021,7 @@ export default function Projects() {
         }}
       />
       <NewResourceDialog
+        key={`${newRes.kind}:${newRes.target ?? ''}:${newRes.open ? 1 : 0}`}
         open={newRes.open}
         kind={newRes.kind}
         targetName={newRes.target}

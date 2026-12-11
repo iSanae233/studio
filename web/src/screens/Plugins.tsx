@@ -147,14 +147,47 @@ export default function Plugins() {
   const requireLoop = Boolean(selectedBuiltin && selectedBuiltin.kind === 'route')
 
   const debouncedSource = useDebounced(source, 220)
+  const packageFiles = useMemo(() => {
+    const out: Record<string, Record<string, string>> = {}
+    for (const p of list?.packages ?? []) {
+      const files: Record<string, string> = {}
+      for (const f of p.files ?? []) files[f.path] = f.source
+      out[p.name] = files
+    }
+    if (selected?.kind === 'package') {
+      if (!out[selected.pkg]) out[selected.pkg] = {}
+      out[selected.pkg][selected.file] = debouncedSource
+    }
+    return out
+  }, [list, selected, debouncedSource])
+
+  const activePkgFiles = selected?.kind === 'package' ? packageFiles[selected.pkg] : undefined
+  const activePkgFile = selected?.kind === 'package' ? selected.file : undefined
+
   const extensions = useMemo(
-    () => [scriptSupport({ preludeVersion, capabilities: null, requireLoop })],
-    [preludeVersion, requireLoop],
+    () => [
+      scriptSupport({
+        preludeVersion,
+        capabilities: null,
+        requireLoop,
+        bundleFiles: activePkgFiles,
+        activeFile: activePkgFile,
+        packageFiles,
+      }),
+    ],
+    [preludeVersion, requireLoop, activePkgFiles, activePkgFile, packageFiles],
   )
   const diagnostics = useMemo<ScriptDiagnostic[]>(() => {
     if (!loadedKey) return []
-    return analyze(debouncedSource, { preludeVersion, capabilities: null, requireLoop })
-  }, [loadedKey, debouncedSource, preludeVersion, requireLoop])
+    return analyze(debouncedSource, {
+      preludeVersion,
+      capabilities: null,
+      requireLoop,
+      bundleFiles: activePkgFiles,
+      activeFile: activePkgFile,
+      packageFiles,
+    })
+  }, [loadedKey, debouncedSource, preludeVersion, requireLoop, activePkgFiles, activePkgFile, packageFiles])
 
   const checking = source !== debouncedSource
   const status = loopStatus(diagnostics, checking, '')

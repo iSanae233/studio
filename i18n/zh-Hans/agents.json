@@ -56,5 +56,6 @@
   "agents.template.qq-group-bot.title": "QQ 群聊机器人",
   "agents.template.qq-group-bot.description": "QQ 群助手：保留近期群聊上下文，响应 @ 提及、引用回复、机器人名称/别名或相关的普通群消息（无关时输出 [NO_REPLY]），并支持冷却控制。",
   "agents.template.telegram-group-bot.title": "Telegram 群聊机器人",
-  "agents.template.telegram-group-bot.description": "Telegram 群助手：响应 @ 提及、回复或可选触发词，按群隔离上下文并支持冷却控制，其余消息保持静默。"
+  "agents.template.telegram-group-bot.description": "Telegram 群助手：响应 @ 提及、回复或可选触发词，按群隔离上下文并支持冷却控制，其余消息保持静默。",
+  "agents.editLoop": "编辑 {name} 的循环"
 }

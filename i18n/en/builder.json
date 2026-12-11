@@ -173,5 +173,19 @@
   "builder.forceSave": "Force save",
   "builder.toolDefBadge": "tool.def()",
   "builder.toolDefOnlyHint": "No static deployment tools are registered; script tools declared with tool.def() in loop() are exposed at runtime.",
-  "builder.instructionsPromptActive": "Bound to prompts.{key}; editing text here won't override the prompt registry until you switch off prompt ref in Raw YAML."
+  "builder.instructionsPromptActive": "Bound to prompts.{key}; editing text here won't override the prompt registry until you switch off prompt ref in Raw YAML.",
+  "builder.presetsSection": "Model & Presets",
+  "builder.presetsSubtitle": "Choose the model endpoint and reusable memory, safety, network, and sandbox profiles.",
+  "builder.limitsSection": "Limits & Budgets",
+  "builder.limitsSubtitle": "Control conversation history budget and optional per-agent token caps.",
+  "builder.budgetTokensPerDay": "Token budget",
+  "builder.budgetTokensHint": "Maximum tokens per day (or rolling window). Leave blank for unlimited.",
+  "builder.budgetTokensInvalid": "Token budget must be a positive whole number.",
+  "builder.budgetWindow": "Budget window",
+  "builder.budgetWindowHint": "Optional rolling window duration (for example 168h). Blank resets daily.",
+  "builder.managePreset": "Manage",
+  "builder.editLoopInProjects": "Edit loop in Projects",
+  "builder.loopSourceTitle": "Loop source",
+  "builder.loopSourceNewHint": "A starter loop is created when you apply or save. Open it in Projects to edit multi-file code.",
+  "builder.loopSourceFileCount": "{n} files"
 }

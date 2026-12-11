@@ -173,5 +173,19 @@
   "builder.forceSave": "强制保存",
   "builder.toolDefBadge": "tool.def()",
   "builder.toolDefOnlyHint": "当前未注册全局静态工具；loop() 中通过 tool.def() 声明的脚本工具会在运行时暴露给模型。",
-  "builder.instructionsPromptActive": "当前引用了 prompts.{key}；在原始 YAML 中取消 prompt 引用前，此处的文本修改不会覆盖提示词注册表。"
+  "builder.instructionsPromptActive": "当前引用了 prompts.{key}；在原始 YAML 中取消 prompt 引用前，此处的文本修改不会覆盖提示词注册表。",
+  "builder.presetsSection": "模型与预设",
+  "builder.presetsSubtitle": "选择模型端点，以及可复用的记忆、安全、网络和沙箱方案。",
+  "builder.limitsSection": "限额与预算",
+  "builder.limitsSubtitle": "控制对话历史预算以及可选的单智能体 Token 上限。",
+  "builder.budgetTokensPerDay": "Token 预算",
+  "builder.budgetTokensHint": "每日（或滑动窗口内）最大 Token 数；留空表示不限制。",
+  "builder.budgetTokensInvalid": "Token 预算必须为正整数。",
+  "builder.budgetWindow": "预算窗口",
+  "builder.budgetWindowHint": "可选的滑动窗口时长（例如 168h）；留空则按日重置。",
+  "builder.managePreset": "管理",
+  "builder.editLoopInProjects": "在项目工作台编辑循环",
+  "builder.loopSourceTitle": "循环源码",
+  "builder.loopSourceNewHint": "应用或保存后将生成初始循环；之后可在项目工作台编辑多文件代码。",
+  "builder.loopSourceFileCount": "{n} 个文件"
 }

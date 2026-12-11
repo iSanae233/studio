@@ -68,5 +68,6 @@
   "overview.metaCell": "單元 {id}",
   "overview.metaPlan": "方案 {plan}",
   "overview.onboardCreateStarter": "2. 一鍵建立入門智慧體",
-  "overview.onboardCreateTelegramBot": "3. 一鍵建立 Telegram 機器人"
+  "overview.onboardCreateTelegramBot": "3. 一鍵建立 Telegram 機器人",
+  "overview.editLoop": "編輯 {name} 的迴圈"
 }

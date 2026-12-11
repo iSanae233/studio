@@ -35,5 +35,6 @@
   "projects.instructionsFile": "instructions.md",
   "projects.loopFile": "loop.ts",
   "projects.filePathLabel": "Relative file path",
-  "projects.valueRequired": "Value is required"
+  "projects.valueRequired": "Value is required",
+  "projects.copyImport": "import snippet"
 }

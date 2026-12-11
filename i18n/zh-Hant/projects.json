@@ -35,5 +35,6 @@
   "projects.instructionsFile": "instructions.md",
   "projects.loopFile": "loop.ts",
   "projects.filePathLabel": "相對檔案路徑",
-  "projects.valueRequired": "請輸入內容"
+  "projects.valueRequired": "請輸入內容",
+  "projects.copyImport": "匯入片段"
 }

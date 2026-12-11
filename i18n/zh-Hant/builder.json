@@ -173,5 +173,19 @@
   "builder.forceSave": "強制儲存",
   "builder.toolDefBadge": "tool.def()",
   "builder.toolDefOnlyHint": "目前未註冊全域靜態工具；loop() 中透過 tool.def() 宣告的指令碼工具會在執行時公開給模型。",
-  "builder.instructionsPromptActive": "目前參照了 prompts.{key}；在原始 YAML 中取消 prompt 參照前，此處的文字修改不會覆寫提示詞登錄表。"
+  "builder.instructionsPromptActive": "目前參照了 prompts.{key}；在原始 YAML 中取消 prompt 參照前，此處的文字修改不會覆寫提示詞登錄表。",
+  "builder.presetsSection": "模型與預設",
+  "builder.presetsSubtitle": "選擇模型端點，以及可重複使用的記憶、安全、網路與沙箱設定檔。",
+  "builder.limitsSection": "限額與預算",
+  "builder.limitsSubtitle": "控制對話歷史預算以及可選的單一代理權杖上限。",
+  "builder.budgetTokensPerDay": "權杖預算",
+  "builder.budgetTokensHint": "每日（或滑動視窗內）最大權杖數；留空表示不限制。",
+  "builder.budgetTokensInvalid": "權杖預算必須為正整數。",
+  "builder.budgetWindow": "預算視窗",
+  "builder.budgetWindowHint": "可選的滑動視窗時長（例如 168h）；留空則每日重設。",
+  "builder.managePreset": "管理",
+  "builder.editLoopInProjects": "在專案工作台編輯迴圈",
+  "builder.loopSourceTitle": "迴圈原始碼",
+  "builder.loopSourceNewHint": "套用或儲存後將建立初始迴圈；之後可在專案工作台編輯多檔案程式碼。",
+  "builder.loopSourceFileCount": "{n} 個檔案"
 }

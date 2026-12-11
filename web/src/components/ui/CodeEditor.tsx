@@ -460,7 +460,10 @@ export function CodeEditor({
   }, [wrap])
 
   useEffect(() => {
-    view.current?.dispatch({ effects: compartments.current.extra.reconfigure(extensions ?? []) })
+    const v = view.current
+    if (!v) return
+    v.dispatch({ effects: compartments.current.extra.reconfigure(extensions ?? []) })
+    forceLinting(v)
   }, [extensions])
 
   useEffect(() => {

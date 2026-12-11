@@ -38,9 +38,20 @@ export interface ScriptOptions {
   /** Optional multi-file bundle map and active file path for relative imports. */
   bundleFiles?: Record<string, string>
   activeFile?: string
+  /** Optional shared package files keyed by package name -> file path -> source. */
+  packageFiles?: Record<string, Record<string, string>>
 }
 
 const severityNames: Record<SeverityLevel, Severity> = { 1: 'error', 2: 'warning', 3: 'info', 4: 'hint' }
+
+function hashText(s: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return (h >>> 0).toString(36)
+}
 
 /** Maps the public options to the analyzer's context (defaulting prelude version to 2). */
 export function contextFor(opts: ScriptOptions): AnalysisContext {
@@ -50,19 +61,36 @@ export function contextFor(opts: ScriptOptions): AnalysisContext {
     requireLoop: opts.requireLoop ?? true,
     bundleFiles: opts.bundleFiles,
     activeFile: opts.activeFile,
+    packageFiles: opts.packageFiles,
   }
 }
 
 /** A cache key for a context; unknown capabilities and an empty list differ. */
 export function contextKey(ctx: AnalysisContext): string {
   let bundleKey = ''
-  if (ctx.bundleFiles && ctx.activeFile) {
+  if (ctx.bundleFiles) {
     const keys = Object.keys(ctx.bundleFiles).sort()
     bundleKey =
-      `|af:${ctx.activeFile}|bf:` +
-      keys.map((k) => `${k}:${ctx.bundleFiles![k].length}:${ctx.bundleFiles![k].slice(0, 24)}`).join(',')
+      `|af:${ctx.activeFile ?? ''}|bf:` +
+      keys
+        .filter((k) => k !== ctx.activeFile)
+        .map((k) => `${k}:${hashText(ctx.bundleFiles![k])}`)
+        .join(',')
   }
-  return `${ctx.preludeVersion}|${ctx.capabilities ? 'caps:' + ctx.capabilities.join('\u0000') : 'unknown'}|loop:${ctx.requireLoop !== false ? 1 : 0}${bundleKey}`
+  let pkgKey = ''
+  if (ctx.packageFiles) {
+    const pkgNames = Object.keys(ctx.packageFiles).sort()
+    pkgKey =
+      '|pf:' +
+      pkgNames
+        .map((p) => {
+          const files = ctx.packageFiles![p]
+          const fKeys = Object.keys(files).sort()
+          return `${p}[${fKeys.map((fk) => `${fk}:${hashText(files[fk])}`).join(',')}]`
+        })
+        .join(';')
+  }
+  return `${ctx.preludeVersion}|${ctx.capabilities ? 'caps:' + ctx.capabilities.join('\u0000') : 'unknown'}|loop:${ctx.requireLoop !== false ? 1 : 0}${bundleKey}${pkgKey}`
 }
 
 const recent: { source: string; key: string; result: AnalysisResult }[] = []

@@ -2,13 +2,14 @@
 // seconds while open.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Circle, FlaskConical, Pencil, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, FileCode2, FlaskConical, Pencil, RotateCw, Sparkles } from 'lucide-react'
 import type { Metrics, State, StateAgent, StateChannel } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { AsyncView, Banner, Button, Chip, IconButton, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
 import { useAlive, useAsync, useScreenActions } from '@/lib/hooks'
 import { humanCount, humanDuration, orDash, shortID } from '@/lib/format'
 import { t, useLang } from '@/i18n'
+import { projectLoopPath } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { toastError, useUI } from '@/state/ui'
 
@@ -182,7 +183,7 @@ export default function Overview() {
                       size="sm"
                       variant={data.modelsCount === 0 ? 'primary' : 'default'}
                       icon={data.modelsCount > 0 ? CheckCircle2 : Circle}
-                      onClick={() => navigate('/models')}
+                      onClick={() => navigate('/configuration/models')}
                     >
                       {t('overview.onboardStepModel')}
                     </Button>
@@ -304,6 +305,7 @@ export default function Overview() {
                         {ag.model && <Chip tone="accent">{ag.model}</Chip>}
                         {ag.persistent && <Chip tone="success">{t('overview.daemon')}</Chip>}
                         <span className="flex-1" />
+                        <IconButton icon={FileCode2} label={t('overview.editLoop', { name: ag.name })} size="sm" onClick={() => navigate(projectLoopPath(undefined, ag.name))} />
                         <IconButton icon={FlaskConical} label={t('overview.chatWith', { name: ag.name })} size="sm" onClick={() => navigate('/playground?agent=' + encodeURIComponent(ag.name))} />
                         <IconButton icon={Pencil} label={t('overview.editAgent', { name: ag.name })} size="sm" onClick={() => navigate('/agents/' + encodeURIComponent(ag.name))} />
                       </div>

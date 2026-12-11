@@ -2,17 +2,18 @@
 // filterable by project. Rows open the builder; chat and delete are one click away.
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FlaskConical, FolderKanban, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { FileCode2, FlaskConical, FolderKanban, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
 import type { AgentRow, StudioProject } from '@/api/types'
 import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Page, Panel, SearchBox, Section, StatusChip, cx } from '@/components/ui'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import { pathTail } from '@/lib/format'
 import { t } from '@/i18n'
+import { projectLoopPath } from '@/nav'
 import { useClient } from '@/state/session'
 import { useUI } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
 
-const GRID = 'grid grid-cols-[minmax(160px,1.1fr)_minmax(120px,1.4fr)_minmax(140px,1fr)_190px_96px] items-center gap-3'
+const GRID = 'grid grid-cols-[minmax(160px,1.1fr)_minmax(120px,1.4fr)_minmax(140px,1fr)_190px_128px] items-center gap-3'
 
 export default function Agents() {
   const client = useClient()
@@ -60,6 +61,7 @@ export default function Agents() {
   const renderRow = (row: AgentRow, isSpawn: boolean) => {
     const caps = row.capabilities ?? []
     const open = () => navigate('/agents/' + encodeURIComponent(row.name) + (isSpawn ? '?spawn=true' : ''))
+    const openLoop = () => navigate(projectLoopPath(row.project, row.name, isSpawn, 'loop'))
     return (
       <div
         key={(isSpawn ? 'spawn:' : 'agent:') + row.name}
@@ -81,10 +83,15 @@ export default function Agents() {
           </div>
           <div className="truncate text-xs text-muted">{row.model || t('agents.defaultModel')}</div>
         </div>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-mono text-sm text-muted" title={row.loop}>
+        <div className="flex min-w-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={openLoop}
+            title={row.loop}
+            className="truncate font-mono text-sm text-muted hover:text-accent hover:underline"
+          >
             {row.loop ? pathTail(row.loop) : t('agents.inMemoryLoop')}
-          </span>
+          </button>
           {row.loop_file_count && row.loop_file_count > 1 && (
             <Chip tone="accent">{t('agents.fileCount', { n: row.loop_file_count })}</Chip>
           )}
@@ -102,6 +109,7 @@ export default function Agents() {
           {!isSpawn && row.persistent && <Chip tone="success">{t('agents.daemon')}</Chip>}
         </div>
         <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+          <IconButton icon={FileCode2} label={t('agents.editLoop', { name: row.name })} onClick={openLoop} />
           {!isSpawn && (
             <IconButton icon={FlaskConical} label={t('agents.chatWith', { name: row.name })} onClick={() => navigate('/playground?agent=' + encodeURIComponent(row.name))} />
           )}

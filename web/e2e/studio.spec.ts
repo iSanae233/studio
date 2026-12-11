@@ -33,17 +33,17 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     expect(errors).toEqual([])
   })
 
-  test('builder renders TypeScript editor with inline QuickJS-NG diagnostics', async ({ page }) => {
+  test('builder hands off loop editing to Projects with TypeScript QuickJS-NG diagnostics', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
     await connectToMock(page)
     await page.goto('/#/agents/helper')
     await expect(page.getByRole('heading', { name: 'helper' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Loop' })).toHaveCount(0)
 
-    await page.getByRole('tab', { name: 'Loop' }).click()
-    await expect(page.getByRole('heading', { name: 'Loop (TypeScript)' })).toBeVisible()
-    await expect(page.getByText('TypeScript (QuickJS-NG) · inline diagnostics')).toBeVisible()
+    await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
+    await expect(page).toHaveURL(/#\/projects/)
     await expect(page.locator('.cm-content')).toContainText('llm.chat')
     await expect(page.getByText(/Ln \d+, Col \d+\s+·\s+(TypeScript|TS)\s+·/i)).toBeVisible()
     expect(await page.locator('body').innerText()).not.toContain('Lua 5.1')

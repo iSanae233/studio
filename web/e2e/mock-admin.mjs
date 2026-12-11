@@ -259,6 +259,11 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
+  if (p === '/admin/api/studio/projects' && req.method === 'GET') {
+    sendJSON(res, 200, { ok: true, projects: [] })
+    return
+  }
+
   if (p === '/admin/api/studio/agents' && req.method === 'GET') {
     sendJSON(res, 200, {
       agents: [

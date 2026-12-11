@@ -339,6 +339,9 @@ export function scriptSupport(opts: ScriptOptions): Extension {
       preludeVersion: ctx.preludeVersion,
       capabilities: ctx.capabilities ? [...ctx.capabilities] : null,
       requireLoop: ctx.requireLoop,
+      bundleFiles: ctx.bundleFiles ? { ...ctx.bundleFiles } : undefined,
+      activeFile: ctx.activeFile,
+      packageFiles: ctx.packageFiles,
     })
     if (built.size >= 32) built.clear()
     built.set(key, ext)

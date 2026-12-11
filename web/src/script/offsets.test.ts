@@ -14,6 +14,7 @@ import {
   stripSnippet,
   summarize,
 } from './index'
+import { contextFor, contextKey } from './offsets'
 
 const loop = `// af-prelude-version: 2
 function loop() {
@@ -213,5 +214,48 @@ describe('editor sources', () => {
     expect(complete('/* block\n next| */')).toBeNull()
     expect(complete('const s = "the next|"')).toBeNull()
     expect(complete('function loop() {\n  |\n}', true)?.options.length).toBeGreaterThan(40)
+  })
+
+  it('forwards bundleFiles and packageFiles through scriptSupport and hashes sibling edits in contextKey', () => {
+    const bundleFilesA: Record<string, string> = {
+      'lib/tasks.ts': '// af-prelude-version: 2\nexport function runTask() { return 1 }\n',
+      'loop.ts': "// af-prelude-version: 2\nimport { runTask } from './lib/tasks'\nfunction loop() { runTask() }\n",
+    }
+    const bundleFilesB: Record<string, string> = {
+      'lib/tasks.ts': '// af-prelude-version: 2\nexport function runWork() { return 1 }\n',
+      'loop.ts': bundleFilesA['loop.ts'],
+    }
+    const sourcesBundle = scriptSources({
+      preludeVersion: 2,
+      capabilities: null,
+      bundleFiles: bundleFilesA,
+      activeFile: 'loop.ts',
+    })
+    const st = stateOf(bundleFilesA['loop.ts'])
+    expect(sourcesBundle.diagnostics(st)).toEqual([])
+    expect(sourcesBundle.hover(st, bundleFilesA['loop.ts'].lastIndexOf('runTask') + 2, 1)?.markdown).toContain('lib/tasks.ts')
+
+    // scriptSupport builds an extension with bundleFiles forwarded.
+    const ext = scriptSupport({
+      preludeVersion: 2,
+      capabilities: null,
+      bundleFiles: bundleFilesA,
+      activeFile: 'loop.ts',
+    })
+    expect(EditorState.create({ doc: bundleFilesA['loop.ts'], extensions: [ext] }).doc.toString()).toBe(bundleFilesA['loop.ts'])
+
+    // contextKey stays stable when only activeFile changes, and invalidates when sibling content changes (even same length!).
+    const kA = contextKey(contextFor({ preludeVersion: 2, capabilities: null, bundleFiles: bundleFilesA, activeFile: 'loop.ts' }))
+    const kActiveEdited = contextKey(
+      contextFor({
+        preludeVersion: 2,
+        capabilities: null,
+        bundleFiles: { ...bundleFilesA, 'loop.ts': '// edited\n' + bundleFilesA['loop.ts'] },
+        activeFile: 'loop.ts',
+      }),
+    )
+    const kSiblingEdited = contextKey(contextFor({ preludeVersion: 2, capabilities: null, bundleFiles: bundleFilesB, activeFile: 'loop.ts' }))
+    expect(kActiveEdited).toBe(kA)
+    expect(kSiblingEdited).not.toBe(kA)
   })
 })

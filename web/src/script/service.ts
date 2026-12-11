@@ -79,20 +79,34 @@ export function completionScope(m: Model, line: number, col: number): Completion
  */
 export function complete(m: Model | null | undefined, line: number, col: number): CompletionItem[] {
   if (!m) return []
-  if (m.bundleFiles && m.activeFile) {
+  if (m.bundleFiles || m.packageFiles) {
     const lineText = m.text.slice(m.text.starts[line] ?? 0, (m.text.starts[line] ?? 0) + col)
-    const impMatch = /(?:\/\/\s*af-import:\s*|from\s+['"]|import\s+['"])(\.[^'"\s]*)$/.exec(lineText)
+    const impMatch = /(?:\/\/\s*af-import:\s*|from\s+['"]|import\s+['"])([^'"\s]*)$/.exec(lineText)
     if (impMatch) {
       const typed = impMatch[1]
-      return relativeImportCandidates(m.activeFile, m.bundleFiles)
-        .filter((c) => c.spec.startsWith(typed))
-        .map((c) => ({
-          label: c.spec,
-          kind: 'module' as const,
-          detail: i18n('script.completion.relativeImport', { file: c.file }),
-          documentation: '',
-          insert: c.spec,
-        }))
+      if (typed.startsWith('.') && m.bundleFiles && m.activeFile) {
+        return relativeImportCandidates(m.activeFile, m.bundleFiles)
+          .filter((c) => c.spec.startsWith(typed))
+          .map((c) => ({
+            label: c.spec,
+            kind: 'module' as const,
+            detail: i18n('script.completion.relativeImport', { file: c.file }),
+            documentation: '',
+            insert: c.spec,
+          }))
+      }
+      if (!typed.startsWith('.') && m.packageFiles) {
+        return Object.keys(m.packageFiles)
+          .sort()
+          .filter((pkg) => pkg.startsWith(typed))
+          .map((pkg) => ({
+            label: pkg,
+            kind: 'module' as const,
+            detail: 'package',
+            documentation: '',
+            insert: pkg,
+          }))
+      }
     }
   }
   const scope = completionScope(m, line, col)
@@ -128,7 +142,7 @@ export function complete(m: Model | null | undefined, line: number, col: number)
       insert: l.name,
     })
   }
-  for (const sym of m.importedSymbols ?? []) {
+  for (const sym of [...(m.importedSymbols ?? []), ...(m.siblingSymbols ?? [])]) {
     add({
       label: sym.name,
       kind: sym.kind === 'function' ? 'function' : 'variable',
@@ -257,7 +271,9 @@ export function hoverAtPosition(m: Model | null | undefined, line: number, col: 
   const rootEntry = lookup(root)
   if (rootEntry) return { ...range, markdown: `**${parts.join('.')}**\n\n${entrySummary(rootEntry)}` }
   if (m.globals.has(root)) {
-    const imported = m.importedSymbols?.find((s) => s.name === root)
+    const imported =
+      m.importedSymbols?.find((s) => s.name === root) ??
+      m.siblingSymbols?.find((s) => s.name === root)
     if (imported) {
       return {
         ...range,

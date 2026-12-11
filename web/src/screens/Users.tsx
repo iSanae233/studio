@@ -43,7 +43,7 @@ export default function Users() {
     list.reload()
     if (id) detail.reload()
   }
-  useScreenActions({ refresh, back: id ? () => navigate('/users') : undefined })
+  useScreenActions({ refresh, back: id ? () => navigate('/access/users') : undefined })
 
   const users = useMemo(() => [...(list.data?.users ?? [])].sort((a, b) => byText(userTitle(a), userTitle(b))), [list.data])
   const shown = useMemo(() => {
@@ -107,7 +107,7 @@ export default function Users() {
             title={userTitle(u)}
             caption={userSummary(u)}
             active={u.user_id === id}
-            onClick={() => navigate('/users/' + encodeURIComponent(u.user_id))}
+            onClick={() => navigate('/access/users/' + encodeURIComponent(u.user_id))}
           />
         ))}
       </div>
@@ -133,7 +133,7 @@ export default function Users() {
           }}
           onDeleted={() => {
             if (!alive.current) return
-            navigate('/users', { replace: true })
+            navigate('/access/users', { replace: true })
             list.reload()
           }}
         />

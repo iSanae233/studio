@@ -170,4 +170,67 @@ var M = {
     const badSyntax = '// af-prelude-version: 2\nconst x = (\n'
     expect(codes(analyze(badSyntax, { preludeVersion: 2, requireLoop: false }))).toContain('syntax.unclosed-bracket')
   })
+
+  it('recognizes single-line, multi-line, and package imports while still flagging typos', () => {
+    const bundleFiles: Record<string, string> = {
+      'lib/tasks.ts': `// af-prelude-version: 2
+export function runTask(x: string): string { return x }
+export function helper(n: number): number { return n }
+`,
+      'loop.ts': `// af-prelude-version: 2
+import {
+  runTask,
+  helper as h,
+} from './lib/tasks'
+import { formatResult } from 'shared'
+
+function loop() {
+  session.send({ text: formatResult(runTask(String(h(1)))) })
+}
+`,
+    }
+    const packageFiles: Record<string, Record<string, string>> = {
+      shared: {
+        'protocol.ts': '// af-prelude-version: 2\nexport function formatResult(s: string): string { return s }\n',
+      },
+    }
+
+    expect(
+      analyze(bundleFiles['loop.ts'], {
+        preludeVersion: 2,
+        bundleFiles,
+        activeFile: 'loop.ts',
+        packageFiles,
+      }),
+    ).toEqual([])
+
+    const typoSrc = `// af-prelude-version: 2
+import { runTask } from './lib/tasks'
+function loop() {
+  runTaks("hi");
+}
+`
+    const typoDiags = analyze(typoSrc, {
+      preludeVersion: 2,
+      bundleFiles,
+      activeFile: 'loop.ts',
+      packageFiles,
+    })
+    expect(codes(typoDiags)).toEqual(['global.unknown'])
+    expect(typoDiags[0].message).toContain('runTask')
+  })
+
+  it('accepts class and enum declarations without unknown-global warnings', () => {
+    const src = `// af-prelude-version: 2
+enum Mode { Fast, Safe }
+class Runner {
+  mode: Mode = Mode.Fast
+}
+function loop() {
+  const r = new Runner()
+  log.info(String(r.mode))
+}
+`
+    expect(analyze(src, { preludeVersion: 2 })).toEqual([])
+  })
 })

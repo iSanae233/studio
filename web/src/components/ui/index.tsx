@@ -2,8 +2,10 @@
 // tones stay consistent.
 import {
   cloneElement,
+  createContext,
   forwardRef,
   isValidElement,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -772,6 +774,12 @@ export function Hint({ text, className }: { text: ReactNode; className?: string 
 
 // ---- page scaffold ----------------------------------------------------------
 
+const PageEmbeddedContext = createContext(false)
+
+export function EmbeddedPageScope({ children }: { children: ReactNode }) {
+  return <PageEmbeddedContext.Provider value={true}>{children}</PageEmbeddedContext.Provider>
+}
+
 /**
  * The standard page: a header with actions, an optional meta line and banner,
  * and a body. With `scroll` (the default) the body scrolls vertically; without
@@ -785,6 +793,7 @@ export function Page({
   banner,
   children,
   scroll = true,
+  embedded,
   className,
 }: {
   title: ReactNode
@@ -794,20 +803,40 @@ export function Page({
   banner?: ReactNode
   children: ReactNode
   scroll?: boolean
+  embedded?: boolean
   className?: string
 }) {
+  const ctxEmbedded = useContext(PageEmbeddedContext)
+  const isEmbedded = embedded ?? ctxEmbedded
+  const hasSubHeader = Boolean(meta || actions || banner)
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-b border-line px-5 py-2.5">
-        <div className="flex min-h-[30px] items-center gap-2">
-          <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
-          {subtitle && <Hint text={subtitle} />}
-          <div className="flex-1" />
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-        </div>
-        {meta && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
-        {banner && <div className="mt-2 flex flex-col gap-2 empty:hidden">{banner}</div>}
-      </header>
+      {!isEmbedded ? (
+        <header className="shrink-0 border-b border-line px-5 py-2.5">
+          <div className="flex min-h-[30px] items-center gap-2">
+            <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
+            {subtitle && <Hint text={subtitle} />}
+            <div className="flex-1" />
+            {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          </div>
+          {meta && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
+          {banner && <div className="mt-2 flex flex-col gap-2 empty:hidden">{banner}</div>}
+        </header>
+      ) : (
+        hasSubHeader && (
+          <header className="shrink-0 border-b border-line bg-surface/20 px-5 py-2">
+            {(meta || actions || subtitle) && (
+              <div className="flex min-h-[30px] flex-wrap items-center gap-2">
+                {meta && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
+                {subtitle && <Hint text={subtitle} />}
+                <div className="flex-1" />
+                {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+              </div>
+            )}
+            {banner && <div className="mt-2 flex flex-col gap-2 empty:hidden">{banner}</div>}
+          </header>
+        )
+      )}
       <div className={cx('min-h-0 flex-1', scroll ? 'overflow-y-auto' : 'flex flex-col overflow-hidden', 'px-5 py-3', className)}>
         {children}
       </div>
