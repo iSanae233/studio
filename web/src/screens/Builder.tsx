@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen, Braces, Check, FileCode, FileText, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
 import { errorMessage, ApiError } from '@/api/client'
-import type { AgentDetail, ApplyResult, Template } from '@/api/types'
+import type { AgentDetail, ApplyResult, StudioProject, Template } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, IconButton, Spinner, SplitButton, Tabs, cx, toneText, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
@@ -56,7 +56,9 @@ export default function Builder() {
   const navigate = useNavigate()
   const creating = useLocation().pathname === '/new-agent'
   const template = creating ? (search.get('template') ?? '') : ''
-  const route = creating ? `new?t=${template}` : 'edit:' + param
+  const initialSpawn = search.get('spawn') === 'true'
+  const initialProject = search.get('project') ?? ''
+  const route = creating ? `new?t=${template}&s=${initialSpawn ? 1 : 0}&p=${initialProject}` : `edit:${param}?s=${initialSpawn ? 1 : 0}`
 
   // The first apply of a new agent moves the URL to /agents/<name>. That is
   // this builder's own navigation, so it must not reopen (and reload) the view.
@@ -71,36 +73,65 @@ export default function Builder() {
   }, [route])
 
   const adopt = useCallback(
-    (name: string) => {
-      adopted.current = 'edit:' + name
+    (name: string, isSpawn?: boolean) => {
+      adopted.current = `edit:${name}?s=${isSpawn ? 1 : 0}`
       // The builder's own move after a first apply: not a navigation to guard.
-      navigate('/agents/' + encodeURIComponent(name), { replace: true, state: SKIP_GUARD })
+      const qs = isSpawn ? '?spawn=true' : ''
+      navigate('/agents/' + encodeURIComponent(name) + qs, { replace: true, state: SKIP_GUARD })
     },
     [navigate],
   )
   // Reopens the view from the runtime's copy (refresh), discarding local state.
   const reopen = useCallback((name: string) => setInst((prev) => ({ ...prev, id: prev.id + 1, name, template: '' })), [])
 
-  if (inst.name === '') return <NewAgent key={inst.id} template={inst.template} onAdopt={adopt} onReopen={reopen} />
-  return <LoadedAgent key={inst.id} name={inst.name} onAdopt={adopt} onReopen={reopen} />
+  if (inst.name === '') {
+    return (
+      <NewAgent
+        key={inst.id}
+        template={inst.template}
+        initialSpawn={initialSpawn}
+        initialProject={initialProject}
+        onAdopt={adopt}
+        onReopen={reopen}
+      />
+    )
+  }
+  return <LoadedAgent key={inst.id} name={inst.name} spawn={initialSpawn} onAdopt={adopt} onReopen={reopen} />
 }
 
 interface Handoff {
-  onAdopt: (name: string) => void
+  onAdopt: (name: string, isSpawn?: boolean) => void
   onReopen: (name: string) => void
 }
 
-function NewAgent({ template, onAdopt, onReopen }: Handoff & { template: string }) {
+function NewAgent({
+  template,
+  initialSpawn,
+  initialProject,
+  onAdopt,
+  onReopen,
+}: Handoff & { template: string; initialSpawn: boolean; initialProject: string }) {
   const catalog = useCatalog()
   // Resolved once: a later catalog reload must not reseed a form in progress.
   const [seed] = useState<Template | null>(() => (catalog.templates ?? []).find((tpl) => tpl.name === template) ?? null)
   const missing = template !== '' && !seed ? template : ''
-  return <BuilderView initialName="" initialDetail={null} template={seed} missingTemplate={missing} onAdopt={onAdopt} onReopen={onReopen} />
+  return (
+    <BuilderView
+      initialName=""
+      initialDetail={null}
+      initialSpawn={initialSpawn}
+      initialProject={initialProject}
+      template={seed}
+      missingTemplate={missing}
+      onAdopt={onAdopt}
+      onReopen={onReopen}
+    />
+  )
 }
 
-function LoadedAgent({ name, onAdopt, onReopen }: Handoff & { name: string }) {
+function LoadedAgent({ name, spawn, onAdopt, onReopen }: Handoff & { name: string; spawn: boolean }) {
   const client = useClient()
-  const { data, error, loading, reload } = useAsync((signal) => client.agent(name, signal), [client, name])
+  const { data, error, loading, reload } = useAsync((signal) => client.agent(name, signal, { spawn }), [client, name, spawn])
   if (!data) return <LoadState name={name} loading={loading} error={error} retry={() => reload()} />
   return <BuilderView initialName={name} initialDetail={data} template={null} missingTemplate="" onAdopt={onAdopt} onReopen={onReopen} />
 }
@@ -142,6 +173,8 @@ function discardPrompt() {
 function BuilderView({
   initialName,
   initialDetail,
+  initialSpawn = false,
+  initialProject = '',
   template,
   missingTemplate,
   onAdopt,
@@ -149,11 +182,14 @@ function BuilderView({
 }: Handoff & {
   initialName: string
   initialDetail: AgentDetail | null
+  initialSpawn?: boolean
+  initialProject?: string
   template: Template | null
   missingTemplate: string
 }) {
   const client = useClient()
   const catalog = useCatalog()
+  const { data: projects } = useAsync((signal) => client.projects(signal).catch(() => [] as StudioProject[]), [client])
   const runtime = useSession((s) => s.runtime)
   const isVirtualCell = runtime?.cell?.mode === 'virtual'
   const navigate = useNavigate()
@@ -167,9 +203,23 @@ function BuilderView({
   const [form, setForm] = useState<BuilderForm>(() => {
     const f = initialForm(initialName, initialDetail, template, catalog)
     if (f.name === '' && template?.name) f.name = template.name
+    if (!initialDetail) {
+      if (initialSpawn) f.spawn = true
+      if (initialProject) f.project = initialProject
+    }
     return f
   })
   const [loop, setLoop] = useState(() => lf(initialDetail ? initialDetail.loop : template?.loop))
+  const [loopFiles, setLoopFiles] = useState<Record<string, string> | null>(() =>
+    initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0 ? initialDetail.loop_files : null,
+  )
+  const [loopEntry, setLoopEntry] = useState<string>(() => initialDetail?.loop_entry || 'loop.ts')
+  const [activeFile, setActiveFile] = useState<string>(() => {
+    if (initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0) {
+      return initialDetail.loop_entry || Object.keys(initialDetail.loop_files).sort()[0]
+    }
+    return 'loop.ts'
+  })
   const [instructions, setInstructions] = useState(() => lf(initialDetail ? initialDetail.instructions : template?.instructions))
   // The YAML pane starts from the runtime's own rendering of the definition
   // and is only replaced by "Rebuild from form" or by typing in it.
@@ -273,11 +323,18 @@ function BuilderView({
   // Keyed by content so the extension is rebuilt exactly when the effective
   // list changes: that is what re-lints the loop the moment a box is toggled.
   const capsKey = effectiveCapabilities(form.capabilities, catalog).join('\n')
+  const activeLoopSrc = loopFiles ? (loopFiles[activeFile] ?? '') : loop
   const scriptOptions = useMemo<ScriptOptions>(
     // No selection and no deployment defaults: the effective list is unknown,
     // so capability checks are skipped rather than flagging every call.
-    () => ({ preludeVersion, capabilities: capsKey === '' ? null : capsKey.split('\n') }),
-    [preludeVersion, capsKey],
+    () => ({
+      preludeVersion,
+      capabilities: capsKey === '' ? null : capsKey.split('\n'),
+      requireLoop: !loopFiles || activeFile === loopEntry,
+      bundleFiles: loopFiles ?? undefined,
+      activeFile: loopFiles ? activeFile : undefined,
+    }),
+    [preludeVersion, capsKey, loopFiles, activeFile, loopEntry],
   )
   const support = useMemo(() => {
     try {
@@ -286,7 +343,7 @@ function BuilderView({
       return { extensions: [], failure: errorMessage(err) }
     }
   }, [scriptOptions])
-  const linted = useDebounced(loop, 220)
+  const linted = useDebounced(activeLoopSrc, 220)
   // Diagnostics are written in the language current when they are computed.
   const lang = useLang()
   const analysis = useMemo<{ diagnostics: ScriptDiagnostic[]; failure: string }>(() => {
@@ -337,7 +394,19 @@ function BuilderView({
     request.current = ctl
     const timer = setTimeout(() => ctl.abort(), 30_000)
     try {
-      const res = await client.validateAgent({ name: draft.name, agent_yaml: draft.yaml, loop, instructions }, ctl.signal)
+      const res = await client.validateAgent(
+        {
+          name: draft.name,
+          agent_yaml: draft.yaml,
+          loop: loopFiles ? (loopFiles[loopEntry] ?? loop) : loop,
+          loop_files: loopFiles ?? undefined,
+          loop_entry: loopFiles ? loopEntry : undefined,
+          instructions,
+          spawn: form.spawn,
+          project: form.project || undefined,
+        },
+        ctl.signal,
+      )
       if (!alive.current) return
       end()
       if (!res.ok) {
@@ -383,8 +452,12 @@ function BuilderView({
     try {
       res = await client.putAgent(draft.name, {
         agent_yaml: draft.yaml,
-        loop,
+        loop: loopFiles ? (loopFiles[loopEntry] ?? loop) : loop,
+        loop_files: loopFiles ?? undefined,
+        loop_entry: loopFiles ? loopEntry : undefined,
         instructions,
+        spawn: form.spawn,
+        project: form.project || undefined,
         apply: true,
         persist: isVirtualCell ? true : save,
         force,
@@ -401,7 +474,7 @@ function BuilderView({
     void useSession.getState().reloadCatalog()
     let fresh: AgentDetail | null = null
     try {
-      fresh = await client.agent(draft.name)
+      fresh = await client.agent(draft.name, undefined, { spawn: form.spawn })
     } catch {
       /* the header keeps the facts it had */
     }
@@ -417,7 +490,7 @@ function BuilderView({
     if (first) {
       setName(draft.name)
       setForm((f) => ({ ...f, name: draft.name }))
-      onAdopt(draft.name)
+      onAdopt(draft.name, form.spawn)
     }
     if (fresh) {
       setDetail(fresh)
@@ -497,7 +570,7 @@ function BuilderView({
   const remove = async () => {
     if (isNew || inFlight.current || deleting) return
     setDeleting(true)
-    const gone = await deleteSandclave(client, name)
+    const gone = await deleteSandclave(client, name, form.spawn)
     if (!alive.current) return
     setDeleting(false)
     if (gone) navigate('/agents', { state: SKIP_GUARD })
@@ -687,6 +760,7 @@ function BuilderView({
           capLabels={capLabels}
           skillLabels={skillLabels}
           onConfigureModel={() => navigate('/models')}
+          projects={projects ?? []}
         />
       </div>
 
@@ -698,11 +772,29 @@ function BuilderView({
             onChange={editLoop}
             extensions={support.extensions}
             diagnostics={analysis.diagnostics}
-            checking={linted !== loop}
+            checking={linted !== activeLoopSrc}
             failure={support.failure || analysis.failure}
             active={tab === 'loop'}
             onInsertDirective={insertDirective}
             onEnableCapability={enableCapability}
+            loopFiles={loopFiles}
+            loopEntry={loopEntry}
+            activeFile={activeFile}
+            onSelectFile={setActiveFile}
+            onChangeFiles={(nextFiles, nextActive, nextEntry) => {
+              setLoopFiles(nextFiles)
+              if (nextActive) setActiveFile(nextActive)
+              if (nextEntry) setLoopEntry(nextEntry)
+              if (nextFiles) {
+                const ent = nextEntry || loopEntry
+                if (ent in nextFiles) setLoop(nextFiles[ent])
+              }
+              markDirty()
+            }}
+            onChangeEntry={(ent) => {
+              setLoopEntry(ent)
+              markDirty()
+            }}
           />
         </div>
       )}

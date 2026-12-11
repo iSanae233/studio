@@ -27,6 +27,7 @@ import { NewAgentDialog } from '@/screens/NewAgentDialog'
 // The heavier screens load on first visit; the editors alone are most of the
 // bundle.
 const Builder = lazy(() => import('@/screens/Builder'))
+const Projects = lazy(() => import('@/screens/Projects'))
 const Playground = lazy(() => import('@/screens/Playground'))
 const Plugins = lazy(() => import('@/screens/Plugins'))
 const Channels = lazy(() => import('@/screens/Channels'))
@@ -278,6 +279,8 @@ export default function App() {
               {/* Creating has its own path so an agent may be called anything, "new" included. */}
               <Route path="/new-agent" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
               <Route path="/agents/:name" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
+              <Route path="/projects" element={<VisibleRoute id="projects"><Projects /></VisibleRoute>} />
+              <Route path="/projects/:project" element={<VisibleRoute id="projects"><Projects /></VisibleRoute>} />
               <Route path="/playground" element={<VisibleRoute id="playground"><Playground /></VisibleRoute>} />
               <Route path="/plugins" element={<VisibleRoute id="plugins"><Plugins /></VisibleRoute>} />
               <Route path="/channels" element={<VisibleRoute id="channels"><Channels /></VisibleRoute>} />

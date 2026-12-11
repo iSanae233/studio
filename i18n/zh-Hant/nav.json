@@ -8,6 +8,8 @@
   "nav.overview": "總覽",
   "nav.overviewHint": "執行個體狀態、作用中工作階段、代理、頻道與計數器",
   "nav.agents": "代理",
+  "nav.projects": "專案工作台",
+  "nav.projectsHint": "用於多檔案迴圈、代理、派生範本與共用套件的 IDE 工作台",
   "nav.agentsHint": "已設定的代理：建立、編輯、套用與刪除",
   "nav.playground": "遊樂場",
   "nav.playgroundHint": "與代理對話，即時查看追蹤",

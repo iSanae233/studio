@@ -9,6 +9,7 @@ import {
   Database,
   FileCog,
   FlaskConical,
+  FolderKanban,
   KeyRound,
   LayoutDashboard,
   Network,
@@ -49,6 +50,7 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { id: 'overview', labelKey: 'nav.overview', section: 'Home', icon: LayoutDashboard, path: '/overview', digit: 1, hintKey: 'nav.overviewHint' },
   { id: 'agents', labelKey: 'nav.agents', section: 'Build', icon: Bot, path: '/agents', digit: 2, hintKey: 'nav.agentsHint' },
+  { id: 'projects', labelKey: 'nav.projects', section: 'Build', icon: FolderKanban, path: '/projects', hintKey: 'nav.projectsHint' },
   { id: 'playground', labelKey: 'nav.playground', section: 'Build', icon: FlaskConical, path: '/playground', digit: 3, hintKey: 'nav.playgroundHint' },
   { id: 'plugins', labelKey: 'nav.plugins', section: 'Build', icon: Puzzle, path: '/plugins', hintKey: 'nav.pluginsHint' },
   { id: 'channels', labelKey: 'nav.channels', section: 'Connect', icon: Network, path: '/channels', digit: 4, hintKey: 'nav.channelsHint' },

@@ -1,0 +1,191 @@
+import type { AgentDetail, Catalog, Mtime } from '@/api/types'
+import { buildYAML, initialForm, type BuilderForm } from '../builder/model'
+
+export type ProjectTab =
+  | { id: string; kind: 'agent-config'; name: string; spawn: boolean }
+  | { id: string; kind: 'agent-loop'; name: string; spawn: boolean; file: string }
+  | { id: string; kind: 'agent-prompt'; name: string; spawn: boolean }
+  | { id: string; kind: 'package-file'; pkg: string; file: string }
+
+export type ProjectTabInput =
+  | { kind: 'agent-config'; name: string; spawn: boolean }
+  | { kind: 'agent-loop'; name: string; spawn: boolean; file: string }
+  | { kind: 'agent-prompt'; name: string; spawn: boolean }
+  | { kind: 'package-file'; pkg: string; file: string }
+
+export interface AgentDraft {
+  name: string
+  spawn: boolean
+  detail: AgentDetail | null
+  form: BuilderForm
+  loop: string
+  loopFiles: Record<string, string> | null
+  loopEntry: string
+  instructions: string
+  yaml: string
+  rawDirty: boolean
+  dirty: boolean
+  mtime: number
+}
+
+export interface PackageFileDraft {
+  pkg: string
+  file: string
+  source: string
+  mtime?: Mtime
+  dirty: boolean
+}
+
+export function agentDraftKey(name: string, spawn: boolean): string {
+  return `${spawn ? 'spawn' : 'agent'}:${name}`
+}
+
+export function packageDraftKey(pkg: string, file: string): string {
+  return `pkg:${pkg}:${file}`
+}
+
+export function tabId(tab: ProjectTabInput): string {
+  switch (tab.kind) {
+    case 'agent-config':
+      return `${agentDraftKey(tab.name, tab.spawn)}:config`
+    case 'agent-prompt':
+      return `${agentDraftKey(tab.name, tab.spawn)}:prompt`
+    case 'agent-loop':
+      return `${agentDraftKey(tab.name, tab.spawn)}:loop:${tab.file}`
+    case 'package-file':
+      return `pkg:${tab.pkg}:${tab.file}`
+  }
+}
+
+export function openTab(tabs: ProjectTab[], next: ProjectTabInput): { tabs: ProjectTab[]; activeId: string } {
+  const id = tabId(next)
+  if (tabs.some((t) => t.id === id)) {
+    return { tabs, activeId: id }
+  }
+  const full = { ...next, id } as ProjectTab
+  return { tabs: [...tabs, full], activeId: id }
+}
+
+export function closeTab(tabs: ProjectTab[], activeId: string, targetId: string): { tabs: ProjectTab[]; activeId: string } {
+  const idx = tabs.findIndex((t) => t.id === targetId)
+  if (idx < 0) return { tabs, activeId }
+  const nextTabs = tabs.filter((t) => t.id !== targetId)
+  if (activeId !== targetId) return { tabs: nextTabs, activeId }
+  const fallback = nextTabs[Math.min(idx, nextTabs.length - 1)]?.id ?? ''
+  return { tabs: nextTabs, activeId: fallback }
+}
+
+export type SaveBatchItem =
+  | { kind: 'package-file'; draft: PackageFileDraft }
+  | { kind: 'agent'; draft: AgentDraft }
+
+export function orderDirtyDrafts(agents: AgentDraft[], pkgFiles: PackageFileDraft[]): SaveBatchItem[] {
+  const out: SaveBatchItem[] = []
+  for (const pf of pkgFiles) {
+    if (pf.dirty) out.push({ kind: 'package-file', draft: pf })
+  }
+  const dirtyAgents = agents.filter((a) => a.dirty)
+  for (const a of dirtyAgents) {
+    if (a.spawn) out.push({ kind: 'agent', draft: a })
+  }
+  for (const a of dirtyAgents) {
+    if (!a.spawn) out.push({ kind: 'agent', draft: a })
+  }
+  return out
+}
+
+export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDraft {
+  const form = initialForm(detail.name, detail, null, catalog)
+  const loopFiles = detail.loop_files && Object.keys(detail.loop_files).length > 0 ? { ...detail.loop_files } : null
+  const loopEntry = detail.loop_entry || (loopFiles ? Object.keys(loopFiles).sort()[0] : 'loop.ts')
+  let yaml = detail.agent_yaml ?? ''
+  if (!yaml) {
+    try {
+      yaml = buildYAML(form, detail)
+    } catch {
+      yaml = ''
+    }
+  }
+  return {
+    name: detail.name,
+    spawn: detail.spawn,
+    detail,
+    form,
+    loop: detail.loop ?? '',
+    loopFiles,
+    loopEntry,
+    instructions: detail.instructions ?? '',
+    yaml,
+    rawDirty: false,
+    dirty: false,
+    mtime: detail.files?.mtime ?? 0,
+  }
+}
+
+export interface OrchestratorWorkerScaffold {
+  pkg: { name: string; file: string; source: string }
+  worker: {
+    name: string
+    spawn: true
+    model: string
+    loopFiles: Record<string, string>
+    loopEntry: string
+    instructions: string
+    capabilities: string[]
+  }
+  orchestrator: {
+    name: string
+    spawn: false
+    model: string
+    loopFiles: Record<string, string>
+    loopEntry: string
+    instructions: string
+    capabilities: string[]
+    canContact: string[]
+  }
+}
+
+export function buildOrchestratorWorkerScaffold(
+  projectName: string,
+  defaultModel: string,
+  preludeVersion = 2,
+): OrchestratorWorkerScaffold {
+  const v = preludeVersion > 0 ? preludeVersion : 2
+  const directive = `// af-prelude-version: ${v}`
+  const pkgName = `${projectName}_shared`
+  const workerName = `${projectName}_worker`
+  const leadName = `${projectName}_lead`
+
+  return {
+    pkg: {
+      name: pkgName,
+      file: 'protocol.ts',
+      source: `${directive}\nexport function formatTaskResult(task: string, output: string): string {\n  return \`[\${task}] \${output}\`\n}\n`,
+    },
+    worker: {
+      name: workerName,
+      spawn: true,
+      model: defaultModel,
+      loopEntry: 'loop.ts',
+      loopFiles: {
+        'lib/tasks.ts': `${directive}\n// af-import: ${pkgName}\nexport function runTask(prompt: string): string {\n  const res = llm.chat([{ role: 'user', content: prompt }])\n  return formatTaskResult('worker', res.text)\n}\n`,
+        'loop.ts': `${directive}\nimport { runTask } from './lib/tasks'\n\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  const reply = runTask(msg.text)\n  session.send({ text: reply })\n  session.exit()\n}\n`,
+      },
+      instructions: 'You are a focused worker sub-agent. Complete the assigned task concisely and return the result.',
+      capabilities: ['llm.chat'],
+    },
+    orchestrator: {
+      name: leadName,
+      spawn: false,
+      model: defaultModel,
+      loopEntry: 'loop.ts',
+      loopFiles: {
+        'lib/delegation.ts': `${directive}\nexport function delegateToWorker(prompt: string): string {\n  const child = agent.spawn('${workerName}', { task: prompt })\n  const reply = agent.request(child.address, { text: prompt })\n  return reply?.text ?? ''\n}\n`,
+        'loop.ts': `${directive}\nimport { delegateToWorker } from './lib/delegation'\n\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  const workerReply = delegateToWorker(msg.text)\n  const finalRes = llm.chat([\n    { role: 'user', content: \`User asked: \${msg.text}\\nWorker reported: \${workerReply}\` },\n  ])\n  session.send({ text: finalRes.text })\n}\n`,
+      },
+      instructions: 'You are the project lead orchestrator. Delegate focused sub-tasks to workers and synthesize the final answer.',
+      capabilities: ['llm.chat', 'agent.spawn', 'agent.request'],
+      canContact: [workerName],
+    },
+  }
+}

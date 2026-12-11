@@ -251,8 +251,8 @@ export class Client {
     return r.agents ?? []
   }
 
-  agent(name: string, signal?: AbortSignal): Promise<T.AgentDetail> {
-    return this.json('GET', '/admin/api/studio/agents/' + enc(name), undefined, signal)
+  agent(name: string, signal?: AbortSignal, opts?: { spawn?: boolean }): Promise<T.AgentDetail> {
+    return this.json('GET', `/admin/api/studio/agents/${enc(name)}${query({ spawn: opts?.spawn || undefined })}`, undefined, signal)
   }
 
   validateAgent(req: T.ValidateRequest, signal?: AbortSignal): Promise<T.ValidationResult> {
@@ -263,8 +263,34 @@ export class Client {
     return this.json('PUT', '/admin/api/studio/agents/' + enc(name), req, signal)
   }
 
-  deleteAgent(name: string, persist: boolean, force: boolean): Promise<T.ApplyResult> {
-    return this.json('DELETE', `/admin/api/studio/agents/${enc(name)}${query({ persist, force })}`)
+  deleteAgent(name: string, persist: boolean, force: boolean, spawn?: boolean): Promise<T.ApplyResult> {
+    return this.json('DELETE', `/admin/api/studio/agents/${enc(name)}${query({ persist, force, spawn: spawn || undefined })}`)
+  }
+
+  // ---- projects -------------------------------------------------------------
+
+  async projects(signal?: AbortSignal): Promise<T.StudioProject[]> {
+    const r = await this.json<{ projects: T.StudioProject[] | null }>('GET', '/admin/api/studio/projects', undefined, signal)
+    return r.projects ?? []
+  }
+
+  async project(name: string, signal?: AbortSignal): Promise<T.StudioProject> {
+    const r = await this.json<{ project: T.StudioProject }>('GET', '/admin/api/studio/projects/' + enc(name), undefined, signal)
+    return r.project
+  }
+
+  async createProject(req: T.StudioProjectRequest): Promise<T.StudioProject> {
+    const r = await this.json<{ project: T.StudioProject }>('POST', '/admin/api/studio/projects', req)
+    return r.project
+  }
+
+  async putProject(name: string, req: T.StudioProjectRequest): Promise<T.StudioProject> {
+    const r = await this.json<{ project: T.StudioProject }>('PUT', '/admin/api/studio/projects/' + enc(name), req)
+    return r.project
+  }
+
+  async deleteProject(name: string): Promise<void> {
+    await this.json('DELETE', '/admin/api/studio/projects/' + enc(name))
   }
 
   // ---- playground -----------------------------------------------------------

@@ -8,6 +8,8 @@
   "nav.overview": "Overview",
   "nav.overviewHint": "Instance health, live sessions, agents, channels and counters",
   "nav.agents": "Agents",
+  "nav.projects": "Projects",
+  "nav.projectsHint": "IDE workbench for multi-file loops, agents, spawn profiles, and shared packages",
   "nav.agentsHint": "Configured agents; create, edit, apply and delete",
   "nav.playground": "Playground",
   "nav.playgroundHint": "Chat with an agent and watch the live trace",

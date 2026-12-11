@@ -8,6 +8,8 @@
   "nav.overview": "概览",
   "nav.overviewHint": "实例状态、活跃会话、智能体、渠道和计数器",
   "nav.agents": "智能体",
+  "nav.projects": "项目工作台",
+  "nav.projectsHint": "用于多文件循环、智能体、派生模板和共享包的 IDE 工作台",
   "nav.agentsHint": "已配置的智能体：创建、编辑、应用和删除",
   "nav.playground": "演练场",
   "nav.playgroundHint": "与智能体对话，实时查看追踪",

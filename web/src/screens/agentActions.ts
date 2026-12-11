@@ -7,7 +7,7 @@ import { useSession } from '@/state/session'
 import { confirm, toast, toastError } from '@/state/ui'
 import { t } from '@/i18n'
 
-export async function deleteSandclave(client: Client, name: string): Promise<boolean> {
+export async function deleteSandclave(client: Client, name: string, spawn = false): Promise<boolean> {
   const ok = await confirm({
     title: t('agents.deleteTitle'),
     message: t('agents.deleteMessage', { name }),
@@ -17,7 +17,7 @@ export async function deleteSandclave(client: Client, name: string): Promise<boo
   if (!ok) return false
   let res
   try {
-    res = await client.deleteAgent(name, true, false)
+    res = await client.deleteAgent(name, true, false, spawn)
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 409) {
       toastError(err)
@@ -31,7 +31,7 @@ export async function deleteSandclave(client: Client, name: string): Promise<boo
     })
     if (!force) return false
     try {
-      res = await client.deleteAgent(name, true, true)
+      res = await client.deleteAgent(name, true, true, spawn)
     } catch (err2) {
       toastError(err2)
       return false

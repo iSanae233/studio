@@ -1,5 +1,6 @@
 import { hasMessage, t as i18n } from '@/i18n'
 import type { Local, Model } from './analysis'
+import { relativeImportCandidates } from './project'
 import {
   children,
   isKnownGlobal,
@@ -78,6 +79,22 @@ export function completionScope(m: Model, line: number, col: number): Completion
  */
 export function complete(m: Model | null | undefined, line: number, col: number): CompletionItem[] {
   if (!m) return []
+  if (m.bundleFiles && m.activeFile) {
+    const lineText = m.text.slice(m.text.starts[line] ?? 0, (m.text.starts[line] ?? 0) + col)
+    const impMatch = /(?:\/\/\s*af-import:\s*|from\s+['"]|import\s+['"])(\.[^'"\s]*)$/.exec(lineText)
+    if (impMatch) {
+      const typed = impMatch[1]
+      return relativeImportCandidates(m.activeFile, m.bundleFiles)
+        .filter((c) => c.spec.startsWith(typed))
+        .map((c) => ({
+          label: c.spec,
+          kind: 'module' as const,
+          detail: i18n('script.completion.relativeImport', { file: c.file }),
+          documentation: '',
+          insert: c.spec,
+        }))
+    }
+  }
   const scope = completionScope(m, line, col)
   const prefix = scope.prefix.toLowerCase()
   const path = scope.path
@@ -109,6 +126,15 @@ export function complete(m: Model | null | undefined, line: number, col: number)
       detail: i18n(localKindKey[l.kind] ?? 'script.hover.localVariable'),
       documentation: '',
       insert: l.name,
+    })
+  }
+  for (const sym of m.importedSymbols ?? []) {
+    add({
+      label: sym.name,
+      kind: sym.kind === 'function' ? 'function' : 'variable',
+      detail: `${sym.detail} (${i18n('script.completion.imported', { file: sym.fromFile })})`,
+      documentation: '',
+      insert: sym.kind === 'function' ? `${sym.name}($1)` : sym.name,
     })
   }
   for (const e of children('')) add(completionFromEntry(e))
@@ -230,7 +256,16 @@ export function hoverAtPosition(m: Model | null | undefined, line: number, col: 
   if (entry) return { ...range, markdown: entryMarkdown(entry), entry }
   const rootEntry = lookup(root)
   if (rootEntry) return { ...range, markdown: `**${parts.join('.')}**\n\n${entrySummary(rootEntry)}` }
-  if (m.globals.has(root)) return { ...range, markdown: `**${root}**\n\n${i18n('script.hover.chunkFunction')}` }
+  if (m.globals.has(root)) {
+    const imported = m.importedSymbols?.find((s) => s.name === root)
+    if (imported) {
+      return {
+        ...range,
+        markdown: `**${imported.detail}**\n\n${i18n('script.hover.importedFrom', { file: imported.fromFile })}`,
+      }
+    }
+    return { ...range, markdown: `**${root}**\n\n${i18n('script.hover.chunkFunction')}` }
+  }
   if (isKnownGlobal(root)) return { ...range, markdown: `**${root}**\n\n${i18n('script.hover.stdlib')}` }
   return null
 }

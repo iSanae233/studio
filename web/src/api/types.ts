@@ -57,6 +57,9 @@ export interface AgentRow {
   name: string
   model: string
   loop: string
+  loop_mode?: 'file' | 'dir' | 'ref'
+  loop_file_count?: number
+  project?: string
   spawn: boolean
   persistent: boolean
   capabilities: string[] | null
@@ -65,6 +68,7 @@ export interface AgentRow {
 }
 
 export interface AgentJSON {
+  project?: string
   loop: string
   model: string
   history_budget: number
@@ -95,6 +99,11 @@ export interface AgentFiles {
   instructions_path: string
   managed: boolean
   mtime?: number
+  loop_mode?: string
+  loop_entry?: string
+  loop_files?: string[]
+  spawn?: boolean
+  project?: string
 }
 
 export interface AgentDetail {
@@ -104,11 +113,15 @@ export interface AgentDetail {
   agent_yaml: string
   agent: AgentJSON
   loop: string
+  loop_mode?: 'file' | 'dir' | 'ref'
+  loop_entry?: string
+  loop_files?: Record<string, string>
   instructions: string
   files: AgentFiles
   persisted: boolean
   spawn: boolean
   persistent: boolean
+  project?: string
   model: string
   capabilities: string[] | null
   skills: string[] | null
@@ -238,6 +251,8 @@ export interface LoopTestRequest {
   yaml: string
   agent?: string
   loop_source?: string
+  loop_files?: Record<string, string>
+  loop_entry?: string
   instructions?: string
   model?: string
 }
@@ -268,7 +283,11 @@ export interface ChatRequest {
 export interface AgentRequest {
   agent_yaml: string
   loop: string
+  loop_files?: Record<string, string>
+  loop_entry?: string
   instructions: string
+  spawn?: boolean
+  project?: string
   apply: boolean
   persist: boolean
   force: boolean
@@ -279,7 +298,28 @@ export interface ValidateRequest {
   name: string
   agent_yaml: string
   loop: string
+  loop_files?: Record<string, string>
+  loop_entry?: string
   instructions: string
+  spawn?: boolean
+  project?: string
+}
+
+export interface StudioProject {
+  name: string
+  description?: string
+  packages: string[]
+  prompts: string[]
+  agents: string[]
+  spawn_profiles: string[]
+  updated_at?: number
+}
+
+export interface StudioProjectRequest {
+  name?: string
+  description?: string
+  packages?: string[]
+  prompts?: string[]
 }
 
 /** A gateway channel. Secrets are write-only: has_* says one is stored. */

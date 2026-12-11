@@ -22,6 +22,8 @@ export const NAME_INVALID = 'builder.nameInvalid'
 
 export interface BuilderForm {
   name: string
+  project: string
+  spawn: boolean
   /** '' is "default (per call)". */
   model: string
   /** '' means nothing is selected; the key is then left out. */
@@ -198,6 +200,8 @@ export function initialForm(name: string, detail: AgentDetail | null, tpl: Templ
   const netInline = ag.net_inline && Object.keys(ag.net_inline).length > 0 ? ag.net_inline : null
   return {
     name,
+    project: detail?.project ?? ag.project ?? '',
+    spawn: detail?.spawn ?? false,
     model: ag.model ?? '',
     safety,
     history: String(ag.history_budget || 6000),
@@ -230,12 +234,13 @@ export function buildYAML(form: BuilderForm, detail: AgentDetail | null): string
   const name = form.name.trim()
   let loopRef = name === '' ? './agent.ts' : `./${name}.ts`
   if (detail?.agent?.loop) loopRef = detail.agent.loop
+  if (form.project.trim() !== '') write('project', form.project.trim())
   write('loop', loopRef)
   if (form.model !== '' && form.model !== DEFAULT_MODEL_OPTION) write('model', form.model)
   if (form.safety !== '') write('safety', form.safety)
   const budget = atoi(form.history.trim())
   if (budget !== null && budget > 0) write('history_budget', budget)
-  if (form.persistent) write('persistent', true)
+  if (form.persistent && !form.spawn) write('persistent', true)
   if (form.capabilities.length > 0) write('capabilities', form.capabilities)
   if (form.skills.length > 0) write('skills', form.skills)
   const contacts = splitList(form.canContact)

@@ -2,7 +2,7 @@
 // `patch`, which is what marks the builder dirty.
 import { useState } from 'react'
 import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Section, Select, Textarea, type Option } from '@/components/ui'
-import type { Catalog } from '@/api/types'
+import type { Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
 import {
   AGENT_NAME_RE,
@@ -62,6 +62,7 @@ export function ConfigTab({
   capLabels,
   skillLabels,
   onConfigureModel,
+  projects,
 }: {
   form: BuilderForm
   patch: (p: Partial<BuilderForm>) => void
@@ -74,6 +75,7 @@ export function ConfigTab({
   capLabels: string[]
   skillLabels: string[]
   onConfigureModel?: () => void
+  projects?: StudioProject[]
 }) {
   const [draftNums, setDraftNums] = useState<Record<string, string>>({})
   const models = catalog.models ?? []
@@ -93,6 +95,15 @@ export function ConfigTab({
   const extrasBad = extrasError(form.extras)
   const extrasObj = parseExtrasObject(form.extras)
   const starterSettings = matchingTemplateSettings(catalog, extrasObj)
+  const projectOptions: Option[] = [{ value: '', label: t('builder.projectUnassigned') }]
+  for (const p of projects ?? []) projectOptions.push({ value: p.name, label: p.name })
+  if (form.project !== '' && !(projects ?? []).some((p) => p.name === form.project)) {
+    projectOptions.push({ value: form.project, label: form.project })
+  }
+  const kindOptions: Option[] = [
+    { value: 'agent', label: t('builder.kindAgent') },
+    { value: 'spawn', label: t('builder.kindSpawn') },
+  ]
   const caps = effectiveCapabilities(form.capabilities, catalog)
   const memoryNeedsCap = form.memory !== '' && caps.length > 0 && !caps.includes('memory')
 
@@ -137,6 +148,17 @@ export function ConfigTab({
           </Field>
           <Field label={t('builder.model')}>
             <Select value={form.model} onChange={(model) => patch({ model })} options={modelOptions} />
+          </Field>
+          <Field label={t('builder.projectLabel')}>
+            <Select value={form.project} onChange={(project) => patch({ project })} options={projectOptions} />
+          </Field>
+          <Field label={t('builder.kindLabel')}>
+            <Select
+              value={form.spawn ? 'spawn' : 'agent'}
+              disabled={!isNew}
+              onChange={(v) => patch({ spawn: v === 'spawn', persistent: v === 'spawn' ? false : form.persistent })}
+              options={kindOptions}
+            />
           </Field>
           <Field label={t('builder.safetyProfile')}>
             <Select
@@ -306,9 +328,11 @@ export function ConfigTab({
                 </Field>
               </>
             )}
-            <div className="col-span-2 pt-1">
-              <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
-            </div>
+            {!form.spawn && (
+              <div className="col-span-2 pt-1">
+                <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
+              </div>
+            )}
           </div>
           <Field label={t('builder.extras')} error={extrasBad || undefined}>
             <Textarea mono rows={3} value={form.extras} invalid={extrasBad !== ''} onChange={(e) => patch({ extras: e.target.value })} />

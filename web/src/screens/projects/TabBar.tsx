@@ -1,0 +1,86 @@
+import { FileCode2, FileText, Package, Settings2, X } from 'lucide-react'
+import { cx } from '@/components/ui'
+import { t } from '@/i18n'
+import { agentDraftKey, packageDraftKey, type AgentDraft, type PackageFileDraft, type ProjectTab } from './model'
+
+function tabLabel(tab: ProjectTab): string {
+  switch (tab.kind) {
+    case 'agent-config':
+      return `${tab.name}/config`
+    case 'agent-prompt':
+      return `${tab.name}/instructions`
+    case 'agent-loop':
+      return `${tab.name}/${tab.file}`
+    case 'package-file':
+      return `${tab.pkg}/${tab.file}`
+  }
+}
+
+function TabIcon({ kind }: { kind: ProjectTab['kind'] }) {
+  switch (kind) {
+    case 'agent-config':
+      return <Settings2 className="size-3.5 shrink-0" />
+    case 'agent-prompt':
+      return <FileText className="size-3.5 shrink-0" />
+    case 'agent-loop':
+      return <FileCode2 className="size-3.5 shrink-0" />
+    case 'package-file':
+      return <Package className="size-3.5 shrink-0" />
+  }
+}
+
+export function TabBar({
+  tabs,
+  activeId,
+  drafts,
+  pkgDrafts,
+  onSelect,
+  onClose,
+}: {
+  tabs: ProjectTab[]
+  activeId: string
+  drafts: Record<string, AgentDraft>
+  pkgDrafts: Record<string, PackageFileDraft>
+  onSelect: (id: string) => void
+  onClose: (id: string) => void
+}) {
+  if (tabs.length === 0) return null
+  return (
+    <div className="flex h-9 shrink-0 items-center overflow-x-auto border-b border-line bg-surface/30">
+      {tabs.map((tab) => {
+        const active = tab.id === activeId
+        const dirty =
+          tab.kind === 'package-file'
+            ? !!pkgDrafts[packageDraftKey(tab.pkg, tab.file)]?.dirty
+            : !!drafts[agentDraftKey(tab.name, tab.spawn)]?.dirty
+        return (
+          <div
+            key={tab.id}
+            className={cx(
+              'group flex h-full shrink-0 items-center gap-1.5 border-r border-line px-3 text-xs',
+              active ? 'bg-bg font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+            )}
+          >
+            <button
+              type="button"
+              onClick={() => onSelect(tab.id)}
+              className="flex items-center gap-1.5 focus-visible:outline-none"
+            >
+              <TabIcon kind={tab.kind} />
+              <span className="font-mono">{tabLabel(tab)}</span>
+              {dirty && <span className="size-1.5 rounded-full bg-accent" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onClose(tab.id)}
+              aria-label={t('common.close')}
+              className="ml-1 rounded p-0.5 text-faint opacity-60 hover:bg-hover hover:text-text group-hover:opacity-100"
+            >
+              <X className="size-3" />
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

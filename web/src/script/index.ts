@@ -29,5 +29,6 @@ export {
 } from './api'
 
 export { analyzeSource, type AnalysisContext, type AnalysisResult, type Local, type Model } from './analysis'
+export { analyzeBundleImports, relativeImportCandidates, resolveRelativeImport, type ImportedSymbol } from './project'
 export { lex } from './lexer'
 export type { Diagnostic, Position, Token } from './token'

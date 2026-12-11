@@ -10,6 +10,7 @@ import {
   unavailableGlobals,
 } from './api'
 import { lex, type Span } from './lexer'
+import { analyzeBundleImports, type ImportedSymbol } from './project'
 import {
   RuneText,
   SeverityError,
@@ -40,6 +41,9 @@ export interface AnalysisContext {
    * false for support chunks, shared packages, and safety filters.
    */
   requireLoop?: boolean
+  /** Optional multi-file bundle map and active file path for relative imports. */
+  bundleFiles?: Record<string, string>
+  activeFile?: string
 }
 
 export type LocalKind = 'local' | 'param' | 'loop' | 'function'
@@ -64,6 +68,9 @@ export interface Model {
   comments: Span[]
   locals: Local[]
   globals: Set<string>
+  importedSymbols?: ImportedSymbol[]
+  bundleFiles?: Record<string, string>
+  activeFile?: string
 }
 
 /** A full analysis of one document. */
@@ -325,13 +332,25 @@ export function analyzeSource(src: string, ctx: AnalysisContext): AnalysisResult
     comments,
     locals: [],
     globals: new Set(),
+    bundleFiles: ctx.bundleFiles,
+    activeFile: ctx.activeFile,
+  }
+
+  let importDiags: Diagnostic[] = []
+  if (ctx.bundleFiles && ctx.activeFile) {
+    const bundleInfo = analyzeBundleImports(src, ctx.activeFile, ctx.bundleFiles)
+    importDiags = bundleInfo.diagnostics
+    model.importedSymbols = bundleInfo.importedSymbols
+    for (const sym of bundleInfo.importedSymbols) {
+      model.globals.add(sym.name)
+    }
   }
 
   const analyzer = new Analyzer(tokens, braceEnds, header.hasImport, ctx, model)
   analyzer.collectDeclarations()
   analyzer.analyzeRefs()
 
-  let diags = [...lexDiags, ...header.diags, ...structDiags, ...analyzer.diags]
+  let diags = [...lexDiags, ...header.diags, ...structDiags, ...importDiags, ...analyzer.diags]
   if (ctx.requireLoop !== false) {
     diags.push(...analyzer.entryPointDiagnostics())
   }

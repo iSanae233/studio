@@ -1,0 +1,265 @@
+import { useState } from 'react'
+import {
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  FileCode2,
+  FileText,
+  Folder,
+  FolderOpen,
+  Package,
+  Plus,
+  Settings2,
+  Sparkles,
+  Star,
+} from 'lucide-react'
+import type { AgentRow, ScriptPackage } from '@/api/types'
+import { IconButton, cx } from '@/components/ui'
+import { t } from '@/i18n'
+import { buildFileTree, type FileTreeNode } from '../builder/loopFiles'
+import { agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput } from './model'
+
+export function Explorer({
+  agents,
+  spawns,
+  packages,
+  drafts,
+  pkgDrafts,
+  activeTabId,
+  onSelectTab,
+  onNewAgent,
+  onNewSpawn,
+  onNewLoopFile,
+  onNewPackage,
+  onNewPackageFile,
+}: {
+  agents: AgentRow[]
+  spawns: AgentRow[]
+  packages: ScriptPackage[]
+  drafts: Record<string, AgentDraft>
+  pkgDrafts: Record<string, PackageFileDraft>
+  activeTabId: string
+  onSelectTab: (tab: ProjectTabInput) => void
+  onNewAgent: () => void
+  onNewSpawn: () => void
+  onNewLoopFile: (name: string, spawn: boolean) => void
+  onNewPackage: () => void
+  onNewPackageFile: (pkg: string) => void
+}) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const toggle = (k: string) => setExpanded((prev) => ({ ...prev, [k]: !prev[k] }))
+  const isOpen = (k: string, def = true) => (k in expanded ? expanded[k] : def)
+
+  const renderLoopTree = (
+    name: string,
+    spawn: boolean,
+    nodes: FileTreeNode[],
+    entry: string,
+    depth = 0,
+  ) =>
+    nodes.map((node) => {
+      if (node.isDir) {
+        const dirKey = `dir:${agentDraftKey(name, spawn)}:${node.path}`
+        const open = isOpen(dirKey, true)
+        return (
+          <div key={dirKey}>
+            <button
+              type="button"
+              onClick={() => toggle(dirKey)}
+              style={{ paddingLeft: `${28 + depth * 12}px` }}
+              className="flex h-6 w-full items-center gap-1 pr-2 text-left text-xs text-muted hover:bg-hover hover:text-text"
+            >
+              {open ? <ChevronDown className="size-3 shrink-0" /> : <ChevronRight className="size-3 shrink-0" />}
+              {open ? <FolderOpen className="size-3.5 shrink-0 text-accent" /> : <Folder className="size-3.5 shrink-0 text-accent" />}
+              <span className="truncate font-mono">{node.name}</span>
+            </button>
+            {open && node.children && renderLoopTree(name, spawn, node.children, entry, depth + 1)}
+          </div>
+        )
+      }
+      const tid = tabId({ kind: 'agent-loop', name, spawn, file: node.path })
+      const active = activeTabId === tid
+      const isEntry = node.path === entry
+      return (
+        <button
+          key={tid}
+          type="button"
+          onClick={() => onSelectTab({ kind: 'agent-loop', name, spawn, file: node.path })}
+          style={{ paddingLeft: `${32 + depth * 12}px` }}
+          className={cx(
+            'flex h-6 w-full items-center gap-1.5 pr-2 text-left text-xs',
+            active ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+          )}
+        >
+          <FileCode2 className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate font-mono">{node.name}</span>
+          {isEntry && <Star className="size-3 shrink-0 fill-current text-accent" />}
+        </button>
+      )
+    })
+
+  const renderMember = (row: AgentRow, spawn: boolean) => {
+    const key = agentDraftKey(row.name, spawn)
+    const open = isOpen(key, false)
+    const draft = drafts[key]
+    const dirty = !!draft?.dirty
+    const loopFiles = draft?.loopFiles
+    const loopEntry = draft?.loopEntry || 'loop.ts'
+
+    const cfgId = tabId({ kind: 'agent-config', name: row.name, spawn })
+    const promptId = tabId({ kind: 'agent-prompt', name: row.name, spawn })
+
+    return (
+      <div key={key}>
+        <div className="group flex h-7 items-center gap-1 px-2 hover:bg-hover">
+          <button
+            type="button"
+            onClick={() => {
+              toggle(key)
+              if (!draft) onSelectTab({ kind: 'agent-config', name: row.name, spawn })
+            }}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-text focus-visible:outline-none"
+          >
+            {open ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
+            {spawn ? <Sparkles className="size-3.5 shrink-0 text-accent" /> : <Bot className="size-3.5 shrink-0 text-accent" />}
+            <span className="truncate">{row.name}</span>
+            {dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" />}
+          </button>
+          <IconButton
+            icon={Plus}
+            label={t('projects.addLoopFile')}
+            onClick={() => onNewLoopFile(row.name, spawn)}
+          />
+        </div>
+        {open && (
+          <div className="pb-1">
+            <button
+              type="button"
+              onClick={() => onSelectTab({ kind: 'agent-config', name: row.name, spawn })}
+              className={cx(
+                'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
+                activeTabId === cfgId ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+              )}
+            >
+              <Settings2 className="size-3.5 shrink-0" />
+              <span className="truncate font-mono">{t('projects.configFile')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectTab({ kind: 'agent-prompt', name: row.name, spawn })}
+              className={cx(
+                'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
+                activeTabId === promptId ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+              )}
+            >
+              <FileText className="size-3.5 shrink-0" />
+              <span className="truncate font-mono">{t('projects.instructionsFile')}</span>
+            </button>
+            {loopFiles && Object.keys(loopFiles).length > 0 ? (
+              renderLoopTree(row.name, spawn, buildFileTree(loopFiles), loopEntry)
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })}
+                className={cx(
+                  'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
+                  activeTabId === tabId({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })
+                    ? 'bg-tone-accent/60 font-medium text-text'
+                    : 'text-muted hover:bg-hover hover:text-text',
+                )}
+              >
+                <FileCode2 className="size-3.5 shrink-0" />
+                <span className="truncate font-mono">{t('projects.loopFile')}</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex h-full flex-col overflow-y-auto bg-surface/30 py-2">
+      {/* Agents */}
+      <div className="mb-2">
+        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <span>{t('projects.sectionAgents')}</span>
+          <IconButton icon={Plus} label={t('projects.newAgent')} onClick={onNewAgent} />
+        </div>
+        {agents.length === 0 ? (
+          <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
+        ) : (
+          agents.map((a) => renderMember(a, false))
+        )}
+      </div>
+
+      {/* Spawn Profiles */}
+      <div className="mb-2">
+        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <span>{t('projects.sectionSpawns')}</span>
+          <IconButton icon={Plus} label={t('projects.newSpawn')} onClick={onNewSpawn} />
+        </div>
+        {spawns.length === 0 ? (
+          <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
+        ) : (
+          spawns.map((s) => renderMember(s, true))
+        )}
+      </div>
+
+      {/* Shared Packages */}
+      <div>
+        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+          <span>{t('projects.sectionPackages')}</span>
+          <IconButton icon={Plus} label={t('projects.newPackage')} onClick={onNewPackage} />
+        </div>
+        {packages.length === 0 ? (
+          <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
+        ) : (
+          packages.map((pkg) => {
+            const pkey = `pkg:${pkg.name}`
+            const open = isOpen(pkey, false)
+            return (
+              <div key={pkey}>
+                <div className="flex h-7 items-center gap-1 px-2 hover:bg-hover">
+                  <button
+                    type="button"
+                    onClick={() => toggle(pkey)}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-text focus-visible:outline-none"
+                  >
+                    {open ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
+                    <Package className="size-3.5 shrink-0 text-accent" />
+                    <span className="truncate font-mono">{pkg.name}</span>
+                  </button>
+                  <IconButton icon={Plus} label={t('projects.addPackageFile')} onClick={() => onNewPackageFile(pkg.name)} />
+                </div>
+                {open && (
+                  <div className="pb-1">
+                    {(pkg.files ?? []).map((f) => {
+                      const tid = tabId({ kind: 'package-file', pkg: pkg.name, file: f.path })
+                      const d = pkgDrafts[packageDraftKey(pkg.name, f.path)]
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          onClick={() => onSelectTab({ kind: 'package-file', pkg: pkg.name, file: f.path })}
+                          className={cx(
+                            'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
+                            activeTabId === tid ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+                          )}
+                        >
+                          <FileCode2 className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate font-mono">{f.path}</span>
+                          {d?.dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}

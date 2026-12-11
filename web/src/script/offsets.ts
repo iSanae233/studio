@@ -35,6 +35,9 @@ export interface ScriptOptions {
    * false for support chunks, shared packages, and safety filters.
    */
   requireLoop?: boolean
+  /** Optional multi-file bundle map and active file path for relative imports. */
+  bundleFiles?: Record<string, string>
+  activeFile?: string
 }
 
 const severityNames: Record<SeverityLevel, Severity> = { 1: 'error', 2: 'warning', 3: 'info', 4: 'hint' }
@@ -45,12 +48,21 @@ export function contextFor(opts: ScriptOptions): AnalysisContext {
     preludeVersion: opts.preludeVersion > 0 ? opts.preludeVersion : 2,
     capabilities: opts.capabilities ?? null,
     requireLoop: opts.requireLoop ?? true,
+    bundleFiles: opts.bundleFiles,
+    activeFile: opts.activeFile,
   }
 }
 
 /** A cache key for a context; unknown capabilities and an empty list differ. */
 export function contextKey(ctx: AnalysisContext): string {
-  return `${ctx.preludeVersion}|${ctx.capabilities ? 'caps:' + ctx.capabilities.join('\u0000') : 'unknown'}|loop:${ctx.requireLoop !== false ? 1 : 0}`
+  let bundleKey = ''
+  if (ctx.bundleFiles && ctx.activeFile) {
+    const keys = Object.keys(ctx.bundleFiles).sort()
+    bundleKey =
+      `|af:${ctx.activeFile}|bf:` +
+      keys.map((k) => `${k}:${ctx.bundleFiles![k].length}:${ctx.bundleFiles![k].slice(0, 24)}`).join(',')
+  }
+  return `${ctx.preludeVersion}|${ctx.capabilities ? 'caps:' + ctx.capabilities.join('\u0000') : 'unknown'}|loop:${ctx.requireLoop !== false ? 1 : 0}${bundleKey}`
 }
 
 const recent: { source: string; key: string; result: AnalysisResult }[] = []
