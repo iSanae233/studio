@@ -320,6 +320,23 @@ describe('Studio Telegram test & Event Center client APIs', () => {
     expect(trace.session).toBe('group_bot|telegram:-1001')
     expect(trace.events[0].kind).toBe('turn.skip')
     expect(String(mockFetch.mock.calls[1][0])).toContain('/admin/api/studio/session-trace?session=group_bot')
+
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          ok: true,
+          session: 'group_bot|telegram:-1001',
+          turn: 'turn-42',
+          events: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    const turnTrace = await client.studioSessionTrace('group_bot|telegram:-1001', undefined, 'turn-42')
+    expect(turnTrace.turn).toBe('turn-42')
+    expect(String(mockFetch.mock.calls[2][0])).toBe(
+      'http://127.0.0.1:8080/admin/api/studio/session-trace?session=group_bot%7Ctelegram%3A-1001&turn=turn-42',
+    )
   })
 
   it('calls POST /admin/api/studio/channels/qq/test and unwraps QQ bot info', async () => {

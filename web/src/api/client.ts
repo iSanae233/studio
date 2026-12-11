@@ -446,9 +446,9 @@ export class Client {
     return r.events ?? []
   }
 
-  /** Reads buffered execution trace events for any runtime session key. */
-  studioSessionTrace(session: string, signal?: AbortSignal): Promise<T.SessionTraceResponse> {
-    return this.json('GET', `/admin/api/studio/session-trace${query({ session })}`, undefined, signal)
+  /** Reads buffered execution trace events for any runtime session key (optionally scoped to one turn). */
+  studioSessionTrace(session: string, signal?: AbortSignal, turn?: string): Promise<T.SessionTraceResponse> {
+    return this.json('GET', `/admin/api/studio/session-trace${query({ session, turn })}`, undefined, signal)
   }
 
   // ---- models ---------------------------------------------------------------

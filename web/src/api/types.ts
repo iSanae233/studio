@@ -1182,6 +1182,7 @@ export interface StudioEvent {
   user_uuid?: string
   agent: string
   session_id?: string
+  turn?: string
   type?: string
   text?: string
   text_bytes?: number
@@ -1204,6 +1205,7 @@ export interface StudioEventFilter {
 export interface SessionTraceResponse {
   ok: boolean
   session: string
+  turn?: string
   events: TraceEvent[]
 }
 

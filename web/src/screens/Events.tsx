@@ -23,6 +23,7 @@ import { hasMessage, t } from '@/i18n'
 import { localDateTime } from '@/lib/format'
 import { useDebounced, useScreenActions } from '@/lib/hooks'
 import { useClient } from '@/state/session'
+import { eventTurnId, filterTraceForTurn } from './events/model'
 
 const OUTCOME_TONE: Record<StudioEventOutcome, Tone> = {
   answered: 'success',
@@ -80,6 +81,7 @@ export default function Events() {
   const [trace, setTrace] = useState<TraceEvent[]>([])
   const [traceLoading, setTraceLoading] = useState(false)
   const [traceError, setTraceError] = useState('')
+  const [traceNonce, setTraceNonce] = useState(0)
 
   const navigate = useNavigate()
   const mounted = useRef(true)
@@ -160,9 +162,15 @@ export default function Events() {
     }
   }, [autoRefresh, pollBlocked, loadEvents])
 
-  useScreenActions({ refresh: () => void loadEvents(true) })
+  const refreshManual = useCallback(() => {
+    setTraceNonce((n) => n + 1)
+    void loadEvents(true)
+  }, [loadEvents])
+
+  useScreenActions({ refresh: refreshManual })
 
   const selectedSession = selected?.session_id ?? ''
+  const selectedTurn = eventTurnId(selected)
   const selectedHasTrace = selected?.has_trace ?? false
 
   useEffect(() => {
@@ -176,10 +184,10 @@ export default function Events() {
     const ac = new AbortController()
     setTraceLoading(true)
     client
-      .studioSessionTrace(selectedSession, ac.signal)
+      .studioSessionTrace(selectedSession, ac.signal, selectedTurn || undefined)
       .then((res) => {
         if (!mounted.current || traceGen.current !== gen || ac.signal.aborted) return
-        setTrace(res.events ?? [])
+        setTrace(filterTraceForTurn(res.events ?? [], selectedTurn))
       })
       .catch((err) => {
         if (!mounted.current || traceGen.current !== gen || ac.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
@@ -189,7 +197,7 @@ export default function Events() {
         if (mounted.current && traceGen.current === gen) setTraceLoading(false)
       })
     return () => ac.abort()
-  }, [client, selectedSession, selectedHasTrace])
+  }, [client, selectedSession, selectedTurn, selectedHasTrace, traceNonce])
 
   const off = featureOff(error)
   const outcomeOptions = [
@@ -214,7 +222,7 @@ export default function Events() {
           >
             {autoRefresh ? t('events.pauseAuto') : t('events.autoRefresh')}
           </Button>
-          <Button icon={RotateCw} loading={refreshing} onClick={() => void loadEvents(true)}>
+          <Button icon={RotateCw} loading={refreshing} onClick={refreshManual}>
             {t('common.refresh')}
           </Button>
         </>
@@ -377,7 +385,14 @@ export default function Events() {
                     </div>
 
                     <div>
-                      <div className="mb-1.5 text-xs font-semibold text-faint">{t('events.traceHeading')}</div>
+                      <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-faint">
+                        <span>{t('events.traceHeading')}</span>
+                        {selectedTurn && (
+                          <span className="truncate pl-2 font-mono font-normal text-faint" title={selectedTurn}>
+                            {selectedTurn}
+                          </span>
+                        )}
+                      </div>
                       {!selected.session_id || !selected.has_trace ? (
                         <div className="rounded-ctl border border-line/70 px-3 py-2 text-xs text-muted">
                           {t('events.noTraceForEvent')}
@@ -388,7 +403,7 @@ export default function Events() {
                         <Banner tone="danger">{traceError}</Banner>
                       ) : trace.length === 0 ? (
                         <div className="rounded-ctl border border-line/70 px-3 py-2 text-xs text-muted">
-                          {t('events.traceEmpty')}
+                          {selectedTurn ? t('events.traceEmptyTurn') : t('events.traceEmpty')}
                         </div>
                       ) : (
                         <div className="flex flex-col gap-1.5">

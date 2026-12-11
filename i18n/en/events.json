@@ -33,6 +33,7 @@
   "events.noTraceForEvent": "No trace ring is buffered for this event (for example, allowlist drops happen before a session starts).",
   "events.traceLoading": "Loading session trace…",
   "events.traceEmpty": "No trace events recorded yet for this session.",
+  "events.traceEmptyTurn": "No trace events are buffered for this turn (it may have aged out of the trace ring).",
   "events.redactedBytes": "{n} bytes (metadata journal)",
   "events.direction.in": "inbound",
   "events.direction.out": "outbound",

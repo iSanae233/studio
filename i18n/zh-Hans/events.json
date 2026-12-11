@@ -33,6 +33,7 @@
   "events.noTraceForEvent": "该事件没有对应的会话追踪环（例如白名单丢弃发生在进入会话前）。",
   "events.traceLoading": "正在加载会话轨迹…",
   "events.traceEmpty": "该会话暂未记录执行轨迹。",
+  "events.traceEmptyTurn": "未找到该轮次的执行轨迹（可能已超出轨迹缓冲区容量）。",
   "events.redactedBytes": "{n} 字节（仅元数据审计）",
   "events.direction.in": "入站",
   "events.direction.out": "出站",

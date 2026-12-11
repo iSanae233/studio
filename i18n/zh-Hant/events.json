@@ -33,6 +33,7 @@
   "events.noTraceForEvent": "此事件沒有對應的工作階段追蹤環（例如允許清單捨棄發生於進入工作階段前）。",
   "events.traceLoading": "正在載入工作階段軌跡…",
   "events.traceEmpty": "此工作階段尚未記錄執行軌跡。",
+  "events.traceEmptyTurn": "找不到此輪次的執行軌跡（可能已超出軌跡緩衝區容量）。",
   "events.redactedBytes": "{n} 位元組（僅中繼資料稽核）",
   "events.direction.in": "入站",
   "events.direction.out": "出站",
