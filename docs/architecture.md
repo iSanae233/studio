@@ -256,7 +256,7 @@ validator refuses a log-plane directory there. Retention stays per plane:
 ### Invariants a deployment has to keep
 
 - **Route handlers keep their state in the store, not in script globals.** The router is
-  one Goja VM per process, and whichever instance receives an inbound runs it
+  one QuickJS-NG service VM per process, and whichever instance receives an inbound runs it
   — so a handler that remembers anything in a module global gives each instance its
   own answer, and a restart forgets. `router.state.*` is the place for it
   instead: durable, deployment-wide, the same value on every instance, and it

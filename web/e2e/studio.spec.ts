@@ -33,7 +33,7 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     expect(errors).toEqual([])
   })
 
-  test('builder renders TypeScript editor with inline Goja diagnostics', async ({ page }) => {
+  test('builder renders TypeScript editor with inline QuickJS-NG diagnostics', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
@@ -43,7 +43,7 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
 
     await page.getByRole('tab', { name: 'Loop' }).click()
     await expect(page.getByRole('heading', { name: 'Loop (TypeScript)' })).toBeVisible()
-    await expect(page.getByText('TypeScript (Goja) · inline diagnostics')).toBeVisible()
+    await expect(page.getByText('TypeScript (QuickJS-NG) · inline diagnostics')).toBeVisible()
     await expect(page.locator('.cm-content')).toContainText('llm.chat')
     await expect(page.getByText(/Ln \d+, Col \d+\s+·\s+(TypeScript|TS)\s+·/i)).toBeVisible()
     expect(await page.locator('body').innerText()).not.toContain('Lua 5.1')
