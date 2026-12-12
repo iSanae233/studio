@@ -1,7 +1,7 @@
 import type { AgentRow, Channel, ScriptPackage, StateSession, TraceEvent } from '@/api/types'
 import { splitList } from '@/lib/format'
 import type { AgentDraft } from '@/screens/projects/model'
-import { extractLoopCalls, extractLoopModules } from '@/script/topology'
+import { extractLoopModules } from '@/script/topology'
 import { aggregateTraceEvents } from './trace'
 
 export type TopologyNodeKind =
@@ -66,6 +66,7 @@ export interface TopologyEdge {
   to: string
   kind: 'ingress' | 'contact' | 'spawn' | 'import' | 'capability' | 'op'
   label?: string
+  ops?: string[]
   source: TopologySource
   warning?: string
   live: EdgeLiveStats
@@ -89,6 +90,8 @@ export interface PositionedEdge extends TopologyEdge {
   path: string
   labelX: number
   labelY: number
+  labelW: number
+  labelH: number
 }
 
 export interface TopologyLayout {
@@ -97,6 +100,15 @@ export interface TopologyLayout {
   nodes: PositionedNode[]
   edges: PositionedEdge[]
 }
+
+interface ResourceDefaults {
+  model?: string
+  memory?: string
+  shell?: string
+  safety?: string
+}
+
+const GENERIC_CONFIG_LABELS = new Set(['model', 'memory', 'safety', 'shell', 'ssh', 'net', 'skill'])
 
 function emptyNodeLive(): NodeLiveStats {
   return {
@@ -125,6 +137,14 @@ function sourcePriority(s: TopologySource): number {
   return 1
 }
 
+function formatCollapsedLabel(ops: string[]): string {
+  if (ops.length === 0) return ''
+  const specific = ops.filter((o) => !GENERIC_CONFIG_LABELS.has(o))
+  const list = specific.length > 0 ? specific : ops
+  if (list.length === 1) return list[0]
+  return `${list[0]} +${list.length - 1}`
+}
+
 function addNode(map: Map<string, TopologyNode>, node: Omit<TopologyNode, 'live'> & { live?: Partial<NodeLiveStats> }): TopologyNode {
   const existing = map.get(node.id)
   if (existing) {
@@ -148,18 +168,32 @@ function addEdge(
   map: Map<string, TopologyEdge>,
   edge: Omit<TopologyEdge, 'id' | 'live'> & { live?: Partial<EdgeLiveStats> },
 ): TopologyEdge {
-  const id = `${edge.from}->${edge.to}:${edge.kind}:${edge.label ?? ''}`
+  const id = `${edge.from}->${edge.to}`
   const existing = map.get(id)
   if (existing) {
     if (sourcePriority(edge.source) > sourcePriority(existing.source)) {
       existing.source = edge.source
+      existing.kind = edge.kind
     }
-    if (!existing.warning && edge.warning) existing.warning = edge.warning
+    const nextOps = [...(existing.ops ?? [])]
+    const incoming = edge.ops ?? (edge.label ? [edge.label] : [])
+    for (const op of incoming) {
+      if (op && !nextOps.includes(op)) nextOps.push(op)
+    }
+    existing.ops = nextOps
+    existing.label = formatCollapsedLabel(nextOps)
+    if (edge.warning) {
+      if (!existing.warning) existing.warning = edge.warning
+      else if (!existing.warning.includes(edge.warning)) existing.warning = `${existing.warning}; ${edge.warning}`
+    }
     return existing
   }
+  const ops = edge.ops ?? (edge.label ? [edge.label] : [])
   const created: TopologyEdge = {
     id,
     ...edge,
+    ops,
+    label: formatCollapsedLabel(ops),
     live: { ...emptyEdgeLive(), ...edge.live },
   }
   map.set(id, created)
@@ -170,7 +204,12 @@ function draftKey(name: string, spawn: boolean): string {
   return `${spawn ? 'spawn' : 'agent'}:${name}`
 }
 
-function opResourceMapping(op: string, target?: string, model?: string, tool?: string): {
+function opResourceMapping(
+  op: string,
+  target?: string,
+  defaults?: ResourceDefaults,
+  tool?: string,
+): {
   nodeId: string
   kind: TopologyNodeKind
   label: string
@@ -180,7 +219,7 @@ function opResourceMapping(op: string, target?: string, model?: string, tool?: s
   jump?: TopologyJumpTarget
 } | null {
   if (op.startsWith('llm.')) {
-    const m = model || 'default'
+    const m = defaults?.model || 'default'
     return {
       nodeId: `model:${m}`,
       kind: 'model',
@@ -227,7 +266,8 @@ function opResourceMapping(op: string, target?: string, model?: string, tool?: s
     }
   }
   if (op.startsWith('memory.') || op.startsWith('store.')) {
-    const label = target || (op.startsWith('memory.') ? 'memory' : 'store')
+    const configuredMem = defaults?.memory && defaults.memory !== 'none' ? defaults.memory : ''
+    const label = target || configuredMem || (op.startsWith('memory.') ? 'memory' : 'store')
     return {
       nodeId: `memory:${label}`,
       kind: 'memory',
@@ -239,7 +279,7 @@ function opResourceMapping(op: string, target?: string, model?: string, tool?: s
     }
   }
   if (op.startsWith('shell.')) {
-    const label = target || 'sandbox'
+    const label = target || defaults?.shell || 'sandbox'
     return {
       nodeId: `shell:${label}`,
       kind: 'shell',
@@ -277,6 +317,11 @@ function opResourceMapping(op: string, target?: string, model?: string, tool?: s
 /**
  * Builds the static + live-session project topology graph from project agents,
  * spawn profiles, shared packages, channels, and parsed TypeScript loop calls.
+ *
+ * Columns:
+ * - Col 0: Ingress (Channels)
+ * - Col 1: Actors (Agents + Spawn Profiles + Peer Contacts)
+ * - Col 2: Resources & Packages (Models, Memory, Safety, Tools, Shell, Files, HTTP, Packages)
  */
 export function buildProjectTopology(input: {
   title: string
@@ -300,7 +345,6 @@ export function buildProjectTopology(input: {
   const projectSpawnNames = new Set(input.spawns.map((s) => s.name))
   const pkgByName = new Map(input.packages.map((p) => [p.name, p]))
 
-  // Session counts per agent & live parent -> child spawn edges.
   const sessionByAgent = new Map<string, { busy: number; idle: number }>()
   const sessionAgentById = new Map<string, string>()
   for (const s of input.sessions) {
@@ -322,7 +366,7 @@ export function buildProjectTopology(input: {
       kind: spawn ? 'spawn' : 'agent',
       label: row.name,
       subtitle: spawn ? 'spawn profile' : row.persistent ? 'daemon' : 'agent',
-      column: spawn ? 2 : 1,
+      column: 1,
       source: 'config',
       persistent: row.persistent,
       jump: { kind: 'agent-loop', name: row.name, spawn, file: entryFile },
@@ -333,7 +377,6 @@ export function buildProjectTopology(input: {
     const rawCaps = form ? form.capabilities : (row.capabilities ?? [])
     const caps = new Set(rawCaps.length > 0 ? rawCaps : (input.defaultCapabilities ?? []))
 
-    // Config-declared model.
     const modelName = form?.model || row.model
     if (modelName) {
       addNode(nodes, {
@@ -341,7 +384,7 @@ export function buildProjectTopology(input: {
         kind: 'model',
         label: modelName,
         subtitle: 'model',
-        column: 3,
+        column: 2,
         source: 'config',
         jump: { kind: 'route', path: '/configuration/models' },
       })
@@ -361,7 +404,7 @@ export function buildProjectTopology(input: {
           kind: 'memory',
           label: form.memory,
           subtitle: 'memory',
-          column: 3,
+          column: 2,
           source: 'config',
           jump: { kind: 'route', path: '/configuration/memory' },
         })
@@ -379,7 +422,7 @@ export function buildProjectTopology(input: {
           kind: 'safety',
           label: form.safety,
           subtitle: 'safety',
-          column: 3,
+          column: 2,
           source: 'config',
           jump: { kind: 'route', path: '/configuration/safety' },
         })
@@ -397,7 +440,7 @@ export function buildProjectTopology(input: {
           kind: 'shell',
           label: form.shell,
           subtitle: 'shell',
-          column: 3,
+          column: 2,
           source: 'config',
         })
         addEdge(edges, {
@@ -414,7 +457,7 @@ export function buildProjectTopology(input: {
           kind: 'shell',
           label: form.ssh,
           subtitle: 'ssh',
-          column: 3,
+          column: 2,
           source: 'config',
         })
         addEdge(edges, {
@@ -431,7 +474,7 @@ export function buildProjectTopology(input: {
           kind: 'http',
           label: form.net,
           subtitle: 'net acl',
-          column: 3,
+          column: 2,
           source: 'config',
         })
         addEdge(edges, {
@@ -448,7 +491,7 @@ export function buildProjectTopology(input: {
           kind: 'tool',
           label: sk,
           subtitle: 'skill',
-          column: 3,
+          column: 2,
           source: 'config',
         })
         addEdge(edges, {
@@ -467,7 +510,7 @@ export function buildProjectTopology(input: {
           kind: peerIsSpawn ? 'spawn' : 'agent',
           label: peer,
           subtitle: peerIsSpawn ? 'spawn profile' : 'peer agent',
-          column: 2,
+          column: 1,
           source: 'config',
           jump: { kind: 'agent-config', name: peer, spawn: peerIsSpawn },
         })
@@ -481,7 +524,6 @@ export function buildProjectTopology(input: {
       }
     }
 
-    // Static TS loop analysis for imports and host calls.
     if (draft) {
       const files = draft.loopFiles && Object.keys(draft.loopFiles).length > 0
         ? draft.loopFiles
@@ -496,7 +538,7 @@ export function buildProjectTopology(input: {
           kind: 'package',
           label: imp.to,
           subtitle: 'package',
-          column: 1,
+          column: 2,
           source: 'static',
           jump: { kind: 'package-file', pkg: imp.to, file: pkgFile },
         })
@@ -509,12 +551,20 @@ export function buildProjectTopology(input: {
         })
       }
 
+      const defaults: ResourceDefaults = {
+        model: modelName,
+        memory: form?.memory,
+        shell: form?.shell,
+        safety: form?.safety,
+      }
       for (const calls of Object.values(modGraph.callsByFile)) {
         for (const c of calls) {
-          const mapped = opResourceMapping(c.op, c.target, modelName, c.op === 'tools.run' ? c.target : undefined)
+          const mapped = opResourceMapping(c.op, c.target, defaults, c.op === 'tools.run' ? c.target : undefined)
           if (!mapped) continue
-          const missingCap = c.capability && !caps.has(c.capability) ? `missing capability: ${c.capability}` : undefined
-          const targetCol = mapped.kind === 'agent' || mapped.kind === 'spawn' ? 2 : 3
+          const missingCap = caps.size > 0 && c.capability && !caps.has(c.capability)
+            ? `missing capability: ${c.capability}`
+            : undefined
+          const targetCol = mapped.kind === 'agent' || mapped.kind === 'spawn' ? 1 : 2
           addNode(nodes, {
             id: mapped.nodeId,
             kind: mapped.kind,
@@ -537,7 +587,6 @@ export function buildProjectTopology(input: {
     }
   }
 
-  // Ingress channels targeting project agents.
   for (const ch of input.channels) {
     const targets = new Set<string>()
     if (ch.agent && projectAgentNames.has(ch.agent)) targets.add(ch.agent)
@@ -567,7 +616,6 @@ export function buildProjectTopology(input: {
     }
   }
 
-  // Live parent -> child spawn edges from active sessions.
   for (const s of input.sessions) {
     if (!s.parent_id) continue
     const parentAgent = sessionAgentById.get(s.parent_id)
@@ -584,7 +632,7 @@ export function buildProjectTopology(input: {
       kind: 'spawn',
       label: s.agent,
       subtitle: 'child session',
-      column: 2,
+      column: 1,
       source: 'runtime',
     })
     addEdge(edges, {
@@ -605,8 +653,8 @@ export function buildProjectTopology(input: {
 }
 
 /**
- * Builds a single-agent Loop Map showing entry, module imports, shared packages,
- * and statically detected host-op call targets.
+ * Builds a single-agent Loop Map showing channels (Col 0), entry loop (Col 1),
+ * imported modules & packages (Col 2), and host-op call targets (Col 3).
  */
 export function buildLoopTopology(input: {
   agentName: string
@@ -628,7 +676,12 @@ export function buildLoopTopology(input: {
   const rawCaps = draft?.form.capabilities ?? []
   const caps = new Set(rawCaps.length > 0 ? rawCaps : (input.defaultCapabilities ?? []))
   const pkgByName = new Map(input.packages.map((p) => [p.name, p]))
-  const modelName = draft?.form.model || 'default'
+  const defaults: ResourceDefaults = {
+    model: draft?.form.model || 'default',
+    memory: draft?.form.memory,
+    shell: draft?.form.shell,
+    safety: draft?.form.safety,
+  }
 
   for (const file of modGraph.files) {
     const isEntry = file === entryFile
@@ -637,13 +690,12 @@ export function buildLoopTopology(input: {
       kind: 'module',
       label: isEntry ? `★ ${file}` : file,
       subtitle: isEntry ? 'entry loop' : 'module',
-      column: isEntry ? 0 : 1,
+      column: isEntry ? 1 : 2,
       source: 'static',
       jump: { kind: 'agent-loop', name: input.agentName, spawn: input.spawn, file },
     })
   }
 
-  // Channels feeding the entry loop.
   for (const ch of input.channels) {
     const matches = ch.agent === input.agentName || (ch.agents ?? []).includes(input.agentName)
     if (!matches) continue
@@ -683,7 +735,7 @@ export function buildLoopTopology(input: {
         kind: 'package',
         label: imp.to,
         subtitle: 'package',
-        column: 1,
+        column: 2,
         source: 'static',
         jump: { kind: 'package-file', pkg: imp.to, file: pkgFile },
       })
@@ -699,19 +751,21 @@ export function buildLoopTopology(input: {
 
   for (const [file, calls] of Object.entries(modGraph.callsByFile)) {
     for (const c of calls) {
-      const mapped = opResourceMapping(c.op, c.target, modelName, c.op === 'tools.run' ? c.target : undefined)
+      const mapped = opResourceMapping(c.op, c.target, defaults, c.op === 'tools.run' ? c.target : undefined)
       const targetNodeId = mapped ? mapped.nodeId : `op:${c.op}`
       const targetKind: TopologyNodeKind = mapped ? mapped.kind : 'op'
       const targetLabel = mapped ? mapped.label : c.op
       const targetSub = mapped ? mapped.subtitle : 'host op'
-      const missingCap = c.capability && !caps.has(c.capability) ? `missing capability: ${c.capability}` : undefined
+      const missingCap = caps.size > 0 && c.capability && !caps.has(c.capability)
+        ? `missing capability: ${c.capability}`
+        : undefined
 
       addNode(nodes, {
         id: targetNodeId,
         kind: targetKind,
         label: targetLabel,
         subtitle: targetSub,
-        column: 2,
+        column: 3,
         source: 'static',
         jump: mapped?.jump,
       })
@@ -749,7 +803,7 @@ export function applyTraceToTopology(
     nodes.set(n.id, { ...n, live: { ...n.live } })
   }
   for (const e of graph.edges) {
-    edges.set(e.id, { ...e, live: { ...e.live } })
+    edges.set(e.id, { ...e, ops: e.ops ? [...e.ops] : undefined, live: { ...e.live } })
   }
 
   const aggregated = aggregateTraceEvents(events)
@@ -757,7 +811,8 @@ export function applyTraceToTopology(
 
   const findEntryNodeId = (agentName: string): string => {
     if (graph.scope === 'loop') {
-      const entryMod = [...nodes.values()].find((n) => n.kind === 'module' && n.column === 0)
+      const entryMod = [...nodes.values()].find((n) => n.kind === 'module' && n.column === 1)
+        ?? [...nodes.values()].find((n) => n.kind === 'module')
       if (entryMod) return entryMod.id
     }
     const directAgent = `agent:${agentName}`
@@ -769,10 +824,23 @@ export function applyTraceToTopology(
       kind: 'agent',
       label: agentName || 'agent',
       subtitle: 'runtime',
-      column: graph.scope === 'loop' ? 0 : 1,
+      column: 1,
       source: 'runtime',
     })
     return directAgent
+  }
+
+  const inferAgentDefaults = (srcNodeId: string): ResourceDefaults => {
+    const defaults: ResourceDefaults = {}
+    for (const e of edges.values()) {
+      if (e.from !== srcNodeId) continue
+      const target = nodes.get(e.to)
+      if (!target) continue
+      if (target.kind === 'model' && !defaults.model) defaults.model = target.label
+      if (target.kind === 'memory' && !defaults.memory) defaults.memory = target.label
+      if (target.kind === 'shell' && !defaults.shell) defaults.shell = target.label
+    }
+    return defaults
   }
 
   for (const item of aggregated) {
@@ -787,14 +855,21 @@ export function applyTraceToTopology(
       if (!ev.ok || ev.err) srcNode.live.errors++
       if (isActive) srcNode.live.active = true
 
-      const mapped = opResourceMapping(ev.op, ev.target, ev.model, ev.tool)
+      const defaults = inferAgentDefaults(srcNodeId)
+      if (ev.model) defaults.model = ev.model
+      const mapped = opResourceMapping(ev.op, ev.target, defaults, ev.tool)
       const dstId = mapped ? mapped.nodeId : `op:${ev.op}`
+      const dstCol = graph.scope === 'loop'
+        ? 3
+        : mapped && (mapped.kind === 'agent' || mapped.kind === 'spawn')
+          ? 1
+          : 2
       const dstNode = addNode(nodes, {
         id: dstId,
         kind: mapped?.kind ?? 'op',
         label: mapped?.label ?? ev.op,
         subtitle: mapped?.subtitle ?? 'host op',
-        column: graph.scope === 'loop' ? 2 : mapped && (mapped.kind === 'agent' || mapped.kind === 'spawn') ? 2 : 3,
+        column: dstCol,
         source: 'runtime',
         jump: mapped?.jump,
       })
@@ -810,9 +885,8 @@ export function applyTraceToTopology(
       dstNode.live.tokensOut += ev.tokens_out || 0
       if (isActive) dstNode.live.active = true
 
-      // Reuse an existing matching edge from src -> dst if present, else add runtime edge.
-      let matchedEdge = [...edges.values()].find((e) => e.from === srcNodeId && e.to === dstId && e.label === ev.op)
-        ?? [...edges.values()].find((e) => e.from === srcNodeId && e.to === dstId)
+      const edgeKey = `${srcNodeId}->${dstId}`
+      let matchedEdge = edges.get(edgeKey)
       if (!matchedEdge) {
         matchedEdge = addEdge(edges, {
           from: srcNodeId,
@@ -821,6 +895,13 @@ export function applyTraceToTopology(
           label: ev.op,
           source: 'runtime',
         })
+      } else {
+        const nextOps = [...(matchedEdge.ops ?? [])]
+        if (!nextOps.includes(ev.op)) {
+          nextOps.push(ev.op)
+          matchedEdge.ops = nextOps
+          matchedEdge.label = formatCollapsedLabel(nextOps)
+        }
       }
       matchedEdge.live.count++
       if (item.running) matchedEdge.live.inFlight++
@@ -877,20 +958,40 @@ export function filterTopology(graph: TopologyGraph, filter: TopologyFilter): To
   }
 }
 
-const NODE_W = 204
-const NODE_H = 64
-const COL_GAP = 108
-const ROW_GAP = 22
-const PAD_X = 28
-const PAD_Y = 28
+const NODE_W = 208
+const NODE_H = 58
+const COL_GAP = 156
+const ROW_GAP = 18
+const PAD_X = 36
+const PAD_Y = 44
+
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+}
+
+function cubicPoint(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const mt = 1 - t
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
+}
 
 /**
- * Deterministic left-to-right layered column layout with 2-pass barycenter
- * ordering to reduce edge crossings.
+ * Deterministic left-to-right layered column layout with:
+ * - Actor ordering (agents before spawn profiles) & 2-pass barycenter crossing reduction
+ * - Even port distribution on node boundaries
+ * - Left-gutter arcs for same-column links
+ * - Skip-column obstacle avoidance above/below intermediate columns
+ * - 2D collision-free label placement
  */
 export function layoutTopology(graph: TopologyGraph): TopologyLayout {
   if (graph.nodes.length === 0) {
-    return { width: 400, height: 220, nodes: [], edges: [] }
+    return { width: 420, height: 220, nodes: [], edges: [] }
   }
 
   const colMap = new Map<number, TopologyNode[]>()
@@ -900,11 +1001,18 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     colMap.set(n.column, list)
   }
   const cols = [...colMap.keys()].sort((a, b) => a - b)
+  const colRank = new Map<number, number>()
+  cols.forEach((c, idx) => colRank.set(c, idx))
+
+  const kindOrder = (k: TopologyNodeKind): number => {
+    if (k === 'agent') return 0
+    if (k === 'spawn') return 1
+    return 2
+  }
   for (const c of cols) {
-    colMap.get(c)!.sort((a, b) => a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
+    colMap.get(c)!.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
   }
 
-  // Two-pass barycenter ordering to minimize crossings.
   const indexOf = new Map<string, number>()
   const refreshIndices = () => {
     for (const c of cols) {
@@ -917,7 +1025,9 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
       const list = colMap.get(cols[ci])!
       list.sort((a, b) => {
         const avg = (nid: string) => {
-          const preds = graph.edges.filter((e) => e.to === nid && e.from !== nid).map((e) => indexOf.get(e.from))
+          const preds = graph.edges
+            .filter((e) => e.to === nid && e.from !== nid && (colRank.get(graph.nodes.find((x) => x.id === e.from)?.column ?? -1) ?? -1) < ci)
+            .map((e) => indexOf.get(e.from))
           const valid = preds.filter((x): x is number => x !== undefined)
           return valid.length ? valid.reduce((s, x) => s + x, 0) / valid.length : (indexOf.get(nid) ?? 0)
         }
@@ -927,66 +1037,227 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     refreshIndices()
   }
 
+  // Reserve extra top/bottom space if skip-column edges exist.
+  const hasSkipEdges = graph.edges.some((e) => {
+    const s = graph.nodes.find((n) => n.id === e.from)
+    const d = graph.nodes.find((n) => n.id === e.to)
+    if (!s || !d) return false
+    return Math.abs((colRank.get(d.column) ?? 0) - (colRank.get(s.column) ?? 0)) >= 2
+  })
+  const topPad = hasSkipEdges ? PAD_Y + 32 : PAD_Y
+  const botPad = hasSkipEdges ? PAD_Y + 32 : PAD_Y
+
   const maxRows = Math.max(...cols.map((c) => colMap.get(c)!.length))
-  const totalHeight = Math.max(240, PAD_Y * 2 + maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP)
-  const totalWidth = Math.max(420, PAD_X * 2 + cols.length * NODE_W + Math.max(0, cols.length - 1) * COL_GAP)
+  const contentHeight = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP
+  const totalHeight = Math.max(240, topPad + botPad + contentHeight)
+  const totalWidth = Math.max(440, PAD_X * 2 + cols.length * NODE_W + Math.max(0, cols.length - 1) * COL_GAP)
 
   const posMap = new Map<string, PositionedNode>()
   const positionedNodes: PositionedNode[] = []
+  const colBounds = new Map<number, { minY: number; maxY: number }>()
+
   cols.forEach((col, colIdx) => {
     const list = colMap.get(col)!
     const colHeight = list.length * NODE_H + Math.max(0, list.length - 1) * ROW_GAP
-    const startY = Math.max(PAD_Y, Math.round((totalHeight - colHeight) / 2))
+    const startY = Math.max(topPad, Math.round((totalHeight - colHeight) / 2))
     const x = PAD_X + colIdx * (NODE_W + COL_GAP)
+    let minY = Infinity
+    let maxY = -Infinity
     list.forEach((n, rowIdx) => {
       const y = startY + rowIdx * (NODE_H + ROW_GAP)
       const pn: PositionedNode = { ...n, x, y, w: NODE_W, h: NODE_H }
       posMap.set(n.id, pn)
       positionedNodes.push(pn)
+      if (y < minY) minY = y
+      if (y + NODE_H > maxY) maxY = y + NODE_H
     })
+    colBounds.set(colIdx, { minY, maxY })
   })
 
+  // Distribute outgoing and incoming ports per node sorted by opposite endpoint Y.
+  const outPortY = new Map<string, number>()
+  const inPortY = new Map<string, number>()
+  for (const n of positionedNodes) {
+    const outgoing = graph.edges
+      .filter((e) => e.from === n.id && e.to !== n.id && posMap.has(e.to))
+      .sort((a, b) => (posMap.get(a.to)!.y - posMap.get(b.to)!.y) || a.id.localeCompare(b.id))
+    outgoing.forEach((e, idx) => {
+      const frac = (idx + 1) / (outgoing.length + 1)
+      outPortY.set(e.id, n.y + 8 + frac * (n.h - 16))
+    })
+
+    const incoming = graph.edges
+      .filter((e) => e.to === n.id && e.from !== n.id && posMap.has(e.from))
+      .sort((a, b) => (posMap.get(a.from)!.y - posMap.get(b.from)!.y) || a.id.localeCompare(b.id))
+    incoming.forEach((e, idx) => {
+      const frac = (idx + 1) / (incoming.length + 1)
+      inPortY.set(e.id, n.y + 8 + frac * (n.h - 16))
+    })
+  }
+
+  const nodeObs: Rect[] = positionedNodes.map((n) => ({ x: n.x - 6, y: n.y - 4, w: n.w + 12, h: n.h + 8 }))
+  const placedLabels: Rect[] = []
+
+  const placeLabel = (
+    p0x: number, p0y: number,
+    p1x: number, p1y: number,
+    p2x: number, p2y: number,
+    p3x: number, p3y: number,
+    labelText: string,
+  ): { x: number; y: number; w: number; h: number } => {
+    const w = Math.max(48, labelText.length * 6.6 + 16)
+    const h = 18
+    const candidates = [0.5, 0.36, 0.64, 0.25, 0.75]
+    for (const t of candidates) {
+      const lx = cubicPoint(p0x, p1x, p2x, p3x, t)
+      const ly = cubicPoint(p0y, p1y, p2y, p3y, t)
+      const box: Rect = { x: lx - w / 2, y: ly - h / 2, w, h }
+      if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+        placedLabels.push(box)
+        return { x: lx, y: ly, w, h }
+      }
+    }
+    // Fallback: nudge vertically around midpoint until free of nodes and prior labels.
+    const baseX = cubicPoint(p0x, p1x, p2x, p3x, 0.5)
+    const baseY = cubicPoint(p0y, p1y, p2y, p3y, 0.5)
+    for (let step = 1; step <= 18; step++) {
+      for (const dir of [-1, 1]) {
+        const ly = baseY + dir * step * 20
+        const box: Rect = { x: baseX - w / 2, y: ly - h / 2, w, h }
+        if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+          placedLabels.push(box)
+          return { x: baseX, y: ly, w, h }
+        }
+      }
+    }
+    const box: Rect = { x: baseX - w / 2, y: baseY - h / 2, w, h }
+    placedLabels.push(box)
+    return { x: baseX, y: baseY, w, h }
+  }
+
   const positionedEdges: PositionedEdge[] = []
+  let sameColCounter = 0
+  let skipTopLane = 0
+  let skipBotLane = 0
+  let minRoutedY = 0
+  let maxRoutedY = totalHeight
+
   for (const e of graph.edges) {
     const src = posMap.get(e.from)
     const dst = posMap.get(e.to)
     if (!src || !dst) continue
 
+    const labelText = e.label || ''
+    let x1: number
+    let y1: number
+    let x2: number
+    let y2: number
+    let cx1 = 0
+    let cy1 = 0
+    let cx2 = 0
+    let cy2 = 0
+
     if (src.id === dst.id) {
-      const sx = src.x + src.w / 2
-      const sy = src.y
-      const path = `M ${sx} ${sy} C ${sx - 28} ${sy - 44}, ${sx + 28} ${sy - 44}, ${sx} ${sy}`
-      positionedEdges.push({ ...e, path, labelX: sx, labelY: sy - 34 })
-      continue
+      x1 = src.x + src.w / 2
+      y1 = src.y
+      x2 = src.x + src.w / 2
+      y2 = src.y
+      cx1 = x1 - 28
+      cy1 = y1 - 44
+      cx2 = x1 + 28
+      cy2 = y1 - 44
+    } else if (Math.abs(src.x - dst.x) < 10) {
+      // Same-column edge: route cleanly into the left gutter so it never crosses right-hand fan-outs.
+      x1 = src.x
+      y1 = outPortY.get(e.id) ?? (src.y + src.h / 2)
+      x2 = dst.x
+      y2 = inPortY.get(e.id) ?? (dst.y + dst.h / 2)
+      const bow = Math.min(92, 38 + (sameColCounter % 4) * 14 + Math.abs(y2 - y1) * 0.12)
+      sameColCounter++
+      cx1 = x1 - bow
+      cy1 = y1
+      cx2 = x2 - bow
+      cy2 = y2
+    } else {
+      const forward = dst.x > src.x
+      x1 = forward ? src.x + src.w : src.x
+      y1 = outPortY.get(e.id) ?? (src.y + src.h / 2)
+      x2 = forward ? dst.x : dst.x + dst.w
+      y2 = inPortY.get(e.id) ?? (dst.y + dst.h / 2)
+
+      const srcColIdx = colRank.get(src.column) ?? 0
+      const dstColIdx = colRank.get(dst.column) ?? 0
+      const loCol = Math.min(srcColIdx, dstColIdx)
+      const hiCol = Math.max(srcColIdx, dstColIdx)
+
+      let routedAround = false
+      if (hiCol - loCol >= 2) {
+        let obsMinY = Infinity
+        let obsMaxY = -Infinity
+        for (let ci = loCol + 1; ci < hiCol; ci++) {
+          const b = colBounds.get(ci)
+          if (b) {
+            if (b.minY < obsMinY) obsMinY = b.minY
+            if (b.maxY > obsMaxY) obsMaxY = b.maxY
+          }
+        }
+        const midY = (y1 + y2) / 2
+        if (obsMinY < Infinity && midY >= obsMinY - 12 && midY <= obsMaxY + 12) {
+          routedAround = true
+          const goTop = Math.abs(midY - obsMinY) <= Math.abs(obsMaxY - midY)
+          const laneY = goTop
+            ? obsMinY - 26 - (skipTopLane++ % 4) * 14
+            : obsMaxY + 26 + (skipBotLane++ % 4) * 14
+          const dx = Math.abs(x2 - x1)
+          cx1 = forward ? x1 + dx * 0.28 : x1 - dx * 0.28
+          cx2 = forward ? x2 - dx * 0.28 : x2 + dx * 0.28
+          cy1 = laneY
+          cy2 = laneY
+          if (laneY - 16 < minRoutedY) minRoutedY = laneY - 16
+          if (laneY + 16 > maxRoutedY) maxRoutedY = laneY + 16
+        }
+      }
+
+      if (!routedAround) {
+        const dx = Math.max(44, Math.abs(x2 - x1) * 0.45)
+        cx1 = forward ? x1 + dx : x1 - dx
+        cy1 = y1
+        cx2 = forward ? x2 - dx : x2 + dx
+        cy2 = y2
+      }
     }
 
-    if (Math.abs(src.x - dst.x) < 10) {
-      // Same-column edge (e.g., agent <-> peer or module -> sibling module): draw clean side arc.
-      const x1 = src.x + src.w
-      const y1 = src.y + src.h / 2
-      const x2 = dst.x + dst.w
-      const y2 = dst.y + dst.h / 2
-      const bow = Math.min(84, 34 + Math.abs(y2 - y1) * 0.25)
-      const path = `M ${x1} ${y1} C ${x1 + bow} ${y1}, ${x2 + bow} ${y2}, ${x2} ${y2}`
-      positionedEdges.push({ ...e, path, labelX: x1 + bow * 0.72, labelY: (y1 + y2) / 2 })
-      continue
-    }
+    const path = `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`
+    const lbl = placeLabel(x1, y1, cx1, cy1, cx2, cy2, x2, y2, labelText)
+    if (lbl.y - lbl.h / 2 - 8 < minRoutedY) minRoutedY = lbl.y - lbl.h / 2 - 8
+    if (lbl.y + lbl.h / 2 + 8 > maxRoutedY) maxRoutedY = lbl.y + lbl.h / 2 + 8
+    positionedEdges.push({
+      ...e,
+      path,
+      labelX: lbl.x,
+      labelY: lbl.y,
+      labelW: lbl.w,
+      labelH: lbl.h,
+    })
+  }
 
-    const forward = dst.x > src.x
-    const x1 = forward ? src.x + src.w : src.x
-    const y1 = src.y + src.h / 2
-    const x2 = forward ? dst.x : dst.x + dst.w
-    const y2 = dst.y + dst.h / 2
-    const dx = Math.max(40, Math.abs(x2 - x1) * 0.48)
-    const cx1 = forward ? x1 + dx : x1 - dx
-    const cx2 = forward ? x2 - dx : x2 + dx
-    const path = `M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}`
-    positionedEdges.push({ ...e, path, labelX: (x1 + x2) / 2, labelY: (y1 + y2) / 2 - 8 })
+  // If any routed curve or label extended above y=0, shift everything down uniformly.
+  const shiftY = minRoutedY < 8 ? Math.ceil(8 - minRoutedY) : 0
+  if (shiftY > 0) {
+    for (const n of positionedNodes) n.y += shiftY
+    for (const e of positionedEdges) {
+      e.labelY += shiftY
+      e.path = e.path.replace(
+        /M ([\d.-]+) ([\d.-]+) C ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+), ([\d.-]+) ([\d.-]+)/,
+        (_, x1, y1, cx1, cy1, cx2, cy2, x2, y2) =>
+          `M ${x1} ${Number(y1) + shiftY} C ${cx1} ${Number(cy1) + shiftY}, ${cx2} ${Number(cy2) + shiftY}, ${x2} ${Number(y2) + shiftY}`,
+      )
+    }
   }
 
   return {
     width: totalWidth,
-    height: totalHeight,
+    height: Math.max(totalHeight + shiftY, Math.ceil(maxRoutedY + shiftY + 12)),
     nodes: positionedNodes,
     edges: positionedEdges,
   }

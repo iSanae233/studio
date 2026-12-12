@@ -7,17 +7,27 @@ import { applyTraceToTopology, buildLoopTopology, buildProjectTopology, filterTo
 const TEST_CATALOG: Catalog = {
   models: ['gpt-4o', 'gpt-4o-mini'],
   tools: ['weather'],
-  capabilities: ['llm.chat', 'tools', 'agent.request', 'shell.exec'],
+  capabilities: ['llm.chat', 'tools', 'agent.request', 'shell.exec', 'files', 'memory'],
   default_capabilities: ['llm.chat'],
   safety_profiles: ['default'],
-  memory_profiles: ['conversational'],
+  memory_profiles: ['conversational', 'diana_mem'],
   net_profiles: [],
   prompt_keys: [],
   prelude_version: 2,
   templates: [],
 }
 
-function makeDraft(name: string, opts: { model?: string; capabilities?: string[]; canContact?: string[]; loop: string }): AgentDraft {
+function makeDraft(
+  name: string,
+  opts: {
+    model?: string
+    memory?: string
+    shell?: string
+    capabilities?: string[]
+    canContact?: string[]
+    loop: string
+  },
+): AgentDraft {
   const base = initialForm(name, null, null, TEST_CATALOG)
   return {
     name,
@@ -27,7 +37,8 @@ function makeDraft(name: string, opts: { model?: string; capabilities?: string[]
       ...base,
       project: 'demo',
       model: opts.model ?? 'gpt-4o',
-      memory: 'conversational',
+      memory: opts.memory ?? 'conversational',
+      shell: opts.shell ?? '',
       skills: ['weather'],
       capabilities: opts.capabilities ?? ['llm.chat', 'tools', 'agent.request'],
       canContact: (opts.canContact ?? []).join(', '),
@@ -41,6 +52,10 @@ function makeDraft(name: string, opts: { model?: string; capabilities?: string[]
     dirty: false,
     mtime: 0,
   }
+}
+
+function overlaps(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 }
 
 describe('topology model and layout', () => {
@@ -59,12 +74,25 @@ describe('topology model and layout', () => {
   ]
   const packages: ScriptPackage[] = [{ name: 'shared', dir: '', managed: true, files: [{ name: 'helpers.ts', path: 'helpers.ts', source: '' }] }]
 
-  it('builds project topology with config, static TS, and capability warnings', () => {
+  it('builds project topology, collapses parallel ops, binds configured defaults, and flags missing caps', () => {
     const drafts: Record<string, AgentDraft> = {
       'agent:lead': makeDraft('lead', {
         canContact: ['worker'],
-        capabilities: ['llm.chat', 'agent.request'], // missing 'tools' and 'shell.exec'
-        loop: '// af-prelude-version: 2\nimport { x } from "shared"\nfunction loop() { tools.run("weather", {}); shell.run("ls"); agent.request("agent:worker", {}); }',
+        memory: 'diana_mem',
+        shell: 'workbox_admin',
+        capabilities: ['llm.chat', 'agent.request', 'memory'], // missing 'shell.exec' and 'files'
+        loop: [
+          '// af-prelude-version: 2',
+          'import { x } from "shared"',
+          'function loop() {',
+          '  files.put("workspace", "a.txt", "hi");',
+          '  files.read("workspace", "a.txt");',
+          '  files.list("workspace");',
+          '  memory.recall("q");',
+          '  shell.run("ls");',
+          '  agent.request("agent:worker", {});',
+          '}',
+        ].join('\n'),
       }),
     }
     const g = buildProjectTopology({
@@ -77,11 +105,23 @@ describe('topology model and layout', () => {
       sessions: [{ session_id: 'lead|telegram:1', agent: 'lead', parent_id: '', busy: true }],
     })
 
-    expect(g.nodes.some((n) => n.id === 'channel:0:tg-main')).toBe(true)
-    expect(g.nodes.find((n) => n.id === 'agent:lead')?.live.busySessions).toBe(1)
-    expect(g.nodes.some((n) => n.id === 'pkg:shared')).toBe(true)
-    expect(g.edges.some((e) => e.from === 'agent:lead' && e.to === 'spawn:worker' && e.kind === 'contact')).toBe(true)
-    expect(g.edges.find((e) => e.to === 'shell:sandbox')?.warning).toContain('shell.exec')
+    // Actors (agents + spawns) share Col 1; resources + packages share Col 2.
+    expect(g.nodes.find((n) => n.id === 'agent:lead')?.column).toBe(1)
+    expect(g.nodes.find((n) => n.id === 'spawn:worker')?.column).toBe(1)
+    expect(g.nodes.find((n) => n.id === 'pkg:shared')?.column).toBe(2)
+
+    // Parallel files.* calls collapse into one edge with ops array & concise label.
+    const filesEdges = g.edges.filter((e) => e.from === 'agent:lead' && e.to === 'files:workspace')
+    expect(filesEdges).toHaveLength(1)
+    expect(filesEdges[0].ops).toEqual(['files.put', 'files.read', 'files.list'])
+    expect(filesEdges[0].label).toBe('files.put +2')
+    expect(filesEdges[0].warning).toContain('files')
+
+    // Untargeted shell.run and memory.search bind to configured profiles instead of creating duplicate sandbox/memory nodes.
+    expect(g.nodes.some((n) => n.id === 'shell:sandbox')).toBe(false)
+    expect(g.nodes.some((n) => n.id === 'memory:memory')).toBe(false)
+    expect(g.edges.find((e) => e.from === 'agent:lead' && e.to === 'shell:workbox_admin')?.warning).toContain('shell.exec')
+    expect(g.edges.find((e) => e.from === 'agent:lead' && e.to === 'memory:diana_mem')?.ops).toContain('memory.recall')
   })
 
   it('overlays live in-flight ops, completed latencies, undeclared runtime targets, and activeSeq', () => {
@@ -116,33 +156,75 @@ describe('topology model and layout', () => {
     expect(errOnly.nodes.some((n) => n.id === 'model:gpt-4o')).toBe(false)
   })
 
-  it('produces valid non-NaN SVG layout coordinates including same-column arcs and empty graphs', () => {
+  it('lays out dense multi-agent topologies with zero node/node, label/node, or label/label overlaps', () => {
     const empty = layoutTopology({ scope: 'project', title: 'empty', nodes: [], edges: [] })
     expect(empty.nodes).toEqual([])
     expect(empty.width).toBeGreaterThan(0)
 
+    const denseAgents: AgentRow[] = [
+      { name: 'diana', model: 'chat', loop: './diana.ts', project: 'demo', spawn: false, persistent: false, capabilities: ['llm.chat'], persisted: true, sessions: 1 },
+      { name: 'diana-safe', model: 'chat', loop: './safe.ts', project: 'demo', spawn: false, persistent: false, capabilities: ['llm.chat'], persisted: true, sessions: 0 },
+    ]
+    const denseSpawns: AgentRow[] = [
+      { name: 'shell_worker_admin', model: 'chat', loop: './w1.ts', project: 'demo', spawn: true, persistent: false, capabilities: ['llm.chat', 'shell.exec'], persisted: true, sessions: 0 },
+      { name: 'shell_worker_guest', model: 'chat', loop: './w2.ts', project: 'demo', spawn: true, persistent: false, capabilities: ['llm.chat', 'shell.exec'], persisted: true, sessions: 0 },
+    ]
+    const denseLoop = [
+      '// af-prelude-version: 2',
+      'function loop() {',
+      '  files.put("workspace", "a", "1");',
+      '  files.get("workspace", "a");',
+      '  http.request({ url: "https://api.tavily.com/search" });',
+      '  browser.close();',
+      '  search.web("q");',
+      '  memory.search("q");',
+      '  shell.run("ls");',
+      '  tools.run("weather", {});',
+      '  agent.spawn("shell_worker_admin");',
+      '  agent.spawn("shell_worker_guest");',
+      '}',
+    ].join('\n')
+
     const g = buildProjectTopology({
       title: 'demo',
-      agents: [
-        ...agents,
-        { name: 'reviewer', model: 'gpt-4o', loop: './rev.ts', project: 'demo', spawn: false, persistent: false, capabilities: ['llm.chat'], persisted: true, sessions: 0 },
-      ],
-      spawns,
+      agents: denseAgents,
+      spawns: denseSpawns,
       drafts: {
-        'agent:lead': makeDraft('lead', { canContact: ['reviewer'], loop: '// af-prelude-version: 2\nfunction loop() {}' }),
+        'agent:diana': makeDraft('diana', { model: 'chat', memory: 'diana_mem', canContact: ['shell_worker_admin', 'shell_worker_guest'], loop: denseLoop }),
+        'agent:diana-safe': makeDraft('diana-safe', { model: 'chat', memory: 'diana_mem', canContact: ['shell_worker_guest'], loop: denseLoop }),
+        'spawn:shell_worker_admin': makeDraft('shell_worker_admin', { model: 'chat', shell: 'workbox_admin', loop: '// af-prelude-version: 2\nfunction loop() { shell.run("id"); }' }),
+        'spawn:shell_worker_guest': makeDraft('shell_worker_guest', { model: 'chat', shell: 'workbox_guest', loop: '// af-prelude-version: 2\nfunction loop() { shell.run("id"); }' }),
       },
       packages,
-      channels,
+      channels: [{ ...channels[0], name: 'qq', type: 'qq', agent: 'diana' }],
       sessions: [],
     })
+
     const layout = layoutTopology(g)
-    expect(layout.nodes.length).toBeGreaterThan(0)
-    for (const n of layout.nodes) {
-      expect(Number.isFinite(n.x)).toBe(true)
-      expect(Number.isFinite(n.y)).toBe(true)
+    // 1. Zero node-to-node overlaps.
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(overlaps(layout.nodes[i], layout.nodes[j])).toBe(false)
+      }
     }
-    for (const e of layout.edges) {
-      expect(e.path.startsWith('M ')).toBe(true)
+    // 2. Zero edge-label overlaps with any node, and zero label-to-label overlaps.
+    const labelBoxes = layout.edges
+      .filter((e) => (e.label ?? '') !== '')
+      .map((e) => ({
+        x: e.labelX - e.labelW / 2,
+        y: e.labelY - e.labelH / 2,
+        w: e.labelW,
+        h: e.labelH,
+      }))
+    for (const lb of labelBoxes) {
+      for (const n of layout.nodes) {
+        expect(overlaps(lb, n)).toBe(false)
+      }
+    }
+    for (let i = 0; i < labelBoxes.length; i++) {
+      for (let j = i + 1; j < labelBoxes.length; j++) {
+        expect(overlaps(labelBoxes[i], labelBoxes[j])).toBe(false)
+      }
     }
   })
 })

@@ -103,6 +103,39 @@ export function TopologyCanvas({
       .map((e) => e.warning!)
   }, [layout.edges, selectedNode])
 
+  const selectedOps = useMemo(() => {
+    if (!selectedNode) return [] as string[]
+    const set = new Set<string>()
+    for (const e of layout.edges) {
+      if (e.from !== selectedNode.id && e.to !== selectedNode.id) continue
+      for (const op of e.ops ?? (e.label ? [e.label] : [])) set.add(op)
+    }
+    return [...set]
+  }, [layout.edges, selectedNode])
+
+  const showAllPills = layout.edges.length <= 10
+
+  const isEdgeHighlighted = (e: (typeof layout.edges)[number]) =>
+    hoveredId === e.from ||
+    hoveredId === e.to ||
+    selectedId === e.from ||
+    selectedId === e.to ||
+    e.live.count > 0 ||
+    e.live.inFlight > 0 ||
+    !!e.live.active ||
+    e.live.errors > 0 ||
+    !!e.warning
+
+  const sortedEdges = useMemo(() => {
+    const quiet: typeof layout.edges = []
+    const hot: typeof layout.edges = []
+    for (const e of layout.edges) {
+      if (isEdgeHighlighted(e)) hot.push(e)
+      else quiet.push(e)
+    }
+    return [...quiet, ...hot]
+  }, [layout.edges, hoveredId, selectedId])
+
   const resetView = () => {
     setZoom(1)
     setPan({ x: 0, y: 0 })
@@ -131,7 +164,7 @@ export function TopologyCanvas({
           icon={ZoomIn}
           size="sm"
           label={t('topology.zoomIn')}
-          onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
         />
         <IconButton icon={Maximize2} size="sm" label={t('topology.fit')} onClick={resetView} />
       </div>
@@ -160,13 +193,18 @@ export function TopologyCanvas({
           if (!e.ctrlKey && !e.metaKey) return
           e.preventDefault()
           const delta = e.deltaY < 0 ? 0.1 : -0.1
-          setZoom((z) => Math.min(2, Math.max(0.45, Number((z + delta).toFixed(2)))))
+          setZoom((z) => Math.min(2.5, Math.max(0.45, Number((z + delta).toFixed(2)))))
+        }}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest('[data-topo-node]')) return
+          resetView()
         }}
       >
         <svg
           width="100%"
           height="100%"
           viewBox={`0 0 ${layout.width} ${layout.height}`}
+          preserveAspectRatio="xMidYMid meet"
           className="select-none"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
@@ -185,20 +223,21 @@ export function TopologyCanvas({
             </marker>
           </defs>
 
-          {/* Edges */}
-          {layout.edges.map((e) => {
+          {/* Layer 1: Edge strokes (quiet first, highlighted on top, all behind nodes) */}
+          {sortedEdges.map((e) => {
             const isDim = connectedIds !== null && !connectedIds.has(e.from) && !connectedIds.has(e.to)
             const isErr = e.live.errors > 0 || !!e.warning
             const isActive = e.live.inFlight > 0 || !!e.live.active
             const isObserved = e.live.count > 0
+            const isHovered = hoveredId === e.from || hoveredId === e.to || selectedId === e.from || selectedId === e.to
             const stroke = isErr
               ? 'var(--af-danger)'
-              : isActive || isObserved
+              : isActive || isObserved || isHovered
                 ? 'var(--af-accent)'
                 : 'var(--af-line)'
             const markerEnd = isErr
               ? 'url(#topo-arrow-danger)'
-              : isActive || isObserved
+              : isActive || isObserved || isHovered
                 ? 'url(#topo-arrow-accent)'
                 : 'url(#topo-arrow)'
             const dash = e.live.inFlight > 0
@@ -206,54 +245,28 @@ export function TopologyCanvas({
               : e.source === 'static'
                 ? '3 3'
                 : undefined
-
-            const badgeParts: string[] = []
-            if (e.live.lastMs !== undefined) badgeParts.push(formatTraceDuration(e.live.lastMs))
-            if (e.live.count > 1) badgeParts.push(`×${e.live.count}`)
-            const badge = badgeParts.join(' · ') || e.label || ''
+            const fullOps = e.ops?.join(', ') || e.label || ''
 
             return (
-              <g key={e.id} opacity={isDim ? 0.2 : 1}>
+              <g key={e.id} opacity={isDim ? 0.15 : 1}>
                 <path
                   d={e.path}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={isActive ? 2.2 : isObserved || isErr ? 1.75 : 1.25}
+                  strokeWidth={isActive || isHovered ? 2.2 : isObserved || isErr ? 1.75 : 1.25}
                   strokeDasharray={dash}
                   markerEnd={markerEnd}
                 >
+                  {fullOps && <title>{fullOps}</title>}
                   {e.live.inFlight > 0 && (
                     <animate attributeName="stroke-dashoffset" from="20" to="0" dur="0.8s" repeatCount="indefinite" />
                   )}
                 </path>
-                {badge !== '' && (!compact || isObserved || isErr || isActive) && (
-                  <g transform={`translate(${e.labelX}, ${e.labelY})`}>
-                    <rect
-                      x={-Math.max(24, badge.length * 3.4 + 8)}
-                      y={-9}
-                      width={Math.max(48, badge.length * 6.8 + 16)}
-                      height={18}
-                      rx={5}
-                      fill="var(--af-surface)"
-                      stroke={isErr ? 'var(--af-danger)' : isActive || isObserved ? 'var(--af-accent)' : 'var(--af-line)'}
-                      strokeWidth={1}
-                    />
-                    <text
-                      textAnchor="middle"
-                      dominantBaseline="central"
-                      fontSize={10}
-                      fontFamily="var(--af-font-mono, monospace)"
-                      fill={isErr ? 'var(--af-danger)' : isActive || isObserved ? 'var(--af-accent)' : 'var(--af-muted)'}
-                    >
-                      {badge}
-                    </text>
-                  </g>
-                )}
               </g>
             )
           })}
 
-          {/* Nodes */}
+          {/* Layer 2: Node cards */}
           {layout.nodes.map((n) => {
             const isDim = connectedIds !== null && !connectedIds.has(n.id)
             const isSelected = selectedId === n.id
@@ -293,7 +306,7 @@ export function TopologyCanvas({
                 />
                 <foreignObject x={0} y={0} width={n.w} height={n.h}>
                   <div className="flex h-full w-full flex-col justify-between px-2.5 py-2 text-left">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex min-w-0 items-center gap-1.5">
                       <NodeIcon
                         kind={n.kind}
                         className={cx(
@@ -329,6 +342,48 @@ export function TopologyCanvas({
               </g>
             )
           })}
+
+          {/* Layer 3: Edge label pills (above nodes, collision-resolved) */}
+          {sortedEdges.map((e) => {
+            const isDim = connectedIds !== null && !connectedIds.has(e.from) && !connectedIds.has(e.to)
+            const isErr = e.live.errors > 0 || !!e.warning
+            const isActive = e.live.inFlight > 0 || !!e.live.active
+            const isObserved = e.live.count > 0
+            const isHovered = hoveredId === e.from || hoveredId === e.to || selectedId === e.from || selectedId === e.to
+            const showPill = showAllPills || isHovered || isObserved || isActive || isErr
+            if (!showPill) return null
+
+            const badgeParts: string[] = []
+            if (e.live.lastMs !== undefined) badgeParts.push(formatTraceDuration(e.live.lastMs))
+            if (e.live.count > 1) badgeParts.push(`×${e.live.count}`)
+            const badge = badgeParts.join(' · ') || e.label || ''
+            if (badge === '' || (compact && !isObserved && !isErr && !isActive && !isHovered)) return null
+
+            const pillW = Math.max(48, badge.length * 6.6 + 16)
+            return (
+              <g key={`lbl:${e.id}`} transform={`translate(${e.labelX}, ${e.labelY})`} opacity={isDim ? 0.15 : 1} className="pointer-events-none">
+                <rect
+                  x={-pillW / 2}
+                  y={-9}
+                  width={pillW}
+                  height={18}
+                  rx={5}
+                  fill="var(--af-surface)"
+                  stroke={isErr ? 'var(--af-danger)' : isActive || isObserved || isHovered ? 'var(--af-accent)' : 'var(--af-line)'}
+                  strokeWidth={1}
+                />
+                <text
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize={10}
+                  fontFamily="var(--af-font-mono, monospace)"
+                  fill={isErr ? 'var(--af-danger)' : isActive || isObserved || isHovered ? 'var(--af-accent)' : 'var(--af-muted)'}
+                >
+                  {badge}
+                </text>
+              </g>
+            )
+          })}
         </svg>
       </div>
 
@@ -348,6 +403,9 @@ export function TopologyCanvas({
               {selectedNode.live.tokensIn + selectedNode.live.tokensOut > 0 && (
                 <Chip>{t('playground.costTokens', { in: selectedNode.live.tokensIn, out: selectedNode.live.tokensOut })}</Chip>
               )}
+              {selectedOps.slice(0, 6).map((op) => (
+                <Chip key={op}>{op}</Chip>
+              ))}
               {selectedWarnings.map((w, i) => (
                 <Chip key={i} tone="danger">
                   {w}
