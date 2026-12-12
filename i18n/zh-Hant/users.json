@@ -35,6 +35,7 @@
   "users.quota.reasoning": "推理 {n}",
   "users.quota.inFlight": "進行中",
   "users.quota.held": "已預佔配額",
+  "users.quota.storage": "儲存空間",
   "users.handles.title": "連結帳號",
   "users.handles.subtitle": "使用者從某個帳號傳送 /link <code> 即可完成連結。最後一個連結帳號不能解除。",
   "users.handles.empty": "沒有連結帳號。",

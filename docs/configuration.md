@@ -916,6 +916,8 @@ files:
     access_key: ${R2_ACCESS_KEY_ID}
     secret_key: ${R2_SECRET_ACCESS_KEY}
   max_file_bytes: 33554432    # per-file ceiling (default 32 MiB)
+  max_tenant_bytes: 1GiB      # per-tenant storage ceiling (0/empty = unlimited)
+  max_total_bytes: 10GiB      # instance-wide storage ceiling across all scopes (0/empty = unlimited)
   scratch_ttl: 24h            # per-session scratch lifetime; 0 = no expiry
   gc_grace: 24h               # blob GC grace window; 0 = GC disabled
 ```

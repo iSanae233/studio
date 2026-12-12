@@ -2,11 +2,11 @@
 // model. It is the figure quotas and agent budgets are enforced against.
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, RotateCw } from 'lucide-react'
-import { AsyncView, Button, EmptyState, IconButton, Input, Page, Panel, Segmented, StatTile, Table, type Column } from '@/components/ui'
+import { AsyncView, Button, EmptyState, IconButton, Input, Meter, Page, Panel, Segmented, StatTile, Table, type Column } from '@/components/ui'
 import { t, useLang } from '@/i18n'
 import { useAsync, useScreenActions, useStored } from '@/lib/hooks'
 import { downloadText, humanBytes, humanCPUMS, humanCount, humanMBMin, humanUSD, localDate, utcDay } from '@/lib/format'
-import { useClient } from '@/state/session'
+import { useClient, useSession } from '@/state/session'
 import { toast } from '@/state/ui'
 import { COLUMN_TITLE_KEY, GROUP_LABEL_KEY, buildTable, extraTotals, sharePercent, toCSV, type GroupBy, type UsageLine } from './usage/aggregate'
 
@@ -32,6 +32,7 @@ function Share({ line, total }: { line: UsageLine; total: number }) {
 
 export default function Usage() {
   const client = useClient()
+  const runtime = useSession((s) => s.runtime)
   const lang = useLang()
   const [day, setDay] = useState(() => utcDay())
   const [stored, setGroupBy] = useStored<GroupBy>('sandclave-studio:usage-group', 'tenant')
@@ -62,6 +63,16 @@ export default function Usage() {
   const ingressBytes = current?.totals?.sandbox_ingress_bytes ?? extra.ingressBytes
   const egressBytes = current?.totals?.sandbox_egress_bytes ?? extra.egressBytes
   const storageBytes = current?.totals?.storage_bytes ?? 0
+  const storageMaxBytes = current?.totals?.storage_max_bytes ?? runtime?.storage?.max_bytes ?? runtime?.cell?.limits?.max_storage_bytes ?? 0
+  const perTenantStorageCap = current?.totals?.per_tenant_storage_max_bytes ?? runtime?.storage?.per_tenant_max_bytes ?? 0
+  const storageTone =
+    storageMaxBytes > 0
+      ? storageBytes >= storageMaxBytes
+        ? 'danger'
+        : storageBytes / storageMaxBytes >= 0.8
+          ? 'warning'
+          : 'neutral'
+      : 'neutral'
   const costMicro = current?.totals?.cost_micro_usd ?? extra.costMicro
   const hasCost = costMicro > 0
 
@@ -213,9 +224,17 @@ export default function Usage() {
                 sub={t('usage.trafficInOut', { ingress: humanBytes(ingressBytes), egress: humanBytes(egressBytes) })}
               />
               <StatTile
-                label={t('usage.tenantStorage')}
+                label={runtime?.cell?.mode === 'virtual' ? t('usage.cellStorage') : t('usage.storage')}
                 value={humanBytes(storageBytes)}
-                sub={hasCost ? t('usage.spendInline', { cost: humanUSD(costMicro) }) : t('usage.storageSub')}
+                tone={storageTone}
+                sub={
+                  hasCost
+                    ? t('usage.spendInline', { cost: humanUSD(costMicro) })
+                    : storageMaxBytes <= 0 && perTenantStorageCap > 0
+                      ? t('usage.perTenantCapSub', { cap: humanBytes(perTenantStorageCap) })
+                      : t('usage.storageSub')
+                }
+                footer={storageMaxBytes > 0 ? <Meter used={storageBytes} limit={storageMaxBytes} format={humanBytes} showPercent /> : undefined}
               />
             </div>
 

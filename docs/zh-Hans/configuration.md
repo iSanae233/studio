@@ -863,6 +863,8 @@ files:
     access_key: ${R2_ACCESS_KEY_ID}
     secret_key: ${R2_SECRET_ACCESS_KEY}
   max_file_bytes: 33554432    # 单个文件上限（默认 32 MiB）
+  max_tenant_bytes: 1GiB      # 单租户存储上限（0 或留空为不限制）
+  max_total_bytes: 10GiB      # 实例级存储上限（跨所有作用域，0 或留空为不限制）
   scratch_ttl: 24h            # 每个会话临时空间的生存期；0 = 永不过期
   gc_grace: 24h               # blob GC 宽限期；0 = 停用 GC
 ```

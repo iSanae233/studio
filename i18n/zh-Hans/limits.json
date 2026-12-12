@@ -38,5 +38,10 @@
   "limits.colUsed": "今日已用",
   "limits.colLimit": "每日限额",
   "limits.colMeter": "用量",
-  "limits.noRuntimeLimits": "当前配置未设置显式的运行时限制块。"
+  "limits.noRuntimeLimits": "当前配置未设置显式的运行时限制块。",
+  "limits.storageSection": "运行时存储",
+  "limits.storageSubtitle": "所有作用域下已去重的文件与媒体总用量及配置的上限。",
+  "limits.instanceStorage": "实例存储",
+  "limits.perTenantStorage": "单租户存储上限",
+  "limits.storageInstanceHint": "可设置 files.max_total_bytes 以启用实例级存储上限。"
 }

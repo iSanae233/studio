@@ -35,6 +35,7 @@
   "users.quota.reasoning": "reasoning {n}",
   "users.quota.inFlight": "In flight",
   "users.quota.held": "held against the quota",
+  "users.quota.storage": "Storage",
   "users.handles.title": "Linked handles",
   "users.handles.subtitle": "A person links a handle by sending /link <code> from it. The last handle cannot be unlinked.",
   "users.handles.empty": "No linked handles.",

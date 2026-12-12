@@ -6,7 +6,7 @@ import { errorMessage } from '@/api/client'
 import { billable, type Identity, type JournalEntry, type UsageEvent, type UserDetail as Detail } from '@/api/types'
 import { Avatar, Button, Chip, Chips, CopyButton, IconButton, Meter, Panel, Section, StatTile, Table, type Tone } from '@/components/ui'
 import { hasMessage, t } from '@/i18n'
-import { downloadText, humanCount, orDash, relTime, shortID } from '@/lib/format'
+import { downloadText, humanBytes, humanCount, orDash, relTime, shortID } from '@/lib/format'
 import { useClient } from '@/state/session'
 import { confirm, prompt, toast } from '@/state/ui'
 import { ExportBundleDialog, SettingsDialog } from './dialogs'
@@ -59,6 +59,8 @@ export function UserDetail({
   const used = detail.quota?.used ?? 0
   const limit = detail.quota?.limit ?? 0
   const inFlight = detail.quota?.in_flight ?? 0
+  const storageUsed = detail.storage_bytes ?? 0
+  const storageCap = detail.effective_max_storage_bytes ?? p.max_storage_bytes ?? 0
 
   const title = p.display_name || orDash(p.email)
   const trimmed = title.trim()
@@ -195,6 +197,10 @@ export function UserDetail({
       <Section title={t('users.quota.title')} subtitle={t('users.quota.subtitle', { day: orDash(detail.day) })}>
         <div className="flex flex-col gap-3">
           <Meter used={used} limit={limit} />
+          <div className="flex flex-col gap-1">
+            <div className="text-xs font-medium text-muted">{t('users.quota.storage')}</div>
+            <Meter used={storageUsed} limit={storageCap} format={humanBytes} showPercent />
+          </div>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <StatTile
               label={t('users.quota.billableToday')}

@@ -38,5 +38,10 @@
   "limits.colUsed": "今日已用",
   "limits.colLimit": "每日限額",
   "limits.colMeter": "用量",
-  "limits.noRuntimeLimits": "目前組態未設定明確的執行環境限制區塊。"
+  "limits.noRuntimeLimits": "目前組態未設定明確的執行環境限制區塊。",
+  "limits.storageSection": "執行環境儲存空間",
+  "limits.storageSubtitle": "所有作用域下已去重的檔案與媒體總用量及組態上限。",
+  "limits.instanceStorage": "執行個體儲存空間",
+  "limits.perTenantStorage": "單一租戶儲存上限",
+  "limits.storageInstanceHint": "可設定 files.max_total_bytes 以啟用執行個體級儲存上限。"
 }

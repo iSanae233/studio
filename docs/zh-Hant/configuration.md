@@ -863,6 +863,8 @@ files:
     access_key: ${R2_ACCESS_KEY_ID}
     secret_key: ${R2_SECRET_ACCESS_KEY}
   max_file_bytes: 33554432    # 每個檔案的上限（預設 32 MiB）
+  max_tenant_bytes: 1GiB      # 單一租戶儲存上限（0 或留空為不限制）
+  max_total_bytes: 10GiB      # 執行個體級儲存上限（跨所有作用域，0 或留空為不限制）
   scratch_ttl: 24h            # 每個工作階段暫存區的存活時間；0 = 永不過期
   gc_grace: 24h               # blob GC 寬限期；0 = 停用 GC
 ```

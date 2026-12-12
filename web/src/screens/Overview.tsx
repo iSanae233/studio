@@ -5,9 +5,9 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Circle, FileCode2, FlaskConical, Pencil, RotateCw, Sparkles } from 'lucide-react'
 import type { Metrics, State, StateAgent, StateChannel } from '@/api/types'
 import { errorMessage } from '@/api/client'
-import { AsyncView, Banner, Button, Chip, IconButton, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
+import { AsyncView, Banner, Button, Chip, IconButton, Meter, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
 import { useAlive, useAsync, useScreenActions } from '@/lib/hooks'
-import { humanCount, humanDuration, orDash, shortID } from '@/lib/format'
+import { humanBytes, humanCount, humanDuration, orDash, shortID } from '@/lib/format'
 import { t, useLang } from '@/i18n'
 import { projectLoopPath } from '@/nav'
 import { useClient, useSession } from '@/state/session'
@@ -103,6 +103,15 @@ export default function Overview() {
   const agents = useMemo(() => [...(st?.agents ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [st])
   const channels = st?.channels ?? []
   const instances = st?.instances ?? []
+  const storage = st?.storage ?? (st?.cell ? { used_bytes: st.cell.usage?.storage_bytes ?? 0, max_bytes: st.cell.limits?.max_storage_bytes ?? 0, scope: 'cell' as const } : undefined)
+  const storageTone =
+    storage && storage.max_bytes > 0
+      ? storage.used_bytes >= storage.max_bytes
+        ? 'danger'
+        : storage.used_bytes / storage.max_bytes >= 0.8
+          ? 'warning'
+          : 'neutral'
+      : 'neutral'
   const now = Date.now() / 1000
 
   useEffect(() => {
@@ -237,7 +246,7 @@ export default function Overview() {
               </Banner>
             )}
 
-            <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className={storage ? 'grid grid-cols-2 gap-3 xl:grid-cols-5' : 'grid grid-cols-2 gap-3 xl:grid-cols-4'}>
               <StatTile
                 label={t('overview.liveSessions')}
                 value={st.sessions_active + st.sessions_idle}
@@ -252,6 +261,21 @@ export default function Overview() {
                 sub="runtime.credentials"
                 tone={st.credentials_enabled ? 'success' : 'warning'}
               />
+              {storage && (
+                <StatTile
+                  label={t('overview.storage')}
+                  value={humanBytes(storage.used_bytes)}
+                  tone={storageTone}
+                  sub={
+                    storage.max_bytes <= 0
+                      ? (storage.per_tenant_max_bytes ?? 0) > 0
+                        ? t('overview.storagePerTenantCap', { cap: humanBytes(storage.per_tenant_max_bytes!) })
+                        : t('overview.storageUnlimited')
+                      : undefined
+                  }
+                  footer={storage.max_bytes > 0 ? <Meter used={storage.used_bytes} limit={storage.max_bytes} format={humanBytes} showPercent /> : undefined}
+                />
+              )}
             </div>
 
             {!isVirtualCell && (data.metrics ? (

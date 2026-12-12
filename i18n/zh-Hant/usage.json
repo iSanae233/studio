@@ -51,6 +51,9 @@
   "usage.sandboxTraffic": "沙盒網路流量",
   "usage.trafficInOut": "入站 {ingress} · 出站 {egress}",
   "usage.tenantStorage": "租戶儲存",
+  "usage.storage": "儲存空間",
+  "usage.cellStorage": "單元儲存",
   "usage.storageSub": "去重後的檔案與媒體",
+  "usage.perTenantCapSub": "單一租戶上限 {cap}",
   "usage.spendInline": "費用 {cost}"
 }

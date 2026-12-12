@@ -69,5 +69,8 @@
   "overview.metaPlan": "plan {plan}",
   "overview.onboardCreateStarter": "2. 1-click starter agent",
   "overview.onboardCreateTelegramBot": "3. Create Telegram Bot",
-  "overview.editLoop": "Edit loop of {name}"
+  "overview.editLoop": "Edit loop of {name}",
+  "overview.storage": "Storage",
+  "overview.storageUnlimited": "no ceiling configured",
+  "overview.storagePerTenantCap": "per-tenant cap {cap}"
 }

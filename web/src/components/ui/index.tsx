@@ -999,13 +999,14 @@ export function Sparkline({ values, height = 28, className }: { values: number[]
   )
 }
 
-/** A compact KPI: label, big value, optional sub-line and sparkline. */
+/** A compact KPI: label, big value, optional sub-line, sparkline and footer. */
 export function StatTile({
   label,
   value,
   sub,
   tone = 'neutral',
   spark,
+  footer,
   className,
 }: {
   label: string
@@ -1013,6 +1014,7 @@ export function StatTile({
   sub?: ReactNode
   tone?: Tone
   spark?: number[]
+  footer?: ReactNode
   className?: string
 }) {
   return (
@@ -1021,29 +1023,46 @@ export function StatTile({
       <div className={cx('mt-0.5 truncate text-xl font-semibold tabular-nums', tone === 'neutral' || tone === 'accent' ? 'text-text' : TONE_TEXT[tone])}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
       {spark && <Sparkline values={spark} className="mt-1.5" />}
+      {footer && <div className="mt-1.5">{footer}</div>}
     </div>
   )
 }
 
 /** Used against a limit; limit <= 0 renders an "unlimited" chip. */
-export function Meter({ used, limit, className }: { used: number; limit: number; className?: string }) {
+export function Meter({
+  used,
+  limit,
+  format = humanCount,
+  showPercent = false,
+  className,
+}: {
+  used: number
+  limit: number
+  format?: (n: number) => string
+  showPercent?: boolean
+  className?: string
+}) {
   if (limit <= 0) {
     return (
       <span className={cx('inline-flex items-center gap-1.5', className)}>
-        <span className="font-mono text-xs">{humanCount(used)}</span>
+        <span className="font-mono text-xs">{format(used)}</span>
         <Chip>{t('common.unlimited')}</Chip>
       </span>
     )
   }
   const frac = Math.min(used / limit, 1)
+  const pct = Math.min(Math.round((used / limit) * 100), 999)
   const tone = frac >= 1 ? 'bg-danger' : frac >= 0.8 ? 'bg-warning' : 'bg-accent'
   return (
     <div className={cx('min-w-0', className)}>
       <div className="h-1.5 overflow-hidden rounded-full bg-surface2">
         <div className={cx('h-full rounded-full transition-[width]', tone)} style={{ width: `${Math.max(frac * 100, used > 0 ? 2 : 0)}%` }} />
       </div>
-      <div className="mt-1 font-mono text-xs text-muted">
-        {humanCount(used)} / {humanCount(limit)}
+      <div className="mt-1 flex items-center justify-between gap-2 font-mono text-xs text-muted">
+        <span className="truncate">
+          {format(used)} / {format(limit)}
+        </span>
+        {showPercent && <span className="shrink-0 tabular-nums">{pct}%</span>}
       </div>
     </div>
   )

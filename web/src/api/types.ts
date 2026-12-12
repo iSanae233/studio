@@ -772,6 +772,7 @@ export interface StateCellLimits {
   max_memory_bytes?: number
   max_task_memory_bytes?: number
   max_storage_bytes?: number
+  effective_max_storage_bytes?: number
   daily_bandwidth_bytes_cap?: number
   daily_cpu_time_ms_cap?: number
   daily_memory_mb_min_cap?: number
@@ -796,6 +797,13 @@ export interface StateCell {
   hidden_screens?: string[]
 }
 
+export interface StateStorage {
+  used_bytes: number
+  max_bytes: number
+  per_tenant_max_bytes?: number
+  scope?: 'cell' | 'instance' | string
+}
+
 export interface State {
   ok: boolean
   version: string
@@ -814,6 +822,7 @@ export interface State {
   sessions_active: number
   sessions_idle: number
   credentials_enabled: boolean
+  storage?: StateStorage
   cell?: StateCell
 }
 
@@ -862,6 +871,7 @@ export interface UserRow {
   max_memory_bytes?: number
   max_task_memory_bytes?: number
   max_storage_bytes?: number
+  effective_max_storage_bytes?: number
   daily_bandwidth_bytes_cap?: number
   daily_cpu_time_ms_cap?: number
   daily_memory_mb_min_cap?: number
@@ -900,6 +910,7 @@ export interface Profile {
   max_memory_bytes?: number
   max_task_memory_bytes?: number
   max_storage_bytes?: number
+  effective_max_storage_bytes?: number
   daily_bandwidth_bytes_cap?: number
   daily_cpu_time_ms_cap?: number
   daily_memory_mb_min_cap?: number
@@ -961,6 +972,7 @@ export interface UserDetail {
   quota: Quota | null
   projects: string[] | null
   storage_bytes?: number
+  effective_max_storage_bytes?: number
 }
 
 export interface Invite {
@@ -1002,6 +1014,8 @@ export interface UsageDay {
     sandbox_egress_bytes?: number
     sandbox_total_bytes?: number
     storage_bytes?: number
+    storage_max_bytes?: number
+    per_tenant_storage_max_bytes?: number
   }
   tenant_storage?: Record<string, number>
   tenants: number

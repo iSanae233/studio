@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, FileCog, Gauge, RotateCw } from 'lucide-react'
 import { errorMessage } from '@/api/client'
-import type { ConfigFile, UserList, UserRow } from '@/api/types'
+import type { ConfigFile, State, UserList, UserRow } from '@/api/types'
 import { Button, Chip, Chips, IconButton, Meter, Page, Panel, Section, StatTile, Table, type Column } from '@/components/ui'
 import { t } from '@/i18n'
 import { humanBytes, humanCPUMS, humanCount, humanMBMin, humanUSD } from '@/lib/format'
@@ -15,6 +15,7 @@ import { useCatalog, useClient, useSession } from '@/state/session'
 import { prompt, toast, toastError } from '@/state/ui'
 
 interface LimitsData {
+  state: State | null
   config: ConfigFile | null
   users: UserList | null
 }
@@ -62,11 +63,12 @@ export default function Limits() {
 
   const { data, refreshing, reload } = useAsync<LimitsData>(
     async (signal) => {
-      const [config, users] = await Promise.all([
+      const [state, config, users] = await Promise.all([
+        client.state(signal).catch(() => null),
         !isVirtualCell && canViewYaml ? client.config(signal).catch(() => null) : Promise.resolve(null),
         !isVirtualCell && canViewUsers ? client.users(signal).catch(() => null) : Promise.resolve(null),
       ])
-      return { config, users }
+      return { state, config, users }
     },
     [client, isVirtualCell, canViewYaml, canViewUsers],
   )
@@ -75,15 +77,23 @@ export default function Limits() {
 
   const runtimeLimitGroups = useMemo(() => {
     const view = asRecord(data?.config?.view)
-    const rt = asRecord(view?.runtime)
-    if (!rt) return []
+    if (!view) return []
+    const rt = asRecord(view.runtime)
     const keys = ['sandbox', 'quotas', 'usage', 'scheduler', 'session', 'files', 'http', 'cluster']
     const groups: { name: string; entries: { key: string; value: string }[] }[] = []
-    for (const k of keys) {
-      const block = asRecord(rt[k])
+    if (rt) {
+      for (const k of keys) {
+        const block = asRecord(rt[k])
+        if (!block) continue
+        const entries = summarizeObjectEntries(block)
+        if (entries.length > 0) groups.push({ name: `runtime.${k}`, entries })
+      }
+    }
+    for (const topKey of ['files', 'usage']) {
+      const block = asRecord(view[topKey])
       if (!block) continue
       const entries = summarizeObjectEntries(block)
-      if (entries.length > 0) groups.push({ name: `runtime.${k}`, entries })
+      if (entries.length > 0) groups.push({ name: topKey, entries })
     }
     return groups
   }, [data?.config?.view])
@@ -242,8 +252,14 @@ export default function Limits() {
     },
   ]
 
-  const cell = runtime?.cell
+  const liveRuntime = data?.state ?? runtime
+  const cell = liveRuntime?.cell
   const cellLimits = cell?.limits
+  const storage = liveRuntime?.storage ?? (cell ? { used_bytes: cell.usage?.storage_bytes ?? 0, max_bytes: cell.limits?.max_storage_bytes ?? 0, scope: 'cell' as const } : undefined)
+  const cellStorageCap = storage?.max_bytes ?? cellLimits?.max_storage_bytes ?? 0
+  const cellStorageUsed = storage?.used_bytes ?? cell?.usage?.storage_bytes ?? 0
+  const storageTone = (used: number, cap: number) =>
+    cap > 0 ? (used >= cap ? 'danger' : used / cap >= 0.8 ? 'warning' : 'neutral') : 'neutral'
   const userRows = data?.users?.users ?? []
 
   return (
@@ -270,8 +286,9 @@ export default function Limits() {
               <StatTile label={t('limits.sessions')} value={formatLimitNum(cellLimits.max_sessions, humanCount)} />
               <StatTile
                 label={t('limits.storage')}
-                value={formatLimitNum(cellLimits.max_storage_bytes, humanBytes)}
-                sub={cell?.usage?.storage_bytes !== undefined ? humanBytes(cell.usage.storage_bytes) : undefined}
+                value={formatLimitNum(cellStorageCap, humanBytes)}
+                tone={storageTone(cellStorageUsed, cellStorageCap)}
+                footer={<Meter used={cellStorageUsed} limit={cellStorageCap} format={humanBytes} showPercent />}
               />
               <StatTile label={t('limits.dailySpend')} value={formatLimitNum(cellLimits.daily_micro_usd_cap, humanUSD)} />
               <StatTile label={t('limits.dailyCpu')} value={formatLimitNum(cellLimits.daily_cpu_time_ms_cap, humanCPUMS)} />
@@ -279,6 +296,25 @@ export default function Limits() {
               <StatTile label={t('limits.maxMem')} value={formatLimitNum(cellLimits.max_memory_bytes, humanBytes)} />
               <StatTile label={t('limits.taskMem')} value={formatLimitNum(cellLimits.max_task_memory_bytes, humanBytes)} />
               <StatTile label={t('limits.dailyBandwidth')} value={formatLimitNum(cellLimits.daily_bandwidth_bytes_cap, humanBytes)} />
+            </div>
+          </Section>
+        )}
+
+        {!isVirtualCell && storage && (
+          <Section title={t('limits.storageSection')} subtitle={t('limits.storageSubtitle')}>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <StatTile
+                label={t('limits.instanceStorage')}
+                value={humanBytes(storage.used_bytes)}
+                tone={storageTone(storage.used_bytes, storage.max_bytes)}
+                sub={storage.max_bytes <= 0 ? t('limits.storageInstanceHint') : undefined}
+                footer={<Meter used={storage.used_bytes} limit={storage.max_bytes} format={humanBytes} showPercent />}
+              />
+              <StatTile
+                label={t('limits.perTenantStorage')}
+                value={formatLimitNum(storage.per_tenant_max_bytes, humanBytes)}
+                sub="files.max_tenant_bytes"
+              />
             </div>
           </Section>
         )}

@@ -35,6 +35,7 @@
   "users.quota.reasoning": "推理 {n}",
   "users.quota.inFlight": "进行中",
   "users.quota.held": "已预占配额",
+  "users.quota.storage": "存储空间",
   "users.handles.title": "关联账号",
   "users.handles.subtitle": "用户从某个账号发送 /link <code> 即可完成关联。最后一个关联账号不能解除。",
   "users.handles.empty": "没有关联账号。",

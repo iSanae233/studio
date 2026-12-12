@@ -51,6 +51,9 @@
   "usage.sandboxTraffic": "Sandbox traffic",
   "usage.trafficInOut": "in {ingress} · out {egress}",
   "usage.tenantStorage": "Tenant storage",
+  "usage.storage": "Storage",
+  "usage.cellStorage": "Cell storage",
   "usage.storageSub": "deduplicated files & media",
+  "usage.perTenantCapSub": "per-tenant cap {cap}",
   "usage.spendInline": "Spend {cost}"
 }

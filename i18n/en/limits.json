@@ -38,5 +38,10 @@
   "limits.colUsed": "Used today",
   "limits.colLimit": "Daily limit",
   "limits.colMeter": "Usage",
-  "limits.noRuntimeLimits": "No explicit runtime limit blocks are set in the active config."
+  "limits.noRuntimeLimits": "No explicit runtime limit blocks are set in the active config.",
+  "limits.storageSection": "Runtime storage",
+  "limits.storageSubtitle": "Deduplicated files and media stored across all scopes versus configured ceilings.",
+  "limits.instanceStorage": "Instance storage",
+  "limits.perTenantStorage": "Per-tenant storage cap",
+  "limits.storageInstanceHint": "Set files.max_total_bytes to enforce an instance-wide ceiling."
 }
