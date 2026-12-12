@@ -3,10 +3,12 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, FlaskConical, Pause, Pin, Play, RotateCw, SkipForward } from 'lucide-react'
 import type { TraceEvent } from '@/api/types'
-import { Button, Dot, IconButton, Modal, Panel, Select, cx } from '@/components/ui'
+import { Button, Dot, IconButton, Modal, Panel, Segmented, Select, cx } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
+import { TopologyCanvas } from '@/components/topology/TopologyCanvas'
 import { t, useLang } from '@/i18n'
 import { copyText } from '@/lib/format'
+import { applyTraceToTopology, buildLoopTopology } from '@/lib/topology'
 import { aggregateTraceEvents, type AggregatedTraceItem } from '@/lib/trace'
 import { toast } from '@/state/ui'
 import { FILTERS, FILTER_LABEL_KEY, eventKey, matchesFilter, traceItemCost, traceItemDetail, traceTokens, traceTone, type TraceFilter } from './model'
@@ -121,6 +123,7 @@ export function TracePane({
   onExportScenario?: () => void
 }) {
   const [open, setOpen] = useState<AggregatedTraceItem | null>(null)
+  const [view, setView] = useState<'list' | 'map'>('list')
   const [scrubStep, setScrubStep] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
 
@@ -155,6 +158,13 @@ export function TracePane({
   const cutoffKey = isScrubbing && slice?.current ? eventKey(slice.current) : ''
 
   const shown = useMemo(() => (aggregated ?? []).filter((item) => matchesFilter(item.event, filter)), [aggregated, filter])
+  const mapGraph = useMemo(() => {
+    if (view !== 'map' || !events || events.length === 0) return null
+    const agentName = events[0]?.agent || scope.split('\n')[0] || 'agent'
+    const base = buildLoopTopology({ agentName, spawn: false, channels: [], packages: [] })
+    const visible = isScrubbing && slice ? slice.visibleEvents : (scrubEvents ?? [])
+    return applyTraceToTopology(base, visible, { activeSeq: isScrubbing ? slice?.current?.seq : undefined })
+  }, [view, events, scope, isScrubbing, slice, scrubEvents])
   const activeKeySet = useMemo(() => {
     if (!isScrubbing || !slice) return null
     return new Set(slice.visibleEvents.map((ev) => eventKey(ev)))
@@ -179,6 +189,16 @@ export function TracePane({
       <header className="flex shrink-0 items-center gap-1.5 border-b border-line py-2 pl-3 pr-2">
         {!embedded && <h2 className="text-md font-semibold leading-tight">{t('playground.trace')}</h2>}
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{events !== null && t('playground.traceTokens', { n: traceTokens(events) })}</span>
+        {total > 0 && (
+          <Segmented
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'list', label: t('playground.traceViewList') },
+              { value: 'map', label: t('playground.traceViewMap') },
+            ]}
+          />
+        )}
         <Select
           aria-label={t('playground.traceFilter')}
           className="w-[116px] shrink-0"
@@ -245,18 +265,24 @@ export function TracePane({
         </div>
       )}
 
-      <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
-        {events !== null && shown.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">{t('playground.noEventsMatch')}</div>}
-        {shown.map((item) => {
-          const k = eventKey(item.event)
-          let state: 'normal' | 'active' | 'future' = 'normal'
-          if (isScrubbing && activeKeySet) {
-            if (k === cutoffKey) state = 'active'
-            else if (!activeKeySet.has(k)) state = 'future'
-          }
-          return <TraceRow key={item.key} item={item} state={state} onOpen={setOpen} />
-        })}
-      </div>
+      {view === 'map' && mapGraph ? (
+        <div className="min-h-[240px] flex-1">
+          <TopologyCanvas compact graph={mapGraph} />
+        </div>
+      ) : (
+        <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
+          {events !== null && shown.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">{t('playground.noEventsMatch')}</div>}
+          {shown.map((item) => {
+            const k = eventKey(item.event)
+            let state: 'normal' | 'active' | 'future' = 'normal'
+            if (isScrubbing && activeKeySet) {
+              if (k === cutoffKey) state = 'active'
+              else if (!activeKeySet.has(k)) state = 'future'
+            }
+            return <TraceRow key={item.key} item={item} state={state} onOpen={setOpen} />
+          })}
+        </div>
+      )}
       <EventModal item={open} onClose={() => setOpen(null)} />
     </>
   )

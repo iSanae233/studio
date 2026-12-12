@@ -139,6 +139,7 @@ export interface TraceEvent {
   op?: string
   tool?: string
   model?: string
+  target?: string
   ok: boolean
   err?: string
   duration_ms?: number

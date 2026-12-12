@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EditorView } from '@codemirror/view'
 import { startCompletion } from '@codemirror/autocomplete'
-import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
+import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Network, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
@@ -29,6 +29,8 @@ import {
 } from './projects/Dialogs'
 import { Explorer } from './projects/Explorer'
 import { TabBar } from './projects/TabBar'
+import { TopologyView } from './projects/TopologyView'
+import type { TopologyJumpTarget } from '@/lib/topology'
 import {
   agentDraftKey,
   buildOrchestratorWorkerScaffold,
@@ -110,6 +112,7 @@ export default function Projects() {
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   const [pkgDrafts, setPkgDrafts] = useState<Record<string, PackageFileDraft>>({})
   const [dock, setDock] = useState<Dock>('')
+  const [viewMode, setViewMode] = useState<'editor' | 'topology'>('editor')
   const [issuesOpen, setIssuesOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' | 'danger' } | null>(null)
@@ -837,7 +840,45 @@ export default function Projects() {
     )
   })()
 
-  const center = (
+  const ensureDrafts = useCallback(
+    async (items: { name: string; spawn: boolean }[]) => {
+      await Promise.all(items.map((it) => ensureAgentDraft(it.name, it.spawn)))
+    },
+    [ensureAgentDraft],
+  )
+
+  const handleTopologyJump = useCallback(
+    (target: TopologyJumpTarget) => {
+      if (target.kind === 'route') {
+        navigate(target.path)
+        return
+      }
+      setViewMode('editor')
+      if (target.kind === 'package-file') {
+        void handleSelectTab({ kind: 'package-file', pkg: target.pkg, file: target.file })
+      } else if (target.kind === 'agent-config') {
+        void handleSelectTab({ kind: 'agent-config', name: target.name, spawn: target.spawn })
+      } else {
+        void handleSelectTab({ kind: 'agent-loop', name: target.name, spawn: target.spawn, file: target.file || 'loop.ts' })
+      }
+    },
+    [navigate, handleSelectTab],
+  )
+
+  const center = viewMode === 'topology' ? (
+    <TopologyView
+      projectName={selectedProject}
+      agents={projectAgents}
+      spawns={projectSpawns}
+      drafts={drafts}
+      packages={projectPackages}
+      client={client}
+      catalog={catalog}
+      initialAgent={activeRunAgent}
+      onEnsureDrafts={ensureDrafts}
+      onJump={handleTopologyJump}
+    />
+  ) : (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       <TabBar
         tabs={tabs}
@@ -969,6 +1010,15 @@ export default function Projects() {
         </Button>
         <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
           {dirtyCount > 0 ? t('projects.saveAllCount', { n: dirtyCount }) : t('projects.saveAll')}
+        </Button>
+        <Button
+          size="sm"
+          icon={Network}
+          variant={viewMode === 'topology' ? 'primary' : 'default'}
+          aria-pressed={viewMode === 'topology'}
+          onClick={() => setViewMode((m) => (m === 'topology' ? 'editor' : 'topology'))}
+        >
+          {t('projects.topology')}
         </Button>
         <Button
           size="sm"

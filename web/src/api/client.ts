@@ -315,6 +315,28 @@ export class Client {
     return r.events ?? []
   }
 
+  /** Streams live trace events across one or more agents via SSE. */
+  async streamTrace(
+    opts: { agents?: string[]; recent?: number },
+    onEvent: (ev: T.TraceEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const qs = query({
+      agents: opts.agents?.length ? opts.agents.join(',') : undefined,
+      recent: opts.recent && opts.recent > 0 ? String(opts.recent) : undefined,
+    })
+    const res = await this.raw('GET', `/admin/api/studio/trace/stream${qs}`, undefined, signal, 'text/event-stream')
+    await readSSE(res, (_event, data) => {
+      let ev: T.TraceEvent
+      try {
+        ev = JSON.parse(data) as T.TraceEvent
+      } catch {
+        throw new ApiError(0, t('connection.badEvent'))
+      }
+      onEvent(ev)
+    })
+  }
+
   stopThread(agent: string, thread: string, signal?: AbortSignal): Promise<void> {
     return this.json('POST', `/admin/api/studio/threads/${enc(thread)}/stop${query({ agent })}`, {}, signal, 10_000)
   }

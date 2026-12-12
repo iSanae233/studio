@@ -118,5 +118,7 @@
   "playground.removeAttachment": "移除附件",
   "playground.attachMedia": "新增媒體或檔案",
   "playground.fileTooLarge": "已略過「{name}」：檔案超過 {max} 附件大小上限。",
-  "playground.fileReadFailed": "無法讀取附件「{name}」。"
+  "playground.fileReadFailed": "無法讀取附件「{name}」。",
+  "playground.traceViewList": "列表",
+  "playground.traceViewMap": "拓撲"
 }

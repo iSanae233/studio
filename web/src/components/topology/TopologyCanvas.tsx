@@ -1,0 +1,387 @@
+import { useMemo, useRef, useState } from 'react'
+import {
+  Bot,
+  Cpu,
+  Database,
+  FileCode2,
+  FolderOpen,
+  Globe,
+  Maximize2,
+  Package,
+  Radio,
+  Shield,
+  Terminal,
+  Wrench,
+  X,
+  ZoomIn,
+  ZoomOut,
+  ArrowUpRight,
+} from 'lucide-react'
+import { Button, Chip, IconButton, cx } from '@/components/ui'
+import { t } from '@/i18n'
+import {
+  layoutTopology,
+  type PositionedNode,
+  type TopologyGraph,
+  type TopologyJumpTarget,
+  type TopologyNodeKind,
+} from '@/lib/topology'
+import { formatTraceDuration } from '@/lib/trace'
+
+function NodeIcon({ kind, className }: { kind: TopologyNodeKind; className?: string }) {
+  switch (kind) {
+    case 'channel':
+      return <Radio className={className} />
+    case 'agent':
+      return <Bot className={className} />
+    case 'spawn':
+      return <Bot className={className} />
+    case 'package':
+      return <Package className={className} />
+    case 'module':
+      return <FileCode2 className={className} />
+    case 'model':
+      return <Cpu className={className} />
+    case 'memory':
+      return <Database className={className} />
+    case 'safety':
+      return <Shield className={className} />
+    case 'tool':
+      return <Wrench className={className} />
+    case 'shell':
+      return <Terminal className={className} />
+    case 'files':
+      return <FolderOpen className={className} />
+    case 'http':
+      return <Globe className={className} />
+    case 'op':
+      return <Wrench className={className} />
+  }
+}
+
+export function TopologyCanvas({
+  graph,
+  compact = false,
+  onJump,
+}: {
+  graph: TopologyGraph
+  compact?: boolean
+  onJump?: (target: TopologyJumpTarget) => void
+}) {
+  const layout = useMemo(() => layoutTopology(graph), [graph])
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
+    active: false,
+    sx: 0,
+    sy: 0,
+    ox: 0,
+    oy: 0,
+  })
+
+  const connectedIds = useMemo(() => {
+    if (!hoveredId) return null
+    const set = new Set<string>([hoveredId])
+    for (const e of layout.edges) {
+      if (e.from === hoveredId) set.add(e.to)
+      if (e.to === hoveredId) set.add(e.from)
+    }
+    return set
+  }, [hoveredId, layout.edges])
+
+  const selectedNode: PositionedNode | null = useMemo(
+    () => layout.nodes.find((n) => n.id === selectedId) ?? null,
+    [layout.nodes, selectedId],
+  )
+
+  const selectedWarnings = useMemo(() => {
+    if (!selectedNode) return [] as string[]
+    return layout.edges
+      .filter((e) => (e.from === selectedNode.id || e.to === selectedNode.id) && e.warning)
+      .map((e) => e.warning!)
+  }, [layout.edges, selectedNode])
+
+  const resetView = () => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }
+
+  if (layout.nodes.length === 0) {
+    return (
+      <div className="flex h-full min-h-[200px] items-center justify-center p-6 text-center text-sm text-muted">
+        {t('topology.empty')}
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+      {/* Top-right zoom controls */}
+      <div className="pointer-events-auto absolute right-2.5 top-2.5 z-10 flex items-center gap-1 rounded-ctl border border-line bg-surface/90 p-0.5 backdrop-blur-sm">
+        <IconButton
+          icon={ZoomOut}
+          size="sm"
+          label={t('topology.zoomOut')}
+          onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
+        />
+        <span className="px-1 font-mono text-[11px] tabular-nums text-muted">{Math.round(zoom * 100)}%</span>
+        <IconButton
+          icon={ZoomIn}
+          size="sm"
+          label={t('topology.zoomIn')}
+          onClick={() => setZoom((z) => Math.min(2, Number((z + 0.15).toFixed(2))))}
+        />
+        <IconButton icon={Maximize2} size="sm" label={t('topology.fit')} onClick={resetView} />
+      </div>
+
+      {/* Interactive pan/zoom SVG viewport */}
+      <div
+        className="min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest('[data-topo-node]')) return
+          dragRef.current = { active: true, sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current.active) return
+          setPan({
+            x: dragRef.current.ox + (e.clientX - dragRef.current.sx),
+            y: dragRef.current.oy + (e.clientY - dragRef.current.sy),
+          })
+        }}
+        onPointerUp={() => {
+          dragRef.current.active = false
+        }}
+        onPointerLeave={() => {
+          dragRef.current.active = false
+        }}
+        onWheel={(e) => {
+          if (!e.ctrlKey && !e.metaKey) return
+          e.preventDefault()
+          const delta = e.deltaY < 0 ? 0.1 : -0.1
+          setZoom((z) => Math.min(2, Math.max(0.45, Number((z + delta).toFixed(2)))))
+        }}
+      >
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          className="select-none"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: 'center center',
+          }}
+        >
+          <defs>
+            <marker id="topo-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--af-faint)" />
+            </marker>
+            <marker id="topo-arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--af-accent)" />
+            </marker>
+            <marker id="topo-arrow-danger" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--af-danger)" />
+            </marker>
+          </defs>
+
+          {/* Edges */}
+          {layout.edges.map((e) => {
+            const isDim = connectedIds !== null && !connectedIds.has(e.from) && !connectedIds.has(e.to)
+            const isErr = e.live.errors > 0 || !!e.warning
+            const isActive = e.live.inFlight > 0 || !!e.live.active
+            const isObserved = e.live.count > 0
+            const stroke = isErr
+              ? 'var(--af-danger)'
+              : isActive || isObserved
+                ? 'var(--af-accent)'
+                : 'var(--af-line)'
+            const markerEnd = isErr
+              ? 'url(#topo-arrow-danger)'
+              : isActive || isObserved
+                ? 'url(#topo-arrow-accent)'
+                : 'url(#topo-arrow)'
+            const dash = e.live.inFlight > 0
+              ? '6 4'
+              : e.source === 'static'
+                ? '3 3'
+                : undefined
+
+            const badgeParts: string[] = []
+            if (e.live.lastMs !== undefined) badgeParts.push(formatTraceDuration(e.live.lastMs))
+            if (e.live.count > 1) badgeParts.push(`×${e.live.count}`)
+            const badge = badgeParts.join(' · ') || e.label || ''
+
+            return (
+              <g key={e.id} opacity={isDim ? 0.2 : 1}>
+                <path
+                  d={e.path}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={isActive ? 2.2 : isObserved || isErr ? 1.75 : 1.25}
+                  strokeDasharray={dash}
+                  markerEnd={markerEnd}
+                >
+                  {e.live.inFlight > 0 && (
+                    <animate attributeName="stroke-dashoffset" from="20" to="0" dur="0.8s" repeatCount="indefinite" />
+                  )}
+                </path>
+                {badge !== '' && (!compact || isObserved || isErr || isActive) && (
+                  <g transform={`translate(${e.labelX}, ${e.labelY})`}>
+                    <rect
+                      x={-Math.max(24, badge.length * 3.4 + 8)}
+                      y={-9}
+                      width={Math.max(48, badge.length * 6.8 + 16)}
+                      height={18}
+                      rx={5}
+                      fill="var(--af-surface)"
+                      stroke={isErr ? 'var(--af-danger)' : isActive || isObserved ? 'var(--af-accent)' : 'var(--af-line)'}
+                      strokeWidth={1}
+                    />
+                    <text
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={10}
+                      fontFamily="var(--af-font-mono, monospace)"
+                      fill={isErr ? 'var(--af-danger)' : isActive || isObserved ? 'var(--af-accent)' : 'var(--af-muted)'}
+                    >
+                      {badge}
+                    </text>
+                  </g>
+                )}
+              </g>
+            )
+          })}
+
+          {/* Nodes */}
+          {layout.nodes.map((n) => {
+            const isDim = connectedIds !== null && !connectedIds.has(n.id)
+            const isSelected = selectedId === n.id
+            const isErr = n.live.errors > 0
+            const isActive = n.live.inFlightOps > 0 || n.live.busySessions > 0 || !!n.live.active
+            const hasActivity = n.live.calls > 0 || n.live.idleSessions > 0
+
+            const borderColor = isErr
+              ? 'var(--af-danger)'
+              : isSelected || isActive
+                ? 'var(--af-accent)'
+                : hasActivity
+                  ? 'var(--af-accent)'
+                  : 'var(--af-line)'
+
+            return (
+              <g
+                key={n.id}
+                data-topo-node="1"
+                transform={`translate(${n.x}, ${n.y})`}
+                opacity={isDim ? 0.25 : 1}
+                className="cursor-pointer"
+                onMouseEnter={() => setHoveredId(n.id)}
+                onMouseLeave={() => setHoveredId((cur) => (cur === n.id ? null : cur))}
+                onClick={() => setSelectedId((cur) => (cur === n.id ? null : n.id))}
+              >
+                <rect
+                  x={0}
+                  y={0}
+                  width={n.w}
+                  height={n.h}
+                  rx={9}
+                  fill="var(--af-surface)"
+                  stroke={borderColor}
+                  strokeWidth={isSelected || isActive ? 2 : 1.25}
+                  strokeDasharray={n.source === 'runtime' ? '4 2' : undefined}
+                />
+                <foreignObject x={0} y={0} width={n.w} height={n.h}>
+                  <div className="flex h-full w-full flex-col justify-between px-2.5 py-2 text-left">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <NodeIcon
+                        kind={n.kind}
+                        className={cx(
+                          'size-3.5 shrink-0',
+                          isErr ? 'text-danger' : isActive ? 'text-accent' : 'text-muted',
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-text">
+                        {n.label}
+                      </span>
+                      {(n.live.inFlightOps > 0 || n.live.busySessions > 0) && (
+                        <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 text-[10px] text-muted">
+                      <span className="truncate font-mono">{n.subtitle || n.kind}</span>
+                      <span className="shrink-0 font-mono tabular-nums">
+                        {n.live.errors > 0
+                          ? t('topology.nodeErr', { n: n.live.errors })
+                          : n.live.lastMs !== undefined
+                            ? formatTraceDuration(n.live.lastMs)
+                            : n.live.calls > 0
+                              ? `×${n.live.calls}`
+                              : n.live.busySessions + n.live.idleSessions > 0
+                                ? t('topology.nodeSess', { n: n.live.busySessions + n.live.idleSessions })
+                                : n.source === 'runtime'
+                                  ? t('topology.sourceRuntime')
+                                  : ''}
+                      </span>
+                    </div>
+                  </div>
+                </foreignObject>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+
+      {/* Bottom legend & selected-node inspector */}
+      {!compact && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-surface/40 px-3 py-1.5 text-xs">
+          {selectedNode ? (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <span className="font-mono font-semibold text-text">{selectedNode.label}</span>
+              <Chip>{selectedNode.subtitle || selectedNode.kind}</Chip>
+              {selectedNode.live.calls > 0 && (
+                <Chip tone="accent">
+                  {t('topology.inspectorCalls', { n: selectedNode.live.calls })}
+                  {selectedNode.live.lastMs !== undefined ? ` · ${formatTraceDuration(selectedNode.live.lastMs)}` : ''}
+                </Chip>
+              )}
+              {selectedNode.live.tokensIn + selectedNode.live.tokensOut > 0 && (
+                <Chip>{t('playground.costTokens', { in: selectedNode.live.tokensIn, out: selectedNode.live.tokensOut })}</Chip>
+              )}
+              {selectedWarnings.map((w, i) => (
+                <Chip key={i} tone="danger">
+                  {w}
+                </Chip>
+              ))}
+              {selectedNode.jump && onJump && (
+                <Button size="sm" icon={ArrowUpRight} onClick={() => onJump(selectedNode.jump!)}>
+                  {t('topology.openTarget')}
+                </Button>
+              )}
+              <IconButton icon={X} size="sm" label={t('common.close')} onClick={() => setSelectedId(null)} />
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-4 bg-line" />
+                {t('topology.legendConfig')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-4 border-t border-dashed border-muted" />
+                {t('topology.legendStatic')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-4 bg-accent" />
+                {t('topology.legendLive')}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="inline-block h-0.5 w-4 bg-danger" />
+                {t('topology.legendError')}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

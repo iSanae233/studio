@@ -36,5 +36,6 @@
   "projects.loopFile": "loop.ts",
   "projects.filePathLabel": "Relative file path",
   "projects.valueRequired": "Value is required",
-  "projects.copyImport": "import snippet"
+  "projects.copyImport": "import snippet",
+  "projects.topology": "Topology"
 }
