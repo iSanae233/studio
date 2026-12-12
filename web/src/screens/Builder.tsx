@@ -22,6 +22,7 @@ import { deleteSandclave } from './agentActions'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { EditorFrame } from './builder/EditorFrame'
+import { inferLoopEntry } from './builder/loopFiles'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
 import {
   buildYAML,
@@ -213,7 +214,11 @@ function BuilderView({
   const [loopFiles] = useState<Record<string, string> | null>(() =>
     initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0 ? initialDetail.loop_files : null,
   )
-  const [loopEntry] = useState<string>(() => initialDetail?.loop_entry || 'loop.ts')
+  const [loopEntry] = useState<string>(() =>
+    initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0
+      ? inferLoopEntry(initialDetail.loop_files, initialDetail.loop_entry)
+      : (initialDetail?.loop_entry || 'loop.ts'),
+  )
   const [instructions, setInstructions] = useState(() => lf(initialDetail ? initialDetail.instructions : template?.instructions))
   // The YAML pane starts from the runtime's own rendering of the definition
   // and is only replaced by "Rebuild from form" or by typing in it.

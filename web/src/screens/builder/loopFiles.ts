@@ -1,4 +1,6 @@
 // Pure helpers for managing multi-file loop bundles in Builder and Projects.
+import { extractTopLevelSymbols } from '@/script/project'
+
 export interface FileTreeNode {
   name: string
   path: string
@@ -7,6 +9,64 @@ export interface FileTreeNode {
 }
 
 const VALID_PATH_RE = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.(?:ts|js)$/
+const WELL_KNOWN_ENTRY_NAMES = ['loop.ts', 'index.ts', 'main.ts', 'loop.js', 'index.js', 'main.js']
+const ENTRY_BASE_RE = /(?:^|[_-])(loop|main|index)\.(ts|js)$/i
+
+function fileDefinesLoop(source: string): boolean {
+  return extractTopLevelSymbols(source, '').some((s) => s.name === 'loop' && (s.kind === 'function' || s.kind === 'variable'))
+}
+
+function looksLikeEntryName(filePath: string): boolean {
+  const base = filePath.split('/').pop() ?? filePath
+  return ENTRY_BASE_RE.test(base)
+}
+
+/**
+ * Infers the entry loop file of a multi-file bundle, preferring files that
+ * actually declare `loop()` and well-known entry names (e.g. `loop.ts`,
+ * `90_loop.ts`) over an alphabetical-first fallback like `00_types.ts`.
+ */
+export function inferLoopEntry(files: Record<string, string>, reportedEntry?: string): string {
+  const keys = Object.keys(files).sort()
+  if (keys.length === 0) return reportedEntry || 'loop.ts'
+
+  const pickBest = (): string => {
+    const loopKeys = keys.filter((k) => fileDefinesLoop(files[k] ?? ''))
+    if (loopKeys.length > 0) {
+      for (const candidate of WELL_KNOWN_ENTRY_NAMES) {
+        if (loopKeys.includes(candidate)) return candidate
+      }
+      for (let i = loopKeys.length - 1; i >= 0; i--) {
+        if (looksLikeEntryName(loopKeys[i])) return loopKeys[i]
+      }
+      return loopKeys[loopKeys.length - 1]
+    }
+    for (const candidate of WELL_KNOWN_ENTRY_NAMES) {
+      if (candidate in files) return candidate
+    }
+    for (let i = keys.length - 1; i >= 0; i--) {
+      if (looksLikeEntryName(keys[i])) return keys[i]
+    }
+    return keys[keys.length - 1]
+  }
+
+  if (reportedEntry && reportedEntry in files) {
+    if (fileDefinesLoop(files[reportedEntry] ?? '')) return reportedEntry
+    const looksLikeOldFallback =
+      reportedEntry === keys[0] &&
+      keys.length > 1 &&
+      !WELL_KNOWN_ENTRY_NAMES.includes(reportedEntry)
+    if (looksLikeOldFallback) {
+      const best = pickBest()
+      if (best !== reportedEntry && (fileDefinesLoop(files[best] ?? '') || looksLikeEntryName(best))) {
+        return best
+      }
+    }
+    return reportedEntry
+  }
+
+  return pickBest()
+}
 
 export function normalizeRelPath(raw: string): string {
   return raw
@@ -91,7 +151,7 @@ export function deleteBundleFile(
   if (keys.length === 0) return null
   const next: Record<string, string> = {}
   for (const k of keys) next[k] = files[k]
-  const nextEntry = entry === targetPath ? (keys.includes('loop.ts') ? 'loop.ts' : keys[0]) : entry
+  const nextEntry = entry === targetPath ? inferLoopEntry(next) : entry
   return { files: next, entry: nextEntry, nextActive: nextEntry }
 }
 

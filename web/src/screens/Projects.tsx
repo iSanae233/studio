@@ -19,7 +19,7 @@ import { toast, toastError } from '@/state/ui'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
-import { addBundleFile, convertSingleToBundle, deleteBundleFile, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
+import { addBundleFile, convertSingleToBundle, deleteBundleFile, inferLoopEntry, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
 import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopStatus, type BuilderForm } from './builder/model'
 import {
   NewProjectDialog,
@@ -183,7 +183,7 @@ export default function Projects() {
         const d = await ensureAgentDraft(tab.name, tab.spawn)
         if (!d) return
         if (tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
-          const entry = d.loopEntry || Object.keys(d.loopFiles).sort()[0]
+          const entry = inferLoopEntry(d.loopFiles, d.loopEntry)
           resolved = { ...tab, file: entry }
         }
       }
@@ -210,7 +210,7 @@ export default function Projects() {
 
     void ensureAgentDraft(wantAgent, wantSpawn).then((d) => {
       if (cancelled || !d) return
-      const entryFile = d.loopFiles && Object.keys(d.loopFiles).length > 0 ? (d.loopEntry || Object.keys(d.loopFiles).sort()[0]) : 'loop.ts'
+      const entryFile = d.loopFiles && Object.keys(d.loopFiles).length > 0 ? inferLoopEntry(d.loopFiles, d.loopEntry) : 'loop.ts'
       const targetTab: ProjectTabInput =
         wantOpen === 'config'
           ? { kind: 'agent-config', name: wantAgent, spawn: wantSpawn }

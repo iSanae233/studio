@@ -1,4 +1,5 @@
 import type { AgentDetail, Catalog, Mtime } from '@/api/types'
+import { inferLoopEntry } from '../builder/loopFiles'
 import { buildYAML, initialForm, type BuilderForm } from '../builder/model'
 
 export type ProjectTab =
@@ -97,7 +98,7 @@ export function orderDirtyDrafts(agents: AgentDraft[], pkgFiles: PackageFileDraf
 export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDraft {
   const form = initialForm(detail.name, detail, null, catalog)
   const loopFiles = detail.loop_files && Object.keys(detail.loop_files).length > 0 ? { ...detail.loop_files } : null
-  const loopEntry = detail.loop_entry || (loopFiles ? Object.keys(loopFiles).sort()[0] : 'loop.ts')
+  const loopEntry = loopFiles ? inferLoopEntry(loopFiles, detail.loop_entry) : (detail.loop_entry || 'loop.ts')
   let yaml = detail.agent_yaml ?? ''
   if (!yaml) {
     try {
