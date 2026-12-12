@@ -5,6 +5,7 @@ import { ExternalLink, FileCode2 } from 'lucide-react'
 import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Panel, Section, Select, Textarea, type Option } from '@/components/ui'
 import type { Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
+import { CapabilitiesPicker } from './CapabilitiesPicker'
 import {
   AGENT_NAME_RE,
   DEFAULT_MODEL_LABEL_KEY,
@@ -434,11 +435,12 @@ export function ConfigTab({
           </Button>
         }
       >
-        <CheckGrid
+        <CapabilitiesPicker
           labels={capLabels}
           selected={form.capabilities}
           known={catalog.capabilities ?? []}
-          onToggle={(label, checked) => patch({ capabilities: toggleCheck(capLabels, form.capabilities, label, checked) })}
+          defaults={catalog.default_capabilities ?? []}
+          onChange={(next) => patch({ capabilities: next })}
         />
       </Section>
 
