@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pause, Play, RotateCcw } from 'lucide-react'
 import type { Client } from '@/api/client'
 import type { AgentRow, Catalog, Channel, ScriptPackage, State, TraceEvent } from '@/api/types'
@@ -7,7 +7,6 @@ import { Button, Chip, Segmented, Select } from '@/components/ui'
 import { t } from '@/i18n'
 import {
   applyTraceToTopology,
-  buildLoopFlowTopology,
   buildLoopTopology,
   buildProjectTopology,
   filterTopology,
@@ -17,7 +16,6 @@ import {
 import type { AgentDraft } from './model'
 
 type TopoScope = 'project' | 'loop'
-type LoopTopoMode = 'flow' | 'modules'
 
 export function TopologyView({
   projectName,
@@ -43,8 +41,6 @@ export function TopologyView({
   onJump: (target: TopologyJumpTarget) => void
 }) {
   const [scope, setScope] = useState<TopoScope>('project')
-  const [loopMode, setLoopMode] = useState<LoopTopoMode>('flow')
-  const [expandedHelpers, setExpandedHelpers] = useState<Set<string>>(() => new Set())
   const [loopTarget, setLoopTarget] = useState<string>(initialAgent || agents[0]?.name || spawns[0]?.name || '')
   const [filter, setFilter] = useState<TopologyFilter>('all')
   const [liveOn, setLiveOn] = useState(true)
@@ -68,19 +64,6 @@ export function TopologyView({
       null
     )
   }, [allLoopCandidates, loopTarget])
-
-  useEffect(() => {
-    setExpandedHelpers(new Set())
-  }, [selectedCandidate?.value])
-
-  const handleToggleHelper = useCallback((helperName: string) => {
-    setExpandedHelpers((prev) => {
-      const next = new Set(prev)
-      if (next.has(helperName)) next.delete(helperName)
-      else next.add(helperName)
-      return next
-    })
-  }, [])
 
   // Ensure all project agents/spawns have loaded drafts for static TS analysis.
   useEffect(() => {
@@ -152,16 +135,6 @@ export function TopologyView({
   const baseGraph = useMemo(() => {
     if (scope === 'loop' && selectedCandidate) {
       const draft = drafts[`${selectedCandidate.spawn ? 'spawn' : 'agent'}:${selectedCandidate.name}`]
-      if (loopMode === 'flow') {
-        return buildLoopFlowTopology({
-          agentName: selectedCandidate.name,
-          spawn: selectedCandidate.spawn,
-          draft,
-          channels,
-          expandedHelpers,
-          defaultCapabilities: catalog.default_capabilities ?? undefined,
-        })
-      }
       return buildLoopTopology({
         agentName: selectedCandidate.name,
         spawn: selectedCandidate.spawn,
@@ -181,7 +154,7 @@ export function TopologyView({
       sessions: runtimeState?.sessions ?? [],
       defaultCapabilities: catalog.default_capabilities ?? undefined,
     })
-  }, [scope, loopMode, expandedHelpers, selectedCandidate, drafts, channels, packages, catalog.default_capabilities, projectName, agents, spawns, runtimeState?.sessions])
+  }, [scope, selectedCandidate, drafts, channels, packages, catalog.default_capabilities, projectName, agents, spawns, runtimeState?.sessions])
 
   const scopedEvents = useMemo(() => {
     if (scope === 'loop' && selectedCandidate) {
@@ -207,27 +180,12 @@ export function TopologyView({
           ]}
         />
         {scope === 'loop' && allLoopCandidates.length > 0 && (
-          <>
-            <Select
-              aria-label={t('topology.selectAgent')}
-              value={selectedCandidate?.value ?? ''}
-              onChange={setLoopTarget}
-              options={allLoopCandidates.map((c) => ({ value: c.value, label: c.label }))}
-            />
-            <Segmented
-              value={loopMode}
-              onChange={setLoopMode}
-              options={[
-                { value: 'flow', label: t('topology.loopModeFlow') },
-                { value: 'modules', label: t('topology.loopModeModules') },
-              ]}
-            />
-            {loopMode === 'flow' && expandedHelpers.size > 0 && (
-              <Button size="sm" onClick={() => setExpandedHelpers(new Set())}>
-                {t('topology.collapseHelpers')}
-              </Button>
-            )}
-          </>
+          <Select
+            aria-label={t('topology.selectAgent')}
+            value={selectedCandidate?.value ?? ''}
+            onChange={setLoopTarget}
+            options={allLoopCandidates.map((c) => ({ value: c.value, label: c.label }))}
+          />
         )}
         <Segmented
           value={filter}
@@ -263,11 +221,7 @@ export function TopologyView({
         </Button>
       </div>
 
-      <TopologyCanvas
-        graph={graph}
-        onJump={onJump}
-        onToggleHelper={scope === 'loop' && loopMode === 'flow' ? handleToggleHelper : undefined}
-      />
+      <TopologyCanvas graph={graph} onJump={onJump} />
     </div>
   )
 }

@@ -5,8 +5,6 @@
   "topology.fit": "Reset view",
   "topology.scopeProject": "Project",
   "topology.scopeLoop": "Loop",
-  "topology.loopModeFlow": "Flow",
-  "topology.loopModeModules": "Modules",
   "topology.expandHelper": "Expand flow",
   "topology.collapseHelper": "Collapse flow",
   "topology.collapseHelpers": "Collapse all",

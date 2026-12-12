@@ -70,6 +70,7 @@
   "playground.noTurnBubble": "the runtime closed the stream without running a turn.",
   "playground.noTurnActAs": "the runtime closed the stream without running a turn.\n\nAct as user \"{user}\" is probably not a known profile.",
   "playground.tabTrace": "Trace",
+  "playground.tabFlow": "Flow",
   "playground.tabReplay": "Replay & Eval",
   "playground.tabCompare": "Compare ({n})",
   "playground.pinRun": "Pin run for comparison",

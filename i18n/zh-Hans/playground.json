@@ -70,6 +70,7 @@
   "playground.noTurnBubble": "运行时未执行任何轮次就关闭了数据流。",
   "playground.noTurnActAs": "运行时未执行任何轮次就关闭了数据流。\n\n要代入的用户“{user}”可能不是已知的用户资料。",
   "playground.tabTrace": "追踪",
+  "playground.tabFlow": "流程图",
   "playground.tabReplay": "回放与评测",
   "playground.tabCompare": "对比（{n}）",
   "playground.pinRun": "固定本次运行以对比",

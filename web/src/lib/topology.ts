@@ -1,5 +1,6 @@
 import type { AgentRow, Channel, ScriptPackage, StateSession, TraceEvent } from '@/api/types'
 import { splitList } from '@/lib/format'
+import { inferLoopEntry } from '@/screens/builder/loopFiles'
 import type { AgentDraft } from '@/screens/projects/model'
 import { extractLoopFlow } from '@/script/loopFlow'
 import { extractLoopModules } from '@/script/topology'
@@ -802,6 +803,13 @@ export function buildLoopTopology(input: {
   }
 }
 
+export interface LoopFlowSource {
+  loop: string
+  loopFiles?: Record<string, string> | null
+  loopEntry?: string
+  capabilities?: readonly string[] | null
+}
+
 /**
  * Builds a dynamic control-flow graph (CFG) for a single agent's entry loop,
  * showing conditions, branches, inner tool loops, catch handlers, and
@@ -811,7 +819,8 @@ export function buildLoopFlowTopology(input: {
   agentName: string
   spawn: boolean
   draft?: AgentDraft
-  channels: Channel[]
+  source?: LoopFlowSource
+  channels?: Channel[]
   expandedHelpers?: ReadonlySet<string>
   defaultCapabilities?: readonly string[]
 }): TopologyGraph {
@@ -819,16 +828,21 @@ export function buildLoopFlowTopology(input: {
   const edges: TopologyEdge[] = []
 
   const draft = input.draft
-  const entryFile = draft?.loopEntry || 'loop.ts'
-  const files = draft
-    ? (draft.loopFiles && Object.keys(draft.loopFiles).length > 0 ? draft.loopFiles : { [entryFile]: draft.loop })
-    : { [entryFile]: '' }
+  const src = input.source
+  const loopFiles = draft ? draft.loopFiles : src?.loopFiles
+  const loopText = draft ? draft.loop : (src?.loop ?? '')
+  const reportedEntry = draft ? draft.loopEntry : src?.loopEntry
+  const hasMultiFiles = Boolean(loopFiles && Object.keys(loopFiles).length > 0)
+  const entryFile = hasMultiFiles
+    ? inferLoopEntry(loopFiles!, reportedEntry)
+    : (reportedEntry || 'loop.ts')
+  const files = hasMultiFiles ? loopFiles! : { [entryFile]: loopText }
 
   const flow = extractLoopFlow(files, entryFile, { expandedHelpers: input.expandedHelpers })
-  const rawCaps = draft?.form.capabilities ?? []
+  const rawCaps = draft ? draft.form.capabilities : (src?.capabilities ?? [])
   const caps = new Set(rawCaps.length > 0 ? rawCaps : (input.defaultCapabilities ?? []))
 
-  const matchingChannels = input.channels.filter(
+  const matchingChannels = (input.channels ?? []).filter(
     (ch) => ch.agent === input.agentName || (ch.agents ?? []).includes(input.agentName),
   )
   const hasChannels = matchingChannels.length > 0 && flow.nodes.length > 0

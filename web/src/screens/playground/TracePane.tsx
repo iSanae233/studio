@@ -8,7 +8,7 @@ import { CodeEditor } from '@/components/ui/CodeEditor'
 import { TopologyCanvas } from '@/components/topology/TopologyCanvas'
 import { t, useLang } from '@/i18n'
 import { copyText } from '@/lib/format'
-import { applyTraceToTopology, buildLoopTopology } from '@/lib/topology'
+import { applyTraceToTopology, buildLoopFlowTopology, buildLoopTopology, type LoopFlowSource } from '@/lib/topology'
 import { aggregateTraceEvents, type AggregatedTraceItem } from '@/lib/trace'
 import { toast } from '@/state/ui'
 import { FILTERS, FILTER_LABEL_KEY, eventKey, matchesFilter, traceItemCost, traceItemDetail, traceTokens, traceTone, type TraceFilter } from './model'
@@ -107,6 +107,8 @@ export function TracePane({
   onRefresh,
   refreshing,
   embedded = false,
+  showMap = true,
+  loopSource,
   onPinRun,
   onExportScenario,
 }: {
@@ -119,6 +121,8 @@ export function TracePane({
   onRefresh: () => void
   refreshing: boolean
   embedded?: boolean
+  showMap?: boolean
+  loopSource?: LoopFlowSource
   onPinRun?: () => void
   onExportScenario?: () => void
 }) {
@@ -159,12 +163,14 @@ export function TracePane({
 
   const shown = useMemo(() => (aggregated ?? []).filter((item) => matchesFilter(item.event, filter)), [aggregated, filter])
   const mapGraph = useMemo(() => {
-    if (view !== 'map' || !events || events.length === 0) return null
+    if (!showMap || view !== 'map' || !events || events.length === 0) return null
     const agentName = events[0]?.agent || scope.split('\n')[0] || 'agent'
-    const base = buildLoopTopology({ agentName, spawn: false, channels: [], packages: [] })
+    const base = loopSource
+      ? buildLoopFlowTopology({ agentName, spawn: false, source: loopSource })
+      : buildLoopTopology({ agentName, spawn: false, channels: [], packages: [] })
     const visible = isScrubbing && slice ? slice.visibleEvents : (scrubEvents ?? [])
     return applyTraceToTopology(base, visible, { activeSeq: isScrubbing ? slice?.current?.seq : undefined })
-  }, [view, events, scope, isScrubbing, slice, scrubEvents])
+  }, [showMap, view, events, scope, loopSource, isScrubbing, slice, scrubEvents])
   const activeKeySet = useMemo(() => {
     if (!isScrubbing || !slice) return null
     return new Set(slice.visibleEvents.map((ev) => eventKey(ev)))
@@ -189,7 +195,7 @@ export function TracePane({
       <header className="flex shrink-0 items-center gap-1.5 border-b border-line py-2 pl-3 pr-2">
         {!embedded && <h2 className="text-md font-semibold leading-tight">{t('playground.trace')}</h2>}
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{events !== null && t('playground.traceTokens', { n: traceTokens(events) })}</span>
-        {total > 0 && (
+        {showMap && total > 0 && (
           <Segmented
             value={view}
             onChange={setView}
@@ -265,7 +271,7 @@ export function TracePane({
         </div>
       )}
 
-      {view === 'map' && mapGraph ? (
+      {showMap && view === 'map' && mapGraph ? (
         <div className="min-h-[240px] flex-1">
           <TopologyCanvas compact graph={mapGraph} />
         </div>

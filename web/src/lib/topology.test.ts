@@ -304,4 +304,35 @@ describe('topology model and layout', () => {
       }
     }
   })
+
+  it('builds Loop Flow CFG from lightweight LoopFlowSource and infers entry file', () => {
+    const g = buildLoopFlowTopology({
+      agentName: 'diana',
+      spawn: false,
+      source: {
+        loop: '',
+        loopEntry: '00_types.ts',
+        loopFiles: {
+          '00_types.ts': 'export interface Msg { text: string }',
+          '90_loop.ts': [
+            '// af-prelude-version: 2',
+            'function loop() {',
+            '  while (true) {',
+            '    const m = session.inbox();',
+            '    if (!m.text) { session.skip(); continue; }',
+            '    const r = llm.chat({ messages: [] });',
+            '    session.send(r.content);',
+            '  }',
+            '}',
+          ].join('\n'),
+        },
+        capabilities: ['llm.chat'],
+      },
+    })
+
+    expect(g.mode).toBe('flow')
+    expect(g.nodes.some((n) => n.kind === 'channel')).toBe(false)
+    expect(g.nodes.some((n) => n.op === 'session.inbox' && n.subtitle?.startsWith('90_loop.ts:'))).toBe(true)
+    expect(g.nodes.some((n) => n.op === 'llm.chat')).toBe(true)
+  })
 })

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { CheckCircle2, FileCode2, Play, Sparkles, XCircle } from 'lucide-react'
 import { errorMessage, type Client } from '@/api/client'
-import type { LoopTestResult } from '@/api/types'
+import type { AgentDetail, LoopTestResult } from '@/api/types'
 import { Banner, Button, Chip, cx } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
@@ -14,6 +14,7 @@ import { TracePane } from './TracePane'
 export function ReplayPane({
   client,
   agent,
+  agentDetail,
   yaml,
   onYaml,
   hasThreadEvents,
@@ -22,6 +23,7 @@ export function ReplayPane({
 }: {
   client: Client
   agent: string
+  agentDetail?: AgentDetail | null
   yaml: string
   onYaml: (next: string) => void
   hasThreadEvents: boolean
@@ -144,6 +146,16 @@ export function ReplayPane({
                 <div className="border-b border-line px-2.5 py-1.5 text-xs font-semibold text-faint">{t('playground.replayTrace')}</div>
                 <TracePane
                   embedded
+                  loopSource={
+                    agentDetail
+                      ? {
+                          loop: agentDetail.loop,
+                          loopFiles: agentDetail.loop_files,
+                          loopEntry: agentDetail.loop_entry ?? agentDetail.files?.loop_entry,
+                          capabilities: agentDetail.capabilities,
+                        }
+                      : undefined
+                  }
                   events={result.events}
                   scope={`replay:${result.duration_ms}:${result.events.length}`}
                   filter={traceFilter}

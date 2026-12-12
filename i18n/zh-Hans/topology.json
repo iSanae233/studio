@@ -5,8 +5,6 @@
   "topology.fit": "重置视图",
   "topology.scopeProject": "项目",
   "topology.scopeLoop": "循环",
-  "topology.loopModeFlow": "流程图",
-  "topology.loopModeModules": "模块图",
   "topology.expandHelper": "展开流程",
   "topology.collapseHelper": "收起流程",
   "topology.collapseHelpers": "全部收起",

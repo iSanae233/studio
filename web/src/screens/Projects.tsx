@@ -86,6 +86,8 @@ export default function Projects() {
   const wantAgent = searchParams.get('agent') ?? ''
   const wantSpawn = searchParams.get('spawn') === 'true'
   const wantOpen = searchParams.get('open') ?? 'loop'
+  const wantFile = searchParams.get('file') ?? ''
+  const wantLine = Number(searchParams.get('line') ?? '') || 0
   const wantUnassigned = searchParams.get('unassigned') === '1'
 
   const [selectedProject, setSelectedProject] = useState<string>(paramProject || '__unassigned__')
@@ -227,7 +229,7 @@ export default function Projects() {
   const deepLinkRef = useRef('')
   useEffect(() => {
     if (!wantAgent || !allAgents) return
-    const sig = `${paramProject}|${wantAgent}|${wantSpawn ? '1' : '0'}|${wantOpen}`
+    const sig = `${paramProject}|${wantAgent}|${wantSpawn ? '1' : '0'}|${wantOpen}|${wantFile}|${wantLine}`
     if (deepLinkRef.current === sig) return
     deepLinkRef.current = sig
     let cancelled = false
@@ -235,16 +237,24 @@ export default function Projects() {
     const targetProject = matchedRow?.project || paramProject || '__unassigned__'
     setSelectedProject(targetProject)
     setRevealKey(agentDraftKey(wantAgent, wantSpawn))
+    setViewMode('editor')
 
     void ensureAgentDraft(wantAgent, wantSpawn).then((d) => {
       if (cancelled || !d) return
       const entryFile = d.loopFiles && Object.keys(d.loopFiles).length > 0 ? inferLoopEntry(d.loopFiles, d.loopEntry) : 'loop.ts'
+      const resolvedFile =
+        wantFile && (!d.loopFiles || Object.keys(d.loopFiles).length === 0 || wantFile in d.loopFiles)
+          ? wantFile
+          : entryFile
+      if (wantOpen === 'loop' && wantLine > 0) {
+        pendingJumpLineRef.current = wantLine
+      }
       const targetTab: ProjectTabInput =
         wantOpen === 'config'
           ? { kind: 'agent-config', name: wantAgent, spawn: wantSpawn }
           : wantOpen === 'prompt'
             ? { kind: 'agent-prompt', name: wantAgent, spawn: wantSpawn }
-            : { kind: 'agent-loop', name: wantAgent, spawn: wantSpawn, file: entryFile }
+            : { kind: 'agent-loop', name: wantAgent, spawn: wantSpawn, file: resolvedFile }
       setTabs((prev) => {
         const next = openTab(prev, targetTab)
         setActiveTabId(next.activeId)
@@ -254,6 +264,8 @@ export default function Projects() {
       nextParams.delete('agent')
       nextParams.delete('spawn')
       nextParams.delete('open')
+      nextParams.delete('file')
+      nextParams.delete('line')
       if (targetProject === '__unassigned__' && !paramProject) {
         nextParams.set('unassigned', '1')
       }
@@ -262,7 +274,7 @@ export default function Projects() {
     return () => {
       cancelled = true
     }
-  }, [wantAgent, wantSpawn, wantOpen, allAgents, paramProject, ensureAgentDraft, searchParams, setSearchParams])
+  }, [wantAgent, wantSpawn, wantOpen, wantFile, wantLine, allAgents, paramProject, ensureAgentDraft, searchParams, setSearchParams])
 
   const handleCloseTab = (id: string) => {
     const next = closeTab(tabs, activeTabId, id)

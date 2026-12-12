@@ -2,17 +2,19 @@
 // step-by-step time-travel, deterministic Replay & Eval scenarios, and
 // side-by-side run comparison in the right pane.
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import type { Client } from '@/api/client'
 import type { MediaPart } from '@/api/types'
 import { Button, Page, Panel, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
-import { useSession } from '@/state/session'
+import type { TopologyJumpTarget } from '@/lib/topology'
+import { useCatalog, useSession } from '@/state/session'
 import { toast } from '@/state/ui'
 import { ChatPane, type ChatPaneHandle } from './ChatPane'
 import { ComparePane } from './ComparePane'
+import { FlowPane } from './FlowPane'
 import { Panes } from './Panes'
 import { ReplayPane } from './ReplayPane'
 import { ThreadsPane } from './ThreadsPane'
@@ -24,9 +26,11 @@ import { useChatSession } from './useChatSession'
 export const TITLE_KEY = 'playground.title'
 export const SUBTITLE_KEY = 'playground.subtitle'
 
-type RightTab = 'trace' | 'replay' | 'compare'
+type RightTab = 'trace' | 'flow' | 'replay' | 'compare'
 
 export function Workspace({ client, agents, reloadAgents }: { client: Client; agents: string[]; reloadAgents: () => void }) {
+  const navigate = useNavigate()
+  const catalog = useCatalog()
   const isCellMode = useSession((s) => s.runtime?.cell?.mode === 'virtual')
   const [params, setParams] = useSearchParams()
   const wanted = params.get('agent') ?? ''
@@ -45,6 +49,11 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const [compareA, setCompareA] = useState('')
   const [compareB, setCompareB] = useState('')
   const chat = useRef<ChatPaneHandle>(null)
+
+  const { data: agentDetail, loading: loadingDetail, reload: reloadDetail } = useAsync(
+    (signal) => client.agent(agent, signal),
+    [client, agent],
+  )
 
   // A runtime without the identity layer (or in virtual cell mode) offers no act-as picker.
   const users = useAsync(
@@ -133,10 +142,32 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
     refresh: () => {
       // An agent created since this screen opened joins the picker.
       reloadAgents()
+      reloadDetail(true)
       s.loadThreads()
       void s.refreshTrace()
     },
   })
+
+  const handleOpenTarget = (target: TopologyJumpTarget) => {
+    if (target.kind === 'route') {
+      navigate(target.path)
+      return
+    }
+    const basePath = agentDetail?.project
+      ? `/projects/${encodeURIComponent(agentDetail.project)}`
+      : '/projects'
+    const q = new URLSearchParams()
+    if (target.kind === 'agent-config') {
+      q.set('agent', target.name)
+      q.set('open', 'config')
+    } else if (target.kind === 'agent-loop') {
+      q.set('agent', target.name)
+      q.set('open', 'loop')
+      if (target.file) q.set('file', target.file)
+      if (target.line) q.set('line', String(target.line))
+    }
+    navigate(`${basePath}?${q.toString()}`)
+  }
 
   const tabClass = (active: boolean) =>
     cx(
@@ -195,6 +226,9 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
               <button type="button" role="tab" aria-selected={rightTab === 'trace'} onClick={() => setRightTab('trace')} className={tabClass(rightTab === 'trace')}>
                 {t('playground.tabTrace')}
               </button>
+              <button type="button" role="tab" aria-selected={rightTab === 'flow'} onClick={() => setRightTab('flow')} className={tabClass(rightTab === 'flow')}>
+                {t('playground.tabFlow')}
+              </button>
               <button type="button" role="tab" aria-selected={rightTab === 'replay'} onClick={openReplayTab} className={tabClass(rightTab === 'replay')}>
                 {t('playground.tabReplay')}
               </button>
@@ -206,6 +240,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
               {rightTab === 'trace' && (
                 <TracePane
                   embedded
+                  showMap={false}
                   events={s.events}
                   scope={agent + '\n' + s.thread}
                   filter={filter}
@@ -216,11 +251,25 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
                   onExportScenario={exportThreadToReplay}
                 />
               )}
+              {rightTab === 'flow' && (
+                <FlowPane
+                  agent={agent}
+                  detail={agentDetail ?? null}
+                  loadingDetail={loadingDetail}
+                  events={s.events}
+                  scope={agent + '\n' + s.thread}
+                  defaultCapabilities={catalog.default_capabilities ?? undefined}
+                  onRefresh={() => void s.refreshTrace()}
+                  refreshing={s.tracing}
+                  onOpenTarget={handleOpenTarget}
+                />
+              )}
               {(replayVisited || rightTab === 'replay') && (
                 <div className={rightTab === 'replay' ? 'h-full min-h-0' : 'hidden'}>
                   <ReplayPane
                     client={client}
                     agent={agent}
+                    agentDetail={agentDetail}
                     yaml={yamlTouched ? scenarioYAML : scenarioYAML || starterScenarioYAML(agent)}
                     onYaml={(v) => {
                       setYamlTouched(true)

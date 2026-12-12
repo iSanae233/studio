@@ -8,7 +8,7 @@ import { t } from '@/i18n'
 import { useStored } from '@/lib/hooks'
 
 const LEFT = { min: 200, max: 420, initial: 240 }
-const RIGHT = { min: 260, max: 640, initial: 360 }
+const RIGHT = { min: 260, max: 960, initial: 360 }
 const CENTER_MIN = 340
 const HANDLE = 12
 
