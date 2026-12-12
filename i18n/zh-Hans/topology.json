@@ -8,6 +8,7 @@
   "topology.expandHelper": "展开流程",
   "topology.collapseHelper": "收起流程",
   "topology.collapseHelpers": "全部收起",
+  "topology.followExecution": "跟随执行",
   "topology.selectAgent": "选择智能体",
   "topology.filterAll": "全部",
   "topology.filterActive": "活跃",

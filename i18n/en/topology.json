@@ -8,6 +8,7 @@
   "topology.expandHelper": "Expand flow",
   "topology.collapseHelper": "Collapse flow",
   "topology.collapseHelpers": "Collapse all",
+  "topology.followExecution": "Follow",
   "topology.selectAgent": "Select agent",
   "topology.filterAll": "All",
   "topology.filterActive": "Active",

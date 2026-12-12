@@ -238,6 +238,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
                   loadingDetail={loadingDetail}
                   events={s.events}
                   scope={agent + '\n' + s.thread}
+                  sending={s.sending}
                   defaultCapabilities={catalog.default_capabilities ?? undefined}
                   onRefresh={() => void s.refreshTrace()}
                   refreshing={s.tracing}

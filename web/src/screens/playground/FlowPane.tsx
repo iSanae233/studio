@@ -1,7 +1,7 @@
 // Right pane: live Loop Flow (CFG) of the active Playground agent, synced with
 // the current thread's execution trace and time-travel scrubber.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Pause, Play, RotateCw, SkipForward } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LocateFixed, Pause, Play, RotateCw, SkipForward } from 'lucide-react'
 import type { AgentDetail, TraceEvent } from '@/api/types'
 import { TopologyCanvas } from '@/components/topology/TopologyCanvas'
 import { Button, IconButton, Loading, Segmented, cx } from '@/components/ui'
@@ -22,6 +22,7 @@ export function FlowPane({
   loadingDetail,
   events,
   scope,
+  sending = false,
   defaultCapabilities,
   onRefresh,
   refreshing,
@@ -32,12 +33,14 @@ export function FlowPane({
   loadingDetail: boolean
   events: TraceEvent[] | null
   scope: string
+  sending?: boolean
   defaultCapabilities?: readonly string[]
   onRefresh: () => void
   refreshing: boolean
   onOpenTarget?: (target: TopologyJumpTarget) => void
 }) {
   const [filter, setFilter] = useState<TopologyFilter>('all')
+  const [follow, setFollow] = useState(true)
   const [expandedHelpers, setExpandedHelpers] = useState<Set<string>>(() => new Set())
   const [scrubStep, setScrubStep] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -120,9 +123,10 @@ export function FlowPane({
     const visible = isScrubbing && slice ? slice.visibleEvents : (scrubEvents ?? [])
     const overlaid = applyTraceToTopology(baseGraph, visible, {
       activeSeq: isScrubbing ? slice?.current?.seq : undefined,
+      followLatest: !isScrubbing && (Boolean(sending) || total > 0),
     })
     return filterTopology(overlaid, filter)
-  }, [baseGraph, isScrubbing, slice, scrubEvents, filter])
+  }, [baseGraph, isScrubbing, slice, scrubEvents, sending, total, filter])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -136,6 +140,14 @@ export function FlowPane({
             { value: 'errors', label: t('topology.filterErrors') },
           ]}
         />
+        <Button
+          size="sm"
+          icon={LocateFixed}
+          variant={follow ? 'primary' : 'default'}
+          onClick={() => setFollow((v) => !v)}
+        >
+          {t('topology.followExecution')}
+        </Button>
         {expandedHelpers.size > 0 && (
           <Button size="sm" onClick={() => setExpandedHelpers(new Set())}>
             {t('topology.collapseHelpers')}
@@ -211,7 +223,13 @@ export function FlowPane({
         {loadingDetail && !detail ? (
           <Loading className="flex-1" />
         ) : (
-          <TopologyCanvas graph={graph} onToggleHelper={handleToggleHelper} onJump={onOpenTarget} />
+          <TopologyCanvas
+            graph={graph}
+            followActive={follow}
+            onFollowChange={setFollow}
+            onToggleHelper={handleToggleHelper}
+            onJump={onOpenTarget}
+          />
         )}
       </div>
     </div>

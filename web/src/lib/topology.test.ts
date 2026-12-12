@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest'
 import type { AgentRow, Catalog, Channel, ScriptPackage, TraceEvent } from '@/api/types'
 import { initialForm } from '@/screens/builder/model'
 import type { AgentDraft } from '@/screens/projects/model'
-import { applyTraceToTopology, buildLoopFlowTopology, buildLoopTopology, buildProjectTopology, filterTopology, layoutTopology } from './topology'
+import {
+  applyTraceToTopology,
+  buildLoopFlowTopology,
+  buildLoopTopology,
+  buildProjectTopology,
+  computeFocusRegion,
+  computeFocusTransform,
+  filterTopology,
+  layoutTopology,
+} from './topology'
 
 const TEST_CATALOG: Catalog = {
   models: ['gpt-4o', 'gpt-4o-mini'],
@@ -425,5 +434,84 @@ describe('topology model and layout', () => {
         expect(overlaps(labelBoxes[i], labelBoxes[j])).toBe(false)
       }
     }
+  })
+
+  it('tracks focusNodeId along execution, disambiguates catch vs normal paths, and computes centered focus framing', () => {
+    const loopSrc = [
+      '// af-prelude-version: 2',
+      'function loop() {',
+      '  while (true) {',
+      '    const m = session.inbox();',
+      '    if (!m) continue;',
+      '    try {',
+      '      const res = llm.chat({ messages: [{ role: "user", content: m.text }] });',
+      '      tools.run("weather", {});',
+      '      session.send(res.content);',
+      '    } catch (err) {',
+      '      log.error(String(err));',
+      '      session.send("err");',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n')
+
+    const base = buildLoopFlowTopology({
+      agentName: 'lead',
+      spawn: false,
+      source: { loop: loopSrc, capabilities: ['llm.chat', 'tools'] },
+    })
+
+    // 1. Live turn.start -> session.inbox
+    const s1 = applyTraceToTopology(
+      base,
+      [{ seq: 1, ts: '2026-12-12T00:00:01Z', agent: 'lead', session: 'lead|studio:1', kind: 'turn.start', ok: true }],
+      { followLatest: true },
+    )
+    const inboxNode = s1.nodes.find((n) => n.op === 'session.inbox')!
+    expect(s1.focusNodeId).toBe(inboxNode.id)
+
+    // 2. Normal reply selects non-catch session.send
+    const s2 = applyTraceToTopology(
+      base,
+      [
+        { seq: 1, ts: '2026-12-12T00:00:01Z', agent: 'lead', session: 'lead|studio:1', kind: 'turn.start', ok: true },
+        { seq: 2, ts: '2026-12-12T00:00:02Z', agent: 'lead', session: 'lead|studio:1', kind: 'op.end', op: 'llm.chat', ok: true, duration_ms: 50 },
+        { seq: 3, ts: '2026-12-12T00:00:03Z', agent: 'lead', session: 'lead|studio:1', kind: 'op.end', op: 'tools.run', tool: 'weather', ok: true, duration_ms: 20 },
+        { seq: 4, ts: '2026-12-12T00:00:04Z', agent: 'lead', session: 'lead|studio:1', kind: 'reply', ok: true },
+      ],
+      { followLatest: true },
+    )
+    const normalSend = s2.nodes.find((n) => n.op === 'session.send' && !n.detail?.includes('"err"'))!
+    const catchSend = s2.nodes.find((n) => n.op === 'session.send' && n.detail?.includes('"err"'))!
+    expect(s2.focusNodeId).toBe(normalSend.id)
+
+    // 3. Error + reply selects catch session.send
+    const s3 = applyTraceToTopology(
+      base,
+      [
+        { seq: 1, ts: '2026-12-12T00:00:01Z', agent: 'lead', session: 'lead|studio:1', kind: 'turn.start', ok: true },
+        { seq: 2, ts: '2026-12-12T00:00:02Z', agent: 'lead', session: 'lead|studio:1', kind: 'error', ok: false, err: 'boom' },
+        { seq: 3, ts: '2026-12-12T00:00:03Z', agent: 'lead', session: 'lead|studio:1', kind: 'reply', ok: true },
+      ],
+      { followLatest: true },
+    )
+    expect(s3.focusNodeId).toBe(catchSend.id)
+
+    // 4. Focus region & transform centering check
+    const layout = layoutTopology(s2)
+    const llmNode = layout.nodes.find((n) => n.op === 'llm.chat')!
+    const region = computeFocusRegion(layout, llmNode.id)!
+    expect(region.nodeIds.has(llmNode.id)).toBe(true)
+    const tr = computeFocusTransform(layout, llmNode.id, 800, 600)!
+    expect(tr.zoom).toBeGreaterThanOrEqual(1)
+    expect(tr.zoom).toBeLessThanOrEqual(3)
+
+    const s0 = Math.min(800 / layout.width, 600 / layout.height)
+    const cx = region.x + region.w / 2
+    const cy = region.y + region.h / 2
+    const screenOffsetX = (cx - layout.width / 2) * s0 * tr.zoom + tr.panX
+    const screenOffsetY = (cy - layout.height / 2) * s0 * tr.zoom + tr.panY
+    expect(Math.abs(screenOffsetX)).toBeLessThanOrEqual(2)
+    expect(Math.abs(screenOffsetY)).toBeLessThanOrEqual(2)
   })
 })

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -27,6 +27,8 @@ import {
 import { Button, Chip, IconButton, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import {
+  computeFocusRegion,
+  computeFocusTransform,
   layoutTopology,
   type PositionedNode,
   type TopologyGraph,
@@ -82,36 +84,65 @@ const MAX_ZOOM = 10
 export function TopologyCanvas({
   graph,
   compact = false,
+  followActive = false,
+  onFollowChange,
   onJump,
   onToggleHelper,
 }: {
   graph: TopologyGraph
   compact?: boolean
+  followActive?: boolean
+  onFollowChange?: (next: boolean) => void
   onJump?: (target: TopologyJumpTarget) => void
   onToggleHelper?: (helperName: string) => void
 }) {
   const layout = useMemo(() => layoutTopology(graph), [graph])
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [smoothCamera, setSmoothCamera] = useState(false)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const dragRef = useRef<{ active: boolean; sx: number; sy: number; ox: number; oy: number }>({
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const prevFocusIdRef = useRef<string | undefined>(undefined)
+  const dragRef = useRef<{ active: boolean; moved: boolean; sx: number; sy: number; ox: number; oy: number }>({
     active: false,
+    moved: false,
     sx: 0,
     sy: 0,
     ox: 0,
     oy: 0,
   })
 
-  const connectedIds = useMemo(() => {
-    if (!hoveredId) return null
-    const set = new Set<string>([hoveredId])
-    for (const e of layout.edges) {
-      if (e.from === hoveredId) set.add(e.to)
-      if (e.to === hoveredId) set.add(e.from)
+  const focusAnchorId = hoveredId ?? selectedId ?? (followActive ? (graph.focusNodeId ?? null) : null)
+  const focusRegion = useMemo(
+    () => (focusAnchorId ? computeFocusRegion(layout, focusAnchorId) : null),
+    [layout, focusAnchorId],
+  )
+  const connectedIds = focusRegion?.nodeIds ?? null
+
+  useEffect(() => {
+    const focusId = graph.focusNodeId
+    const prevFocus = prevFocusIdRef.current
+    prevFocusIdRef.current = focusId
+
+    if (!followActive) return
+    if (!focusId) {
+      if (prevFocus) {
+        setSmoothCamera(true)
+        setZoom(1)
+        setPan({ x: 0, y: 0 })
+      }
+      return
     }
-    return set
-  }, [hoveredId, layout.edges])
+    const el = viewportRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const tr = computeFocusTransform(layout, focusId, rect.width, rect.height, MAX_ZOOM)
+    if (!tr) return
+    setSmoothCamera(true)
+    setZoom(tr.zoom)
+    setPan({ x: tr.panX, y: tr.panY })
+  }, [followActive, graph.focusNodeId, layout])
 
   const selectedNode: PositionedNode | null = useMemo(
     () => layout.nodes.find((n) => n.id === selectedId) ?? null,
@@ -160,6 +191,8 @@ export function TopologyCanvas({
   }, [layout.edges, hoveredId, selectedId])
 
   const resetView = () => {
+    setSmoothCamera(false)
+    onFollowChange?.(false)
     setZoom(1)
     setPan({ x: 0, y: 0 })
   }
@@ -180,30 +213,44 @@ export function TopologyCanvas({
           icon={ZoomOut}
           size="sm"
           label={t('topology.zoomOut')}
-          onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z / 1.25).toFixed(2))))}
+          onClick={() => {
+            setSmoothCamera(false)
+            setZoom((z) => Math.max(MIN_ZOOM, Number((z / 1.25).toFixed(2))))
+          }}
         />
         <span className="px-1 font-mono text-[11px] tabular-nums text-muted">{Math.round(zoom * 100)}%</span>
         <IconButton
           icon={ZoomIn}
           size="sm"
           label={t('topology.zoomIn')}
-          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))}
+          onClick={() => {
+            setSmoothCamera(false)
+            setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))
+          }}
         />
         <IconButton icon={Maximize2} size="sm" label={t('topology.fit')} onClick={resetView} />
       </div>
 
       {/* Interactive pan/zoom SVG viewport */}
       <div
+        ref={viewportRef}
         className="min-h-0 flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
         onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('[data-topo-node]')) return
-          dragRef.current = { active: true, sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }
+          dragRef.current = { active: true, moved: false, sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y }
         }}
         onPointerMove={(e) => {
           if (!dragRef.current.active) return
+          const dx = e.clientX - dragRef.current.sx
+          const dy = e.clientY - dragRef.current.sy
+          if (!dragRef.current.moved && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+            dragRef.current.moved = true
+            setSmoothCamera(false)
+            onFollowChange?.(false)
+          }
           setPan({
-            x: dragRef.current.ox + (e.clientX - dragRef.current.sx),
-            y: dragRef.current.oy + (e.clientY - dragRef.current.sy),
+            x: dragRef.current.ox + dx,
+            y: dragRef.current.oy + dy,
           })
         }}
         onPointerUp={() => {
@@ -215,6 +262,7 @@ export function TopologyCanvas({
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey) return
           e.preventDefault()
+          setSmoothCamera(false)
           const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
           setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((z * factor).toFixed(2)))))
         }}
@@ -232,6 +280,7 @@ export function TopologyCanvas({
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: 'center center',
+            transition: smoothCamera ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
           }}
         >
           <defs>
@@ -262,6 +311,22 @@ export function TopologyCanvas({
             />
           ))}
 
+          {/* Layer 0.5: Focus spotlight halo around active/selected neighborhood */}
+          {focusRegion && (selectedId || (followActive && graph.focusNodeId)) && !hoveredId && (
+            <rect
+              x={focusRegion.x}
+              y={focusRegion.y}
+              width={focusRegion.w}
+              height={focusRegion.h}
+              rx={18}
+              fill="color-mix(in srgb, var(--af-accent) 7%, transparent)"
+              stroke="color-mix(in srgb, var(--af-accent) 30%, transparent)"
+              strokeWidth={1.5}
+              className="pointer-events-none"
+              style={{ transition: 'all 320ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+            />
+          )}
+
           {/* Layer 1: Edge strokes (quiet first, highlighted on top, all behind nodes) */}
           {sortedEdges.map((e) => {
             const isDim = connectedIds !== null && !connectedIds.has(e.from) && !connectedIds.has(e.to)
@@ -289,7 +354,7 @@ export function TopologyCanvas({
             const fullOps = e.ops?.join(', ') || e.label || ''
 
             return (
-              <g key={e.id} opacity={isDim ? 0.15 : 1}>
+              <g key={e.id} opacity={isDim ? 0.2 : 1} style={{ transition: 'opacity 250ms ease' }}>
                 <path
                   d={e.path}
                   fill="none"
@@ -339,7 +404,8 @@ export function TopologyCanvas({
                 key={n.id}
                 data-topo-node="1"
                 transform={`translate(${n.x}, ${n.y})`}
-                opacity={isDim ? 0.25 : 1}
+                opacity={isDim ? 0.22 : 1}
+                style={{ transition: 'opacity 250ms ease' }}
                 className="cursor-pointer"
                 onMouseEnter={() => setHoveredId(n.id)}
                 onMouseLeave={() => setHoveredId((cur) => (cur === n.id ? null : cur))}
@@ -348,6 +414,20 @@ export function TopologyCanvas({
                   if (n.helperName && onToggleHelper) onToggleHelper(n.helperName)
                 }}
               >
+                {n.id === graph.focusNodeId && (n.live.inFlightOps > 0 || n.live.active) && (
+                  <rect
+                    x={-4}
+                    y={-4}
+                    width={n.w + 8}
+                    height={n.h + 8}
+                    rx={n.kind === 'decision' ? 18 : 13}
+                    fill="none"
+                    stroke={isErr ? 'var(--af-danger)' : 'var(--af-accent)'}
+                    strokeWidth={2.5}
+                    opacity={0.55}
+                    className="animate-pulse pointer-events-none"
+                  />
+                )}
                 <rect
                   x={0}
                   y={0}

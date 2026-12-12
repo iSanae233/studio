@@ -89,6 +89,7 @@ export interface TopologyGraph {
   scope: 'project' | 'loop'
   mode?: 'modules' | 'flow'
   title: string
+  focusNodeId?: string
   nodes: TopologyNode[]
   edges: TopologyEdge[]
 }
@@ -963,7 +964,7 @@ export function buildLoopFlowTopology(input: {
 export function applyTraceToTopology(
   graph: TopologyGraph,
   events: TraceEvent[],
-  opts?: { activeSeq?: number },
+  opts?: { activeSeq?: number; followLatest?: boolean },
 ): TopologyGraph {
   const nodes = new Map<string, TopologyNode>()
   const edges = new Map<string, TopologyEdge>()
@@ -1000,45 +1001,108 @@ export function applyTraceToTopology(
       }
     }
 
+    // Identify catch-branch nodes so normal-path vs error-path duplicate ops (e.g. session.send) are disambiguated.
+    const catchReachable = new Set<string>()
+    for (const n of nodes.values()) {
+      if (n.kind === 'catch') catchReachable.add(n.id)
+    }
+    const incomingNonLoop = new Map<string, string[]>()
+    for (const e of edges.values()) {
+      if (e.kind === 'loop') continue
+      const list = incomingNonLoop.get(e.to) ?? []
+      list.push(e.from)
+      incomingNonLoop.set(e.to, list)
+    }
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const n of nodes.values()) {
+        if (catchReachable.has(n.id)) continue
+        const preds = incomingNonLoop.get(n.id) ?? []
+        if (preds.length > 0 && preds.every((p) => catchReachable.has(p))) {
+          catchReachable.add(n.id)
+          changed = true
+        }
+      }
+    }
+
     const entryNode =
       [...nodes.values()].find((n) => n.kind === 'entry') ??
       [...nodes.values()].find((n) => n.kind !== 'channel') ??
       null
 
+    let sawError = false
+    let lastMatchedNodeId: string | undefined
+    let inFlightNodeId: string | undefined
+    let explicitActiveNodeId: string | undefined
+
+    const pickMatch = (candidates: TopologyNode[]): TopologyNode[] => {
+      if (candidates.length <= 1) return candidates
+      const nonCatch = candidates.filter((n) => !catchReachable.has(n.id))
+      const inCatch = candidates.filter((n) => catchReachable.has(n.id))
+      let pool = candidates
+      if (!sawError && nonCatch.length > 0) pool = nonCatch
+      else if (sawError && inCatch.length > 0) pool = inCatch
+
+      if (pool.length > 1 && lastMatchedNodeId) {
+        const prev = nodes.get(lastMatchedNodeId)
+        if (prev) {
+          const downstream = pool
+            .filter((n) => n.column >= prev.column)
+            .sort((a, b) => a.column - b.column)
+          if (downstream.length > 0) return [downstream[0]]
+        }
+      }
+      return pool
+    }
+
     for (const item of aggregated) {
       const ev = item.event
       const isActive = activeSeq !== undefined && (ev.seq === activeSeq || item.startEvent?.seq === activeSeq || item.endEvent?.seq === activeSeq)
+      if (ev.kind === 'error' || (!ev.ok && ev.err)) sawError = true
 
+      let matched: TopologyNode[] = []
       if (item.isOp && ev.op) {
         const direct = [...nodes.values()].filter((n) => n.op === ev.op || n.ops?.includes(ev.op!))
         const targetStr = ev.tool || ev.target
         const narrowed = targetStr
           ? direct.filter((n) => n.label.includes(targetStr) || n.detail?.includes(targetStr))
           : []
-        const matched = narrowed.length > 0 ? narrowed : direct
-        for (const n of matched) {
-          bumpNode(n, ev, isActive, item.running, item.durationMs)
-        }
-        continue
-      }
-
-      if (ev.kind === 'turn.start' && entryNode) {
-        bumpNode(entryNode, ev, isActive, false)
+        matched = pickMatch(narrowed.length > 0 ? narrowed : direct)
+      } else if (ev.kind === 'turn.start' && entryNode) {
+        matched = [entryNode]
       } else if (ev.kind === 'turn.skip') {
-        const skipNodes = [...nodes.values()].filter((n) => n.op === 'session.skip')
-        for (const n of skipNodes) bumpNode(n, ev, isActive, false)
+        matched = pickMatch([...nodes.values()].filter((n) => n.op === 'session.skip'))
       } else if (ev.kind === 'reply') {
-        const sendNodes = [...nodes.values()].filter((n) => n.op === 'session.send')
-        for (const n of sendNodes) bumpNode(n, ev, isActive, false)
+        matched = pickMatch([...nodes.values()].filter((n) => n.op === 'session.send'))
       } else if (ev.kind === 'error') {
         const catchNodes = [...nodes.values()].filter((n) => n.kind === 'catch')
-        const targets = catchNodes.length > 0 ? catchNodes : entryNode ? [entryNode] : []
-        for (const n of targets) bumpNode(n, ev, isActive, false)
+        matched = catchNodes.length > 0 ? catchNodes : entryNode ? [entryNode] : []
+      }
+
+      if (matched.length > 0) {
+        for (const n of matched) bumpNode(n, ev, isActive, item.running, item.durationMs)
+        const chosenId = matched[matched.length - 1].id
+        lastMatchedNodeId = chosenId
+        if (item.running) inFlightNodeId = chosenId
+        if (isActive) explicitActiveNodeId = chosenId
+      }
+    }
+
+    const focusNodeId = explicitActiveNodeId ?? (opts?.followLatest ? (inFlightNodeId ?? lastMatchedNodeId) : undefined)
+    if (focusNodeId) {
+      const fn = nodes.get(focusNodeId)
+      if (fn) fn.live.active = true
+      for (const e of edges.values()) {
+        if (e.to === focusNodeId && e.kind !== 'loop' && e.live.count > 0) {
+          e.live.active = true
+        }
       }
     }
 
     return {
       ...graph,
+      focusNodeId,
       nodes: [...nodes.values()],
       edges: [...edges.values()],
     }
@@ -2144,4 +2208,81 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     nodes: positionedNodes,
     edges: positionedEdges,
   }
+}
+
+export interface FocusRegion {
+  nodeIds: Set<string>
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * Computes the 1-hop non-loop neighborhood around `nodeId` and its padded
+ * bounding box for spotlight highlighting and camera framing.
+ */
+export function computeFocusRegion(layout: TopologyLayout, nodeId: string): FocusRegion | null {
+  const center = layout.nodes.find((n) => n.id === nodeId)
+  if (!center) return null
+
+  const nodeIds = new Set<string>([nodeId])
+  for (const e of layout.edges) {
+    if (e.kind === 'loop') continue
+    if (e.from === nodeId) nodeIds.add(e.to)
+    if (e.to === nodeId) nodeIds.add(e.from)
+  }
+
+  let minX = center.x
+  let minY = center.y
+  let maxX = center.x + center.w
+  let maxY = center.y + center.h
+
+  for (const n of layout.nodes) {
+    if (!nodeIds.has(n.id)) continue
+    if (n.x < minX) minX = n.x
+    if (n.y < minY) minY = n.y
+    if (n.x + n.w > maxX) maxX = n.x + n.w
+    if (n.y + n.h > maxY) maxY = n.y + n.h
+  }
+
+  const pad = 24
+  return {
+    nodeIds,
+    x: minX - pad,
+    y: minY - pad,
+    w: maxX - minX + pad * 2,
+    h: maxY - minY + pad * 2,
+  }
+}
+
+/**
+ * Computes the CSS `zoom` and `panX`/`panY` transform that centers `nodeId`'s
+ * 1-hop neighborhood in a viewport of `(viewportW, viewportH)`.
+ */
+export function computeFocusTransform(
+  layout: TopologyLayout,
+  nodeId: string,
+  viewportW: number,
+  viewportH: number,
+  maxZoom = 10,
+): { zoom: number; panX: number; panY: number } | null {
+  if (viewportW <= 0 || viewportH <= 0 || layout.width <= 0 || layout.height <= 0) return null
+  const region = computeFocusRegion(layout, nodeId)
+  if (!region) return null
+
+  const s0 = Math.min(viewportW / layout.width, viewportH / layout.height)
+  if (s0 <= 0) return null
+
+  const bw = region.w + 96
+  const bh = region.h + 96
+  const zFit = Math.min((viewportW * 0.82) / (bw * s0), (viewportH * 0.82) / (bh * s0))
+  const zoom = Number(Math.min(maxZoom, Math.min(3.0, Math.max(1.0, zFit))).toFixed(2))
+
+  const cx = region.x + region.w / 2
+  const cy = region.y + region.h / 2
+  const panX = Math.round(-(cx - layout.width / 2) * s0 * zoom)
+  const panY = Math.round(-(cy - layout.height / 2) * s0 * zoom)
+
+  return { zoom, panX, panY }
 }
