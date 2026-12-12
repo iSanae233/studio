@@ -54,6 +54,37 @@ export function filterMultiOptions(options: ReadonlyArray<MultiSelectOption>, qu
   return options.filter((o) => o.value.toLowerCase().includes(q) || (o.label ?? '').toLowerCase().includes(q))
 }
 
+export interface MenuPosition {
+  top?: number
+  bottom?: number
+  left: number
+  width: number
+  maxHeight: number
+}
+
+export function computeMenuPosition(
+  rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width'>,
+  viewportHeight: number,
+): MenuPosition {
+  const spaceBelow = viewportHeight - rect.bottom - 8
+  const spaceAbove = rect.top - 8
+  const openUp = spaceBelow < 220 && spaceAbove > spaceBelow
+  if (openUp) {
+    return {
+      bottom: Math.max(8, viewportHeight - rect.top + 4),
+      left: rect.left,
+      width: rect.width,
+      maxHeight: Math.max(120, Math.min(260, spaceAbove)),
+    }
+  }
+  return {
+    top: rect.bottom + 4,
+    left: rect.left,
+    width: rect.width,
+    maxHeight: Math.max(120, Math.min(260, spaceBelow)),
+  }
+}
+
 function normalizeOptions(options: ReadonlyArray<string | MultiSelectOption>): MultiSelectOption[] {
   const out: MultiSelectOption[] = []
   const seen = new Set<string>()
@@ -81,7 +112,7 @@ export function MultiSelect({
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
+  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null)
 
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -101,18 +132,7 @@ export function MultiSelect({
   const updatePos = useCallback(() => {
     const el = containerRef.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
-    const spaceBelow = window.innerHeight - rect.bottom - 8
-    const spaceAbove = rect.top - 8
-    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow
-    const maxHeight = Math.max(120, Math.min(260, openUp ? spaceAbove : spaceBelow))
-    const top = openUp ? Math.max(8, rect.top - maxHeight - 4) : rect.bottom + 4
-    setMenuPos({
-      top,
-      left: rect.left,
-      width: rect.width,
-      maxHeight,
-    })
+    setMenuPos(computeMenuPosition(el.getBoundingClientRect(), window.innerHeight))
   }, [])
 
   useLayoutEffect(() => {
@@ -271,6 +291,7 @@ export function MultiSelect({
             style={{
               position: 'fixed',
               top: menuPos.top,
+              bottom: menuPos.bottom,
               left: menuPos.left,
               width: menuPos.width,
               maxHeight: menuPos.maxHeight,

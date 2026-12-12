@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { csvToList, filterMultiOptions, listToCsv } from './MultiSelect'
+import { computeMenuPosition, csvToList, filterMultiOptions, listToCsv } from './MultiSelect'
 import { namedProfileOptions } from '@/screens/builder/model'
 import { serverToolSuggestions } from '@/screens/models/model'
 
@@ -47,5 +47,17 @@ describe('serverToolSuggestions', () => {
     expect(serverToolSuggestions('gemini')).toEqual(['google_search', 'url_context'])
     expect(serverToolSuggestions('openai-responses')).toContain('web_search')
     expect(serverToolSuggestions('anthropic')).toEqual([])
+  })
+})
+
+describe('computeMenuPosition', () => {
+  it('anchors below the trigger when space below is sufficient', () => {
+    const pos = computeMenuPosition({ top: 100, bottom: 130, left: 40, width: 320 }, 800)
+    expect(pos).toEqual({ top: 134, left: 40, width: 320, maxHeight: 260 })
+  })
+
+  it('anchors bottom edge 4px above the trigger when opening upward', () => {
+    const pos = computeMenuPosition({ top: 680, bottom: 710, left: 40, width: 320 }, 800)
+    expect(pos).toEqual({ bottom: 124, left: 40, width: 320, maxHeight: 260 })
   })
 })
