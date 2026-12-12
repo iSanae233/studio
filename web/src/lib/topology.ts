@@ -108,11 +108,21 @@ export interface PositionedEdge extends TopologyEdge {
   labelH: number
 }
 
+export interface TopologyCluster {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  count: number
+}
+
 export interface TopologyLayout {
   width: number
   height: number
   nodes: PositionedNode[]
   edges: PositionedEdge[]
+  clusters?: TopologyCluster[]
 }
 
 interface ResourceDefaults {
@@ -1206,6 +1216,600 @@ function cubicPoint(p0: number, p1: number, p2: number, p3: number, t: number): 
   return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3
 }
 
+const FLOW_NODE_W = 204
+const FLOW_NODE_H = 56
+const FLOW_COL_GAP = 36
+const FLOW_ROW_GAP = 54
+const CLUSTER_ROW_GAP = 16
+const LANE_GAP = 108
+const FLOW_PAD = 40
+
+interface Point {
+  x: number
+  y: number
+}
+
+function roundedPolylinePath(pts: Point[], radius = 10): string {
+  if (pts.length === 0) return ''
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`
+  if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`
+
+  let d = `M ${pts[0].x} ${pts[0].y}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const prev = pts[i - 1]
+    const cur = pts[i]
+    const next = pts[i + 1]
+    const dx1 = cur.x - prev.x
+    const dy1 = cur.y - prev.y
+    const dx2 = next.x - cur.x
+    const dy2 = next.y - cur.y
+    const len1 = Math.hypot(dx1, dy1)
+    const len2 = Math.hypot(dx2, dy2)
+    if (len1 < 1 || len2 < 1) {
+      d += ` L ${cur.x} ${cur.y}`
+      continue
+    }
+    const r = Math.min(radius, len1 / 2, len2 / 2)
+    const ax = cur.x - (dx1 / len1) * r
+    const ay = cur.y - (dy1 / len1) * r
+    const bx = cur.x + (dx2 / len2) * r
+    const by = cur.y + (dy2 / len2) * r
+    d += ` L ${ax} ${ay} Q ${cur.x} ${cur.y}, ${bx} ${by}`
+  }
+  const last = pts[pts.length - 1]
+  d += ` L ${last.x} ${last.y}`
+  return d
+}
+
+/**
+ * Vertical top-to-bottom multi-lane flowchart layout for Loop Flow (CFG) graphs:
+ * - Groups consecutive single-node op/helper steps into compact visual clusters
+ * - Folds deep flows into balanced vertical lanes so wide horizontal ribbons never occur
+ * - Routes forward, skip-row, cross-lane, and backward loop edges around obstacles
+ * - Places edge labels with 2D collision avoidance and normalizes canvas bounds
+ */
+function layoutFlowTopology(graph: TopologyGraph): TopologyLayout {
+  if (graph.nodes.length === 0) {
+    return { width: 420, height: 220, nodes: [], edges: [], clusters: [] }
+  }
+
+  // 1. Group nodes by rank (column), preserving source insertion order within each rank.
+  const rankMap = new Map<number, TopologyNode[]>()
+  for (const n of graph.nodes) {
+    const list = rankMap.get(n.column) ?? []
+    list.push(n)
+    rankMap.set(n.column, list)
+  }
+  const rankCols = [...rankMap.keys()].sort((a, b) => a - b)
+  const ranks = rankCols.map((c) => rankMap.get(c)!)
+  const rankOfCol = new Map<number, number>()
+  rankCols.forEach((c, idx) => rankOfCol.set(c, idx))
+
+  // 2. Identify linear sequential clusters (contiguous runs of >= 2 single-node op/helper ranks).
+  const outForward = new Map<string, TopologyEdge[]>()
+  const inForward = new Map<string, TopologyEdge[]>()
+  const hasLoopIn = new Set<string>()
+  for (const e of graph.edges) {
+    if (e.kind === 'loop') {
+      hasLoopIn.add(e.to)
+      continue
+    }
+    const ofList = outForward.get(e.from) ?? []
+    ofList.push(e)
+    outForward.set(e.from, ofList)
+    const ifList = inForward.get(e.to) ?? []
+    ifList.push(e)
+    inForward.set(e.to, ifList)
+  }
+
+  const isClusterableNode = (n: TopologyNode) => n.kind === 'op' || n.kind === 'helper'
+  const clusterIdByRank = new Array<string | null>(ranks.length).fill(null)
+  const clusterRuns: { id: string; startRank: number; endRank: number }[] = []
+
+  let r = 0
+  while (r < ranks.length) {
+    if (ranks[r].length !== 1 || !isClusterableNode(ranks[r][0])) {
+      r++
+      continue
+    }
+    let end = r
+    while (end + 1 < ranks.length) {
+      if (ranks[end + 1].length !== 1 || !isClusterableNode(ranks[end + 1][0])) break
+      const a = ranks[end][0]
+      const b = ranks[end + 1][0]
+      if (hasLoopIn.has(b.id)) break
+      const aOut = outForward.get(a.id) ?? []
+      const bIn = inForward.get(b.id) ?? []
+      if (aOut.length !== 1 || bIn.length !== 1) break
+      const edge = aOut[0]
+      if (edge.to !== b.id || edge.kind !== 'flow' || (edge.label ?? '') !== '') break
+      end++
+    }
+    if (end > r) {
+      const id = `cluster:${r}-${end}`
+      clusterRuns.push({ id, startRank: r, endRank: end })
+      for (let k = r; k <= end; k++) clusterIdByRank[k] = id
+      r = end + 1
+    } else {
+      r++
+    }
+  }
+
+  // Gap before rank `ri` (when in the same lane as `ri - 1`).
+  const gapBeforeRank = (ri: number): number => {
+    if (ri <= 0) return 0
+    const curC = clusterIdByRank[ri]
+    const prevC = clusterIdByRank[ri - 1]
+    return curC !== null && curC === prevC ? CLUSTER_ROW_GAP : FLOW_ROW_GAP
+  }
+
+  // 3. Fold ranks into balanced vertical lanes without splitting inside a cluster.
+  let totalUnfoldedH = 0
+  for (let i = 0; i < ranks.length; i++) {
+    totalUnfoldedH += FLOW_NODE_H + gapBeforeRank(i)
+  }
+
+  const numLanes = totalUnfoldedH <= 760 ? 1 : Math.min(4, Math.max(1, Math.ceil(totalUnfoldedH / 720)))
+  const targetLaneH = totalUnfoldedH / numLanes
+
+  const laneRanges: { start: number; end: number }[] = []
+  let laneStart = 0
+  let curH = 0
+  for (let i = 0; i < ranks.length; i++) {
+    const addH = FLOW_NODE_H + (i > laneStart ? gapBeforeRank(i) : 0)
+    const remainingLanes = numLanes - laneRanges.length - 1
+    const canSplitHere =
+      i > laneStart &&
+      remainingLanes > 0 &&
+      (clusterIdByRank[i] === null || clusterIdByRank[i] !== clusterIdByRank[i - 1])
+
+    if (canSplitHere && curH + addH * 0.5 > targetLaneH) {
+      laneRanges.push({ start: laneStart, end: i - 1 })
+      laneStart = i
+      curH = FLOW_NODE_H
+    } else {
+      curH += addH
+    }
+  }
+  laneRanges.push({ start: laneStart, end: ranks.length - 1 })
+
+  // 4. Compute lane widths and position every node.
+  const laneBounds: { left: number; right: number; top: number; bottom: number; width: number }[] = []
+  const rankMeta = new Map<number, { lane: number; y: number; minX: number; maxX: number; count: number }>()
+  const posMap = new Map<string, PositionedNode>()
+  const positionedNodes: PositionedNode[] = []
+
+  let curLaneX = FLOW_PAD
+  laneRanges.forEach((lr, laneIdx) => {
+    let maxInLane = 1
+    for (let ri = lr.start; ri <= lr.end; ri++) {
+      if (ranks[ri].length > maxInLane) maxInLane = ranks[ri].length
+    }
+    const laneW = maxInLane * FLOW_NODE_W + Math.max(0, maxInLane - 1) * FLOW_COL_GAP
+    const laneLeft = curLaneX
+    const laneRight = laneLeft + laneW
+
+    let curY = FLOW_PAD
+    for (let ri = lr.start; ri <= lr.end; ri++) {
+      if (ri > lr.start) curY += gapBeforeRank(ri)
+      const rowNodes = ranks[ri]
+      const rowW = rowNodes.length * FLOW_NODE_W + Math.max(0, rowNodes.length - 1) * FLOW_COL_GAP
+      const rowStartX = laneLeft + Math.round((laneW - rowW) / 2)
+      rowNodes.forEach((n, idx) => {
+        const x = rowStartX + idx * (FLOW_NODE_W + FLOW_COL_GAP)
+        const pn: PositionedNode = { ...n, x, y: curY, w: FLOW_NODE_W, h: FLOW_NODE_H }
+        posMap.set(n.id, pn)
+        positionedNodes.push(pn)
+      })
+      rankMeta.set(ri, {
+        lane: laneIdx,
+        y: curY,
+        minX: rowStartX,
+        maxX: rowStartX + rowW,
+        count: rowNodes.length,
+      })
+      curY += FLOW_NODE_H
+    }
+
+    laneBounds.push({
+      left: laneLeft,
+      right: laneRight,
+      top: FLOW_PAD,
+      bottom: curY,
+      width: laneW,
+    })
+    curLaneX = laneRight + LANE_GAP
+  })
+
+  // 5. Build cluster backdrop rectangles.
+  const clusters: TopologyCluster[] = []
+  for (const cr of clusterRuns) {
+    let minX = Infinity
+    let maxX = -Infinity
+    let minY = Infinity
+    let maxY = -Infinity
+    for (let ri = cr.startRank; ri <= cr.endRank; ri++) {
+      const pn = posMap.get(ranks[ri][0].id)
+      if (!pn) continue
+      if (pn.x < minX) minX = pn.x
+      if (pn.x + pn.w > maxX) maxX = pn.x + pn.w
+      if (pn.y < minY) minY = pn.y
+      if (pn.y + pn.h > maxY) maxY = pn.y + pn.h
+    }
+    if (minX < Infinity) {
+      clusters.push({
+        id: cr.id,
+        x: minX - 10,
+        y: minY - 10,
+        w: maxX - minX + 20,
+        h: maxY - minY + 20,
+        count: cr.endRank - cr.startRank + 1,
+      })
+    }
+  }
+
+  // 6. Distribute top/bottom ports for adjacent vertical edges so multi-branch nodes fan cleanly.
+  const bottomPortX = new Map<string, number>()
+  const topPortX = new Map<string, number>()
+  for (const n of positionedNodes) {
+    const nRank = rankOfCol.get(n.column) ?? 0
+    const nLane = rankMeta.get(nRank)?.lane ?? 0
+
+    const botEdges = graph.edges
+      .filter((e) => {
+        if (e.from !== n.id || e.to === n.id) return false
+        const d = posMap.get(e.to)
+        if (!d) return false
+        const dRank = rankOfCol.get(d.column) ?? 0
+        const dLane = rankMeta.get(dRank)?.lane ?? 0
+        return dLane === nLane && dRank === nRank + 1
+      })
+      .sort((a, b) => posMap.get(a.to)!.x - posMap.get(b.to)!.x || a.id.localeCompare(b.id))
+    botEdges.forEach((e, idx) => {
+      const frac = (idx + 1) / (botEdges.length + 1)
+      bottomPortX.set(e.id, n.x + 18 + frac * (n.w - 36))
+    })
+
+    const topEdges = graph.edges
+      .filter((e) => {
+        if (e.to !== n.id || e.from === n.id) return false
+        const s = posMap.get(e.from)
+        if (!s) return false
+        const sRank = rankOfCol.get(s.column) ?? 0
+        const sLane = rankMeta.get(sRank)?.lane ?? 0
+        return sLane === nLane && sRank + 1 === nRank
+      })
+      .sort((a, b) => posMap.get(a.from)!.x - posMap.get(b.from)!.x || a.id.localeCompare(b.id))
+    topEdges.forEach((e, idx) => {
+      const frac = (idx + 1) / (topEdges.length + 1)
+      topPortX.set(e.id, n.x + 18 + frac * (n.w - 36))
+    })
+  }
+
+  // 7. Route edges with overlap avoidance & 2D collision-free label placement.
+  const nodeObs: Rect[] = positionedNodes.map((n) => ({ x: n.x - 6, y: n.y - 4, w: n.w + 12, h: n.h + 8 }))
+  const placedLabels: Rect[] = []
+
+  type RawGeom =
+    | { kind: 'cubic'; p0: Point; p1: Point; p2: Point; p3: Point }
+    | { kind: 'poly'; pts: Point[] }
+
+  const placeLabelForGeom = (geom: RawGeom, labelText: string, preferPts?: Point[]): { x: number; y: number; w: number; h: number } => {
+    const w = Math.max(44, labelText.length * 6.4 + 14)
+    const h = 18
+    const candidates: Point[] = [...(preferPts ?? [])]
+
+    if (geom.kind === 'cubic') {
+      for (const t of [0.5, 0.36, 0.64, 0.25, 0.75]) {
+        candidates.push({
+          x: cubicPoint(geom.p0.x, geom.p1.x, geom.p2.x, geom.p3.x, t),
+          y: cubicPoint(geom.p0.y, geom.p1.y, geom.p2.y, geom.p3.y, t),
+        })
+      }
+    } else {
+      const pts = geom.pts
+      // Prefer midpoints of longer segments first.
+      const segs = []
+      for (let i = 0; i < pts.length - 1; i++) {
+        const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y)
+        segs.push({ len, mx: (pts[i].x + pts[i + 1].x) / 2, my: (pts[i].y + pts[i + 1].y) / 2 })
+      }
+      segs.sort((a, b) => b.len - a.len)
+      for (const s of segs) candidates.push({ x: s.mx, y: s.my })
+    }
+
+    for (const c of candidates) {
+      const box: Rect = { x: c.x - w / 2, y: c.y - h / 2, w, h }
+      if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+        placedLabels.push(box)
+        return { x: c.x, y: c.y, w, h }
+      }
+    }
+
+    const anchor = candidates[0] ?? { x: 0, y: 0 }
+    for (let step = 1; step <= 28; step++) {
+      for (const dir of [1, -1]) {
+        const ly = anchor.y + dir * step * 20
+        const box: Rect = { x: anchor.x - w / 2, y: ly - h / 2, w, h }
+        if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+          placedLabels.push(box)
+          return { x: anchor.x, y: ly, w, h }
+        }
+      }
+    }
+    for (let xStep = 1; xStep <= 6; xStep++) {
+      for (const xDir of [-1, 1]) {
+        const lx = anchor.x + xDir * xStep * (w * 0.65)
+        for (let yStep = 0; yStep <= 8; yStep++) {
+          for (const yDir of [1, -1]) {
+            const ly = anchor.y + yDir * yStep * 20
+            const box: Rect = { x: lx - w / 2, y: ly - h / 2, w, h }
+            if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+              placedLabels.push(box)
+              return { x: lx, y: ly, w, h }
+            }
+          }
+        }
+      }
+    }
+    const fallback: Rect = { x: anchor.x - w / 2, y: anchor.y - h / 2, w, h }
+    placedLabels.push(fallback)
+    return { x: anchor.x, y: anchor.y, w, h }
+  }
+
+  const maxLaneBottom = Math.max(...laneBounds.map((lb) => lb.bottom))
+  let skipRightIdx = 0
+  let leftLoopIdx = 0
+  let crossLaneIdx = 0
+  let backCorridorIdx = 0
+
+  const routed: { edge: TopologyEdge; geom: RawGeom; lbl: { x: number; y: number; w: number; h: number } }[] = []
+
+  for (const e of graph.edges) {
+    const src = posMap.get(e.from)
+    const dst = posMap.get(e.to)
+    if (!src || !dst) continue
+
+    const sRank = rankOfCol.get(src.column) ?? 0
+    const dRank = rankOfCol.get(dst.column) ?? 0
+    const sMeta = rankMeta.get(sRank)!
+    const dMeta = rankMeta.get(dRank)!
+    const sLane = sMeta.lane
+    const dLane = dMeta.lane
+
+    let geom: RawGeom
+    let preferPts: Point[] | undefined
+
+    if (src.id === dst.id) {
+      const cx = src.x + src.w / 2
+      const cy = src.y
+      geom = {
+        kind: 'cubic',
+        p0: { x: cx - 18, y: cy },
+        p1: { x: cx - 28, y: cy - 38 },
+        p2: { x: cx + 28, y: cy - 38 },
+        p3: { x: cx + 18, y: cy },
+      }
+    } else if (sLane === dLane && dRank === sRank + 1) {
+      // Adjacent downward within the same lane.
+      const x1 = bottomPortX.get(e.id) ?? (src.x + src.w / 2)
+      const y1 = src.y + src.h
+      const x2 = topPortX.get(e.id) ?? (dst.x + dst.w / 2)
+      const y2 = dst.y
+      const dy = Math.max(16, (y2 - y1) * 0.5)
+      geom = {
+        kind: 'cubic',
+        p0: { x: x1, y: y1 },
+        p1: { x: x1, y: y1 + dy },
+        p2: { x: x2, y: y2 - dy },
+        p3: { x: x2, y: y2 },
+      }
+    } else if (sLane === dLane && dRank === sRank) {
+      // Same rank, side-by-side.
+      const goRight = dst.x > src.x
+      const x1 = goRight ? src.x + src.w : src.x
+      const x2 = goRight ? dst.x : dst.x + dst.w
+      const y = src.y + src.h / 2
+      geom = {
+        kind: 'cubic',
+        p0: { x: x1, y },
+        p1: { x: (x1 + x2) / 2, y: y - 16 },
+        p2: { x: (x1 + x2) / 2, y: y - 16 },
+        p3: { x: x2, y },
+      }
+    } else if (sLane === dLane && dRank >= sRank + 2) {
+      // Skip-rank downward in same lane: route through right gutter.
+      const lb = laneBounds[sLane]
+      const gutterX = lb.right + 24 + (skipRightIdx++ % 5) * 18
+      const hasRightSibling = src.x + src.w + 8 < sMeta.maxX
+      const exitY = src.y + src.h / 2
+      const enterY = dst.y + dst.h / 2
+      const pts: Point[] = hasRightSibling
+        ? [
+            { x: src.x + src.w / 2, y: src.y + src.h },
+            { x: src.x + src.w / 2, y: src.y + src.h + 14 },
+            { x: gutterX, y: src.y + src.h + 14 },
+            { x: gutterX, y: enterY },
+            { x: dst.x + dst.w, y: enterY },
+          ]
+        : [
+            { x: src.x + src.w, y: exitY },
+            { x: gutterX, y: exitY },
+            { x: gutterX, y: enterY },
+            { x: dst.x + dst.w, y: enterY },
+          ]
+      geom = { kind: 'poly', pts }
+      preferPts = [{ x: gutterX, y: (exitY + enterY) / 2 }]
+    } else if (dLane > sLane) {
+      // Cross-lane forward edge.
+      if (dLane === sLane + 1) {
+        const channelX = laneBounds[sLane].right + LANE_GAP * 0.45 + (crossLaneIdx++ % 3) * 10
+        const hasRightSibling = src.x + src.w + 8 < sMeta.maxX
+        const hasLeftSibling = dst.x - 8 > dMeta.minX
+        const pts: Point[] = []
+        if (hasRightSibling) {
+          pts.push({ x: src.x + src.w / 2, y: src.y + src.h })
+          pts.push({ x: src.x + src.w / 2, y: src.y + src.h + 14 })
+          pts.push({ x: channelX, y: src.y + src.h + 14 })
+        } else {
+          pts.push({ x: src.x + src.w, y: src.y + src.h / 2 })
+          pts.push({ x: channelX, y: src.y + src.h / 2 })
+        }
+        if (hasLeftSibling) {
+          pts.push({ x: channelX, y: dst.y - 16 })
+          pts.push({ x: dst.x + dst.w / 2, y: dst.y - 16 })
+          pts.push({ x: dst.x + dst.w / 2, y: dst.y })
+        } else {
+          pts.push({ x: channelX, y: dst.y + dst.h / 2 })
+          pts.push({ x: dst.x, y: dst.y + dst.h / 2 })
+        }
+        geom = { kind: 'poly', pts }
+        preferPts = [{ x: channelX, y: (src.y + dst.y + dst.h) / 2 }]
+      } else {
+        // Multi-lane forward skip: route along top corridor above intermediate lanes.
+        const topY = FLOW_PAD - 26 - (crossLaneIdx++ % 4) * 16
+        const pts: Point[] = [
+          { x: src.x + src.w / 2, y: src.y },
+          { x: src.x + src.w / 2, y: topY },
+          { x: dst.x + dst.w / 2, y: topY },
+          { x: dst.x + dst.w / 2, y: dst.y },
+        ]
+        geom = { kind: 'poly', pts }
+        preferPts = [{ x: (src.x + dst.x + dst.w) / 2, y: topY }]
+      }
+    } else if (sLane === dLane && dRank <= sRank) {
+      // Upward loop/back-edge within the same lane: route up left gutter.
+      const lb = laneBounds[sLane]
+      const gutterX = lb.left - 26 - (leftLoopIdx++ % 6) * 18
+      const hasLeftSiblingSrc = src.x - 8 > sMeta.minX
+      const hasLeftSiblingDst = dst.x - 8 > dMeta.minX
+      const pts: Point[] = []
+      if (hasLeftSiblingSrc) {
+        pts.push({ x: src.x + src.w / 2, y: src.y + src.h })
+        pts.push({ x: src.x + src.w / 2, y: src.y + src.h + 14 })
+        pts.push({ x: gutterX, y: src.y + src.h + 14 })
+      } else {
+        pts.push({ x: src.x, y: src.y + src.h / 2 })
+        pts.push({ x: gutterX, y: src.y + src.h / 2 })
+      }
+      if (hasLeftSiblingDst) {
+        pts.push({ x: gutterX, y: dst.y - 14 })
+        pts.push({ x: dst.x + dst.w / 2, y: dst.y - 14 })
+        pts.push({ x: dst.x + dst.w / 2, y: dst.y })
+      } else {
+        pts.push({ x: gutterX, y: dst.y + dst.h / 2 })
+        pts.push({ x: dst.x, y: dst.y + dst.h / 2 })
+      }
+      geom = { kind: 'poly', pts }
+      preferPts = [{ x: gutterX, y: (src.y + dst.y + dst.h) / 2 }]
+    } else {
+      // Cross-lane backward loop/back-edge (dLane < sLane): route via bottom corridor to target lane's left gutter.
+      const idx = backCorridorIdx++
+      const corridorY = maxLaneBottom + 28 + (idx % 7) * 22
+      const targetLb = laneBounds[dLane]
+      const leftGutterX = targetLb.left - 28 - (idx % 6) * 16
+      const srcLb = laneBounds[sLane]
+      const isBottomInLane = Math.abs(src.y + src.h - srcLb.bottom) < 4
+      const dropX = src.x + src.w / 2
+      const pts: Point[] = []
+      if (isBottomInLane) {
+        pts.push({ x: dropX, y: src.y + src.h })
+        pts.push({ x: dropX, y: corridorY })
+      } else {
+        const srcExitGutterX = srcLb.left - 18 - (idx % 4) * 12
+        pts.push({ x: src.x, y: src.y + src.h * 0.72 })
+        pts.push({ x: srcExitGutterX, y: src.y + src.h * 0.72 })
+        pts.push({ x: srcExitGutterX, y: corridorY })
+      }
+      pts.push({ x: leftGutterX, y: corridorY })
+      pts.push({ x: leftGutterX, y: dst.y + dst.h / 2 })
+      pts.push({ x: dst.x, y: dst.y + dst.h / 2 })
+      geom = { kind: 'poly', pts }
+      preferPts = [{ x: (dropX + leftGutterX) / 2, y: corridorY }]
+    }
+
+    const lbl = placeLabelForGeom(geom, e.label || '', preferPts)
+    routed.push({ edge: e, geom, lbl })
+  }
+
+  // 8. Compute uniform bounds and shift so all nodes, clusters, curves, and labels are inside [16, width-24] x [16, height-24].
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+
+  const expand = (x: number, y: number) => {
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (x > maxX) maxX = x
+    if (y > maxY) maxY = y
+  }
+
+  for (const n of positionedNodes) {
+    expand(n.x, n.y)
+    expand(n.x + n.w, n.y + n.h)
+  }
+  for (const c of clusters) {
+    expand(c.x, c.y)
+    expand(c.x + c.w, c.y + c.h)
+  }
+  for (const rItem of routed) {
+    if (rItem.geom.kind === 'cubic') {
+      for (const p of [rItem.geom.p0, rItem.geom.p1, rItem.geom.p2, rItem.geom.p3]) expand(p.x, p.y)
+    } else {
+      for (const p of rItem.geom.pts) expand(p.x, p.y)
+    }
+    expand(rItem.lbl.x - rItem.lbl.w / 2, rItem.lbl.y - rItem.lbl.h / 2)
+    expand(rItem.lbl.x + rItem.lbl.w / 2, rItem.lbl.y + rItem.lbl.h / 2)
+  }
+
+  const shiftX = minX < 16 ? Math.ceil(16 - minX) : 0
+  const shiftY = minY < 16 ? Math.ceil(16 - minY) : 0
+
+  if (shiftX > 0 || shiftY > 0) {
+    for (const n of positionedNodes) {
+      n.x += shiftX
+      n.y += shiftY
+    }
+    for (const c of clusters) {
+      c.x += shiftX
+      c.y += shiftY
+    }
+  }
+
+  const positionedEdges: PositionedEdge[] = routed.map(({ edge, geom, lbl }) => {
+    let path: string
+    if (geom.kind === 'cubic') {
+      const p0 = { x: geom.p0.x + shiftX, y: geom.p0.y + shiftY }
+      const p1 = { x: geom.p1.x + shiftX, y: geom.p1.y + shiftY }
+      const p2 = { x: geom.p2.x + shiftX, y: geom.p2.y + shiftY }
+      const p3 = { x: geom.p3.x + shiftX, y: geom.p3.y + shiftY }
+      path = `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`
+    } else {
+      path = roundedPolylinePath(
+        geom.pts.map((p) => ({ x: p.x + shiftX, y: p.y + shiftY })),
+        10,
+      )
+    }
+    return {
+      ...edge,
+      path,
+      labelX: lbl.x + shiftX,
+      labelY: lbl.y + shiftY,
+      labelW: lbl.w,
+      labelH: lbl.h,
+    }
+  })
+
+  return {
+    width: Math.max(420, Math.ceil(maxX + shiftX + 24)),
+    height: Math.max(240, Math.ceil(maxY + shiftY + 24)),
+    nodes: positionedNodes,
+    edges: positionedEdges,
+    clusters,
+  }
+}
+
 /**
  * Deterministic left-to-right layered column layout with:
  * - Actor ordering (agents before spawn profiles) & 2-pass barycenter crossing reduction
@@ -1215,6 +1819,9 @@ function cubicPoint(p0: number, p1: number, p2: number, p3: number, t: number): 
  * - 2D collision-free label placement
  */
 export function layoutTopology(graph: TopologyGraph): TopologyLayout {
+  if (graph.mode === 'flow') {
+    return layoutFlowTopology(graph)
+  }
   if (graph.nodes.length === 0) {
     return { width: 420, height: 220, nodes: [], edges: [] }
   }
@@ -1234,34 +1841,32 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     if (k === 'spawn') return 1
     return 2
   }
-  if (graph.mode !== 'flow') {
-    for (const c of cols) {
-      colMap.get(c)!.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
-    }
+  for (const c of cols) {
+    colMap.get(c)!.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
+  }
 
-    const indexOf = new Map<string, number>()
-    const refreshIndices = () => {
-      for (const c of cols) {
-        colMap.get(c)!.forEach((n, idx) => indexOf.set(n.id, idx))
-      }
+  const indexOf = new Map<string, number>()
+  const refreshIndices = () => {
+    for (const c of cols) {
+      colMap.get(c)!.forEach((n, idx) => indexOf.set(n.id, idx))
+    }
+  }
+  refreshIndices()
+  for (let pass = 0; pass < 2; pass++) {
+    for (let ci = 1; ci < cols.length; ci++) {
+      const list = colMap.get(cols[ci])!
+      list.sort((a, b) => {
+        const avg = (nid: string) => {
+          const preds = graph.edges
+            .filter((e) => e.to === nid && e.from !== nid && (colRank.get(graph.nodes.find((x) => x.id === e.from)?.column ?? -1) ?? -1) < ci)
+            .map((e) => indexOf.get(e.from))
+          const valid = preds.filter((x): x is number => x !== undefined)
+          return valid.length ? valid.reduce((s, x) => s + x, 0) / valid.length : (indexOf.get(nid) ?? 0)
+        }
+        return avg(a.id) - avg(b.id)
+      })
     }
     refreshIndices()
-    for (let pass = 0; pass < 2; pass++) {
-      for (let ci = 1; ci < cols.length; ci++) {
-        const list = colMap.get(cols[ci])!
-        list.sort((a, b) => {
-          const avg = (nid: string) => {
-            const preds = graph.edges
-              .filter((e) => e.to === nid && e.from !== nid && (colRank.get(graph.nodes.find((x) => x.id === e.from)?.column ?? -1) ?? -1) < ci)
-              .map((e) => indexOf.get(e.from))
-            const valid = preds.filter((x): x is number => x !== undefined)
-            return valid.length ? valid.reduce((s, x) => s + x, 0) / valid.length : (indexOf.get(nid) ?? 0)
-          }
-          return avg(a.id) - avg(b.id)
-        })
-      }
-      refreshIndices()
-    }
   }
 
   // Reserve extra top/bottom space if skip-column or backward loop edges exist.

@@ -76,6 +76,9 @@ function NodeIcon({ kind, className }: { kind: TopologyNodeKind; className?: str
   }
 }
 
+const MIN_ZOOM = 0.45
+const MAX_ZOOM = 10
+
 export function TopologyCanvas({
   graph,
   compact = false,
@@ -177,14 +180,14 @@ export function TopologyCanvas({
           icon={ZoomOut}
           size="sm"
           label={t('topology.zoomOut')}
-          onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z / 1.25).toFixed(2))))}
         />
         <span className="px-1 font-mono text-[11px] tabular-nums text-muted">{Math.round(zoom * 100)}%</span>
         <IconButton
           icon={ZoomIn}
           size="sm"
           label={t('topology.zoomIn')}
-          onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z * 1.25).toFixed(2))))}
         />
         <IconButton icon={Maximize2} size="sm" label={t('topology.fit')} onClick={resetView} />
       </div>
@@ -212,8 +215,8 @@ export function TopologyCanvas({
         onWheel={(e) => {
           if (!e.ctrlKey && !e.metaKey) return
           e.preventDefault()
-          const delta = e.deltaY < 0 ? 0.1 : -0.1
-          setZoom((z) => Math.min(2.5, Math.max(0.45, Number((z + delta).toFixed(2)))))
+          const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+          setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((z * factor).toFixed(2)))))
         }}
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest('[data-topo-node]')) return
@@ -242,6 +245,22 @@ export function TopologyCanvas({
               <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--af-danger)" />
             </marker>
           </defs>
+
+          {/* Layer 0: Sequential-step cluster backdrops (behind edges & nodes) */}
+          {(layout.clusters ?? []).map((c) => (
+            <rect
+              key={c.id}
+              x={c.x}
+              y={c.y}
+              width={c.w}
+              height={c.h}
+              rx={12}
+              fill="color-mix(in srgb, var(--af-surface2) 45%, transparent)"
+              stroke="var(--af-line)"
+              strokeWidth={1}
+              strokeDasharray="4 3"
+            />
+          ))}
 
           {/* Layer 1: Edge strokes (quiet first, highlighted on top, all behind nodes) */}
           {sortedEdges.map((e) => {

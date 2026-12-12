@@ -335,4 +335,95 @@ describe('topology model and layout', () => {
     expect(g.nodes.some((n) => n.op === 'session.inbox' && n.subtitle?.startsWith('90_loop.ts:'))).toBe(true)
     expect(g.nodes.some((n) => n.op === 'llm.chat')).toBe(true)
   })
+
+  it('folds deep multi-step loops vertically into balanced lanes with clustered linear steps and zero overlaps', () => {
+    const deepLoop = [
+      '// af-prelude-version: 2',
+      'function runGates(m: { text: string }) { return !store.get("gates", m.text); }',
+      'function loadMemory(m: { text: string }) { return memory.recall(m.text); }',
+      'function loadNotebook() { return store.get("nb", "main"); }',
+      'function buildPrompt(m: { text: string }) { return store.get("cfg", "prompt"); }',
+      'function auditReply(s: string) { return store.put("audit", "last", s); }',
+      'function loop() {',
+      '  while (true) {',
+      '    const m = session.inbox();',
+      '    if (!m) continue;',
+      '    if (runGates(m)) {',
+      '      session.skip();',
+      '      continue;',
+      '    }',
+      '    if (m.text === "/clear") {',
+      '      session.state.delete("hist");',
+      '      session.send("cleared");',
+      '      continue;',
+      '    }',
+      '    const mem = loadMemory(m);',
+      '    const nb = loadNotebook();',
+      '    const p = buildPrompt(m);',
+      '    files.list("workspace");',
+      '    try {',
+      '      for (let i = 0; i < 4; i++) {',
+      '        const res = llm.chat({ messages: [{ role: "user", content: p }] });',
+      '        if (!res.tool_calls?.length) {',
+      '          auditReply(res.content);',
+      '          session.send(res.content);',
+      '          break;',
+      '        }',
+      '        tools.run(res.tool_calls[0].name, {});',
+      '      }',
+      '    } catch (err) {',
+      '      log.error(String(err));',
+      '      session.send("err");',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n')
+
+    const g = buildLoopFlowTopology({
+      agentName: 'diana',
+      spawn: false,
+      source: { loop: deepLoop, capabilities: ['llm.chat', 'tools', 'memory', 'files'] },
+    })
+
+    const layout = layoutTopology(g)
+    // Compact aspect ratio (not an ultra-wide horizontal ribbon).
+    expect(layout.width / layout.height).toBeLessThan(2.6)
+    // Sequential linear pipeline steps (loadMemory -> loadNotebook -> buildPrompt -> files.list) are clustered.
+    expect((layout.clusters?.length ?? 0)).toBeGreaterThanOrEqual(1)
+
+    // All nodes & labels stay inside canvas bounds.
+    for (const n of layout.nodes) {
+      expect(n.x).toBeGreaterThanOrEqual(0)
+      expect(n.y).toBeGreaterThanOrEqual(0)
+      expect(n.x + n.w).toBeLessThanOrEqual(layout.width)
+      expect(n.y + n.h).toBeLessThanOrEqual(layout.height)
+    }
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(overlaps(layout.nodes[i], layout.nodes[j])).toBe(false)
+      }
+    }
+    const labelBoxes = layout.edges
+      .filter((e) => (e.label ?? '') !== '')
+      .map((e) => ({
+        x: e.labelX - e.labelW / 2,
+        y: e.labelY - e.labelH / 2,
+        w: e.labelW,
+        h: e.labelH,
+      }))
+    for (const lb of labelBoxes) {
+      expect(lb.x).toBeGreaterThanOrEqual(0)
+      expect(lb.y).toBeGreaterThanOrEqual(0)
+      expect(lb.x + lb.w).toBeLessThanOrEqual(layout.width)
+      expect(lb.y + lb.h).toBeLessThanOrEqual(layout.height)
+      for (const n of layout.nodes) {
+        expect(overlaps(lb, n)).toBe(false)
+      }
+    }
+    for (let i = 0; i < labelBoxes.length; i++) {
+      for (let j = i + 1; j < labelBoxes.length; j++) {
+        expect(overlaps(labelBoxes[i], labelBoxes[j])).toBe(false)
+      }
+    }
+  })
 })
