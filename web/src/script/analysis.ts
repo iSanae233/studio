@@ -110,11 +110,6 @@ const TS_TYPE_WORDS = new Set([
   'ToolSpec',
   'HTTPRequest',
   'HTTPResponse',
-  'ExtHost',
-  'ExtAction',
-  'APIDescriptor',
-  'BatchAPICall',
-  'BatchAPIResult',
   'SafetyIngressInput',
   'SafetyIngressResult',
   'SafetyEgressInput',
@@ -1212,12 +1207,6 @@ class Analyzer {
         continue
       }
 
-      if (rootName === 'api') {
-        this.checkExtAPICall(parts, funcDepth, isCall)
-        i = endIdx
-        continue
-      }
-
       if (isGlobalName(rootName)) {
         this.checkPreludeChain(parts, funcDepth, isCall)
         i = endIdx
@@ -1239,42 +1228,6 @@ class Analyzer {
         }
       }
       i = endIdx
-    }
-  }
-
-  private checkExtAPICall(parts: Token[], funcDepth: number, isCall: boolean) {
-    const rootTok = parts[0]
-    const fullPath = parts.map((p) => p.lit).join('.')
-    if (parts.length === 1) return
-    const knownEntry = parts.length === 2 ? lookup(fullPath) : undefined
-    if (knownEntry) {
-      if (knownEntry.capability && this.missingCapability(knownEntry.capability)) {
-        this.diag(
-          rootTok,
-          SeverityWarning,
-          'capability.missing',
-          i18n('script.diag.capabilityMissing', { path: fullPath, capability: quote(knownEntry.capability) }),
-          knownEntry.capability,
-        )
-      }
-      if (knownEntry.yields && isCall && funcDepth === 0) {
-        this.diag(rootTok, SeverityError, 'api.top-level-yield', i18n('script.diag.topLevelYield', { path: fullPath }))
-      }
-      return
-    }
-    if (parts.length >= 3) {
-      if (this.missingCapability('apis')) {
-        this.diag(
-          rootTok,
-          SeverityWarning,
-          'capability.missing',
-          i18n('script.diag.capabilityMissing', { path: fullPath, capability: quote('apis') }),
-          'apis',
-        )
-      }
-      if (isCall && funcDepth === 0) {
-        this.diag(rootTok, SeverityError, 'api.top-level-yield', i18n('script.diag.topLevelYield', { path: fullPath }))
-      }
     }
   }
 

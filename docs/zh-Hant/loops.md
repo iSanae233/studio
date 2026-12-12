@@ -300,7 +300,6 @@ files.scratch.list();
 | `llm.chat` | `llm.chat`、`llm.stream`、`llm.forward`、`llm.embed`、`llm.rerank`、`openai.request` |
 | `memory` | `memory.*`、`store.*` |
 | `tools` | `tools.list`、`tools.run`（宣告的工具遵循可見性規則） |
-| `apis` | `api.list`、`api.call`、`api.batch`、`api.<pkg>.<action>` |
 | `agent.send` | `agent.send`（`agent.reply` 由請求歸屬授權，`agent.list` 依聯絡範圍且不受閘門控管） |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
@@ -313,7 +312,7 @@ files.scratch.list();
 | `users` | `user.current`、`user.usage`、`user.has_credential`、`user.get`、`user.list` |
 | `channel.push` | `session.push`、`session.push_user` |
 
-代理不寫 `capabilities` 時的預設值：`llm.chat`、`memory`、`tools`、`apis`、`agent.send`、`net.http`、`users`。`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state` 與 `channel.push` 必須明確宣告。
+代理不寫 `capabilities` 時的預設值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state` 與 `channel.push` 必須明確宣告。
 
 不受此表閘門控管的：
 
@@ -597,17 +596,6 @@ json.decode(text) -> value
 - `undefined` 屬性被省略，而 `undefined` 的陣列槽位與 `NaN`/`±Infinity` 編碼成 `null`；
 - `json.decode` 要求字串，格式有誤時拋錯。
 
-### 6.15 `api`（外部 API）
-
-```ts
-api.list() -> [ { name, version, description, runtime: "script" | "wasm", actions } ]
-api.call(pkg, action, args?, opts?) -> result   // opts: { idempotency_key?: "..." }
-api.batch(calls) -> [ { ok, data?, error? } ]   // calls: [{ api, action, args, idempotency_key? }]
-api.<pkg>.<action>(args?) -> result              // api.call 的 Proxy 簡寫
-```
-
-外部 API 是獨立的 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）套件，在 `apis:` 下設定（`apis` 能力，在預設集合裡）。每個套件在自己的隔離執行環境、自己的權限與逾時下執行。直接呼叫 `api.call` 與 `api.batch` 會通過與 `api:<pkg>.<action>` 工具封裝相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 驗證。`api.call` 與 `api.<pkg>.<action>` 出錯會拋，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（任何需要確認的批次項目會單獨失敗，必須改用 `api.call` 呼叫）。標記為 `expose_as_tool: true` 的操作，在代理同時擁有 `apis` 與 `tools` 時，也會作為 `api:<pkg>.<action>` 工具出現。
-
 ---
 
 ## 7. 模式
@@ -862,8 +850,8 @@ const reply = llm.chat(messages, { model: info.model });
 - **作用域由引擎側強制執行。** `store.scopes` 與 `user.get/list` 僅限維護；頻道輪次會被拒絕。
 - **`os` 不是完整的 Node `os` 函式庫。** 只有 `os.env`、`os.time` 與 `os.date`，全部 UTC。沒有 `require`、`fs`、`process`、`fetch`、`setTimeout`，也沒有通訊端函式庫。
 - **過橋的值都做 JSON 編碼。** 空陣列 `[]` 與空物件 `{}` 保留各自的 JSON 型別，而函式、symbol 與循環參照物件過不了橋。
-- **能力是被強制執行的，不是建議。** 被收回的操作會拋出點名能力的拒絕；`files`、`net.mail`、`shell.exec`、`net.ssh`、`session.state` 與 `channel.push` 要明確宣告（`apis` 在預設值裡）。
-- **掛鉤。** 引擎只直接分派 `safety.script_filters`、`safety.ingress`、`safety.egress`、`gateway.route`，以及設定好的外部 API（`apis`）操作；工作階段 VM 裡其他一切都是全域約定，由 prelude 或你的迴圈依名字呼叫（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
+- **能力是被強制執行的，不是建議。** 被收回的操作會拋出點名能力的拒絕；`files`、`net.mail`、`shell.exec`、`net.ssh`、`session.state` 與 `channel.push` 要明確宣告。
+- **掛鉤。** 引擎只直接分派 `safety.script_filters`、`safety.ingress`、`safety.egress` 與 `gateway.route`；工作階段 VM 裡其他一切都是全域約定，由 prelude 或你的迴圈依名字呼叫（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
 - **`scheduler.cron` 是個子集。** 日／月／星期的排程請用 `every`/`after` 或引擎觸發器。
 - **`http.request` 在撥號器裡拒絕私有目的地**（包括重新導向跳轉），除非部署設了 `net.http.allow_private`。
 
@@ -890,7 +878,6 @@ const reply = llm.chat(messages, { model: info.model });
 | `llm.chat` / `stream` / `embed` / `rerank` | `llm.chat` | 是 | 計量／預算 |
 | `memory.*` / `store.*` | `memory` | 是 | 帶範圍 |
 | `tools.list` / `run` | `tools` | 是 | 確認攔截 |
-| `api.*` | `apis` | 是 | 外部 TS/Wasm 套件 |
 | `shell.*` | `shell.exec` | 是 | 一次性沙箱作業 |
 | `ssh.*` | `net.ssh` | 是 | 持續性遠端 SSH 連線 |
 | `http.*` / `os.env` | `net.http` | 是 | 位址防護 |

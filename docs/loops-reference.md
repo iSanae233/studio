@@ -1,6 +1,6 @@
 ## Script Plugin Development
 
-Sandclave plugins are TypeScript / JavaScript scripts compiled in pure Go (TypeScript types stripped ahead of compilation) and executed by the embedded `QuickJS-NG` VM (over `wazero`), alongside external API extensions written in TypeScript (`QuickJS-NG`) or WebAssembly (`wazero`). YAML defines which plugin runs for which agent; the plugin defines the behavior. The long-form guide in this documentation (Loops) covers the execution model, the complete API, runnable patterns and a gotchas list; this section is the reference summary.
+Sandclave plugins are TypeScript / JavaScript scripts compiled in pure Go (TypeScript types stripped ahead of compilation) and executed by the embedded `QuickJS-NG` VM (over `wazero`). YAML defines which plugin runs for which agent; the plugin defines the behavior. The long-form guide in this documentation (Loops) covers the execution model, the complete API, runnable patterns and a gotchas list; this section is the reference summary.
 
 There are three kinds of plugin:
 
@@ -268,17 +268,6 @@ If a tool declares `needs_confirm: true`, the runtime mints a single-use approva
 
 **Overriding a declared tool's text**: `tools.policy.overrides` may name a declared tool, which moves its model-facing text out of the chunk and into config — the description (a literal, or `{prompt: <key>}` from the `prompts` registry) and `params.<param>.description`. The spec passed to `tool.def` stays the fallback when no override names the tool, and the override never touches the declared schema's types or `required`. Resolution happens when `tools.list()` is built, so a reloaded `file:`-backed prompt is reflected on the next call with no restart. An override never adds or removes a list entry: visibility comes from `skills` and the policy default, never from an override. A declared-but-hidden tool still counts as declared, so an override naming it is not reported as naming nothing.
 
-#### `api` — cap: `apis` (External APIs)
-
-```ts
-api.list() -> [APIDescriptor]                 // { name, version, description, runtime: "script"|"wasm", actions }
-api.call(pkg, action, args?, opts?) -> unknown  // opts: { idempotency_key?: "..." }
-api.batch(calls) -> [{ ok, data?, error? }]     // calls: [{ api, action, args, idempotency_key? }]
-api.<pkg>.<action>(args?) -> unknown            // read-only Proxy shorthand for api.call(pkg, action, args)
-```
-
-External APIs are pluggable packages implemented either as sandboxed TypeScript (`QuickJS-NG`) scripts (`apis/<pkg>/...`) or WebAssembly (`wazero`) modules — isolated from session state and invoked over the host boundary. Both direct `api.call` / `api.batch` calls and `expose_as_tool: true` tool wrappers (`api:<pkg>.<action>`) enforce the same capability, `tools.policy`, hosted-mode `kind`, approval, and `idempotency_key` policy at the shared execution boundary. Each action executes under its own package permissions and timeout; errors from `api.call` / `api.<pkg>.<action>` throw, whereas `api.batch` returns per-call `{ ok, data, error }` results (batch items requiring approval fail individually).
-
 #### `shell` — cap: `shell.exec`
 
 ```ts
@@ -331,7 +320,7 @@ ssh.close(id)                -> true
 
 **Remote SSH handles.** `ssh.spawn` opens a persistent connection to a real remote machine (`host`, `user`, `password` or `key_file`, `workdir`, `env`, `shell_opts`), inheriting defaults from any bound `agents.<name>.ssh` profile unless overridden in `opts`; `ssh.exec`, `ssh.read`, `ssh.write` and `ssh.close` act on it. The connection lives in the instance that dialled it and closes on `ssh.close` or when the session ends. An `ssh.spawn` call may also carry `project` + `ref` and a `volumes: ["x:/dir"]` entry to copy a files snapshot into `/dir` on the remote machine before the handle reports ready, or `scratch_mount` to copy the session's scratch files.
 
-Loops that want to expose SSH, web search, browser automation, or HTTP fetch to the model declare explicit `tool.def(...)` tools over `ssh.*`, `search.*` (`net.search`), `browser.*` (`net.browser`), or `http.request` (`net.http`), or configure declarative `tools.http` / `mcp` / `apis` tools. Unified `net` ACLs govern HTTP, Playwright `browser.*`, sandbox shell egress, and SSH at dial/navigation time.
+Loops that want to expose SSH, web search, browser automation, or HTTP fetch to the model declare explicit `tool.def(...)` tools over `ssh.*`, `search.*` (`net.search`), `browser.*` (`net.browser`), or `http.request` (`net.http`), or configure declarative `tools.http` / `mcp` tools. Unified `net` ACLs govern HTTP, Playwright `browser.*`, sandbox shell egress, and SSH at dial/navigation time.
 
 #### `http` and `os` — cap: `net.http`
 
@@ -424,13 +413,13 @@ The bridge throws `Error` values unwrapped from Go responses so stack traces poi
 
 ### Confirmation and permissions
 
-Tools, shell builtins, and External API actions can declare `needs_confirm`. When confirmation is required, the runtime creates a single-use approval record bound to the session, workspace, eligible approver, action revision, normalized arguments, and destination, asks the user (or streams a redacted approval prompt to Studio), and atomically consumes that approval for one execution; scripts cannot pass `confirmed: true`. Use `opts.idempotency_key` on side-effecting calls to reconcile or replay uncertain outcomes cleanly. Your loop sees only the final result, so in most cases you do not need to handle confirmation manually.
+Tools and shell builtins can declare `needs_confirm`. When confirmation is required, the runtime creates a single-use approval record bound to the session, workspace, eligible approver, action revision, normalized arguments, and destination, asks the user (or streams a redacted approval prompt to Studio), and atomically consumes that approval for one execution; scripts cannot pass `confirmed: true`. Use `opts.idempotency_key` on side-effecting calls to reconcile or replay uncertain outcomes cleanly. Your loop sees only the final result, so in most cases you do not need to handle confirmation manually.
 
 ### Restrictions and caveats
 
 - `llm.stream` returns an ES6 iterable — use `for (const delta of llm.stream(...))` or call `iter.next()` / `iter.close()` manually.
 - The standard library is QuickJS-NG's ES2023+ ECMAScript runtime (`Object`, `Array`, `Map`, `Set`, `JSON`, `RegExp`, `Math`, `Date`, `Proxy`, `Reflect`, `BigInt`, `Promise` without an event loop, and typed arrays). Node/browser APIs (`require`, `fs`, `process`, `fetch`, `setTimeout`, `setInterval`) are not available, and neither is a host `os` library: the prelude provides only `os.env`, `os.time`, and `os.date` (all UTC — there is no local timezone in the sandbox).
-- Raw network access from scripts is only through `http.request`, `search.*`, `browser.*`, `api.*`, and the `mail.*` ops. There is no socket library. HTTP, browser, sandbox shell, and SSH paths obey the unified `net` ACL policy (blocking private, loopback, link-local, and reserved destinations by default unless configured otherwise); `mail.*` still dials whatever host the loop names.
+- Raw network access from scripts is only through `http.request`, `search.*`, `browser.*`, and the `mail.*` ops. There is no socket library. HTTP, browser, sandbox shell, and SSH paths obey the unified `net` ACL policy (blocking private, loopback, link-local, and reserved destinations by default unless configured otherwise); `mail.*` still dials whatever host the loop names.
 - All values crossing the bridge are JSON-encoded. Objects and arrays must be serializable; functions and symbols cannot cross.
 - Plugins are hot-reloadable: the reload watcher always runs (`runtime.reload.watch` has no effect). An edit to a loop file or an instructions file restarts the session VM from scratch on the next turn; an edit to the file behind `gateway.route` rebuilds the router's state between messages (routing runs there, not in a session), and an edit to a shadowed support chunk restarts every live session, which is where the new chunk is loaded. None of them needs a process restart, and none of them is applied if the new version does not compile — the version already running stays in place.
 

@@ -94,15 +94,15 @@ describe('completion and hover by offset', () => {
     expect(completionsAt(nested, at + 6, opts).items.map((it) => it.label)).toEqual(['delete', 'get', 'list', 'set'])
     const llm = src.replace('session.', 'llm.')
     expect(completionsAt(llm, at - 4, opts).items.map((it) => it.label)).toEqual(['chat', 'decide', 'embed', 'forward', 'rerank', 'stream'])
-    const api = src.replace('session.', 'api.')
-    expect(completionsAt(api, at - 4, opts).items.map((it) => it.label)).toEqual(['batch', 'call', 'list'])
+    const http = src.replace('session.', 'http.')
+    expect(completionsAt(http, at - 3, opts).items.map((it) => it.label)).toEqual(['get', 'post', 'request'])
   })
 
   it('offers locals in scope, prelude globals, stdlib and chunk functions at root', () => {
     const src = '// af-prelude-version: 2\nfunction helper() {}\nfunction loop() {\n  const msg = 1;\n  \n}\n'
     const at = src.indexOf('  \n') + 2
     const labels = completionsAt(src, at, opts).items.map((it) => it.label)
-    for (const name of ['msg', 'helper', 'loop', 'session', 'llm', 'api', 'JSON', 'Math', 'token_budget']) {
+    for (const name of ['msg', 'helper', 'loop', 'session', 'llm', 'http', 'JSON', 'Math', 'token_budget']) {
       expect(labels).toContain(name)
     }
     expect(labels).toEqual([...labels].sort())
@@ -156,11 +156,11 @@ describe('completion and hover by offset', () => {
 })
 
 describe('catalog', () => {
-  it('carries the whole Prelude v2 surface including api', () => {
+  it('carries the whole Prelude v2 surface', () => {
     expect(preludeEntries.length).toBeGreaterThanOrEqual(110)
     expect(new Set(preludeEntries.map((e) => e.path)).size).toBe(preludeEntries.length)
-    expect(children('').map((e) => e.path)).toContain('api')
-    expect(lookup('api.call')).toMatchObject({ capability: 'apis', yields: true, kind: 'function' })
+    expect(children('').map((e) => e.path)).toContain('http')
+    expect(lookup('http.request')).toMatchObject({ capability: 'net.http', yields: true, kind: 'function' })
     expect(lookup('llm.stream')).toMatchObject({ capability: 'llm.chat', yields: true, kind: 'function' })
     for (const e of preludeEntries) {
       const dot = e.path.lastIndexOf('.')

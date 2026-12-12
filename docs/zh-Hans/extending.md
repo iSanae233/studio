@@ -1,6 +1,6 @@
 # 不重新编译 Go 也能扩展 Sandclave
 
-Sandclave 有四个扩展面。前三个靠配置、TypeScript/JS 或 Wasm 外部 API 就能搞定；只有最后一个要改二进制。
+Sandclave 有四个扩展面。前三个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
 
 ## 1. 声明式 HTTP 工具
 
@@ -83,7 +83,7 @@ X-Sandclave-Signature: sha256=<hex HMAC-SHA256 of the raw body>
 
 HMAC 是必需的。适配器被信任可以转达平台侧的发送者身份，但桥接拿到的账号只记为「声称」，要拿到资料范围仍需走正常的渠道内 `/link` 校验。
 
-## 4. 脚本包与外部 API
+## 4. 脚本包
 
 包是一个目录，里面是带版本门禁的 TypeScript/JS 源码。声明它，然后在循环里导入：
 
@@ -113,14 +113,14 @@ prelude_api: 2
 files: [greeting.ts]
 ```
 
-没有 manifest 时，`*.ts` 和 `*.js` 按字典序加载。包是源码组合，不是隔离模块：它们共用会话的 QuickJS-NG VM 状态和能力集（这些仍由智能体控制）。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。需要隔离的可复用集成，就在 `apis` 下配置 TypeScript/JS 或 `wazero` Wasm 模块，循环里用 `api.*` 调用。
+没有 manifest 时，`*.ts` 和 `*.js` 按字典序加载。包是源码组合，不是隔离模块：它们共用会话的 QuickJS-NG VM 状态和能力集（这些仍由智能体控制）。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。
 
 ## 5. 哪些还得靠 Go
 
 编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
 
 - 新型号厂商走 OpenAI 兼容端点（`provider: openai` + `base_url`）；
-- 新的搜索/API 提供方，用 MCP、外部 API（QuickJS-NG 里的 `apis.*` 或 `wazero` Wasm），或声明式 HTTP 工具；
+- 新的搜索/API 提供方，用 MCP 或声明式 HTTP 工具；
 - 新聊天平台走 bridge；
 - 共享策略写成 TypeScript/JS 包；
 - 不想重新编译又要做审核，就用分类器提示词加标签策略，或挂一个 `safety.script_filters` 钩子。

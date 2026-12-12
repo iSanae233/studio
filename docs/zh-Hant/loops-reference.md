@@ -1,6 +1,6 @@
 ## 指令碼外掛開發
 
-Sandclave 外掛是用純 Go 編譯（編譯前先剝掉 TypeScript 型別）、再由嵌入式 `QuickJS-NG` VM（基於 `wazero`）執行的 TypeScript / JavaScript 指令碼；另外還有用 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）寫的外部 API 擴充。YAML 決定哪個代理跑哪個外掛，行為由外掛定義。本套文件裡的長文指南（指令碼迴圈）講執行模型、完整 API、可執行的模式與一份坑點清單；這一節是參考摘要。
+Sandclave 外掛是用純 Go 編譯（編譯前先剝掉 TypeScript 型別）、再由嵌入式 `QuickJS-NG` VM（基於 `wazero`）執行的 TypeScript / JavaScript 指令碼。YAML 決定哪個代理跑哪個外掛，行為由外掛定義。本套文件裡的長文指南（指令碼迴圈）講執行模型、完整 API、可執行的模式與一份坑點清單；這一節是參考摘要。
 
 外掛分三種：
 
@@ -266,17 +266,6 @@ tool.def({
 
 **覆寫已宣告工具的文字**：`tools.policy.overrides` 可以點名一個已宣告的工具，把面向模型的文字從程式碼區塊移到組態裡 —— 描述（字面值，或來自 `prompts` 登錄表的 `{prompt: <key>}`）與 `params.<param>.description`。沒有覆寫點名時，傳給 `tool.def` 的規格仍是後備，而覆寫永遠不改動宣告 schema 的型別或 `required`。解析發生在建立 `tools.list()` 的時候，所以重新載入的 `file:` 提示詞在下次呼叫就生效，無須重新啟動。覆寫從不增刪清單項目：可見性只來自 `skills` 與原則預設值。已宣告但被隱藏的工具仍算已宣告，所以點名它的覆寫不會被報成「什麼也沒點到」。
 
-#### `api` —— 能力：`apis`（外部 API）
-
-```ts
-api.list() -> [APIDescriptor]                 // { name, version, description, runtime: "script"|"wasm", actions }
-api.call(pkg, action, args?, opts?) -> unknown  // opts: { idempotency_key?: "..." }
-api.batch(calls) -> [{ ok, data?, error? }]     // calls: [{ api, action, args, idempotency_key? }]
-api.<pkg>.<action>(args?) -> unknown            // api.call(pkg, action, args) 的唯讀 Proxy 簡寫
-```
-
-外部 API 是可插拔的套件，用沙箱化的 TypeScript（`QuickJS-NG`）指令碼（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模組實作 —— 與工作階段狀態隔離，經宿主邊界呼叫。直接的 `api.call` / `api.batch` 呼叫與宣告為 `expose_as_tool: true` 的工具封裝（`api:<pkg>.<action>`）在共用執行邊界上強制執行相同的能力、`tools.policy`、託管模式 `kind`、核准與 `idempotency_key` 原則。每個操作都在自己的套件權限與逾時下執行；`api.call` / `api.<pkg>.<action>` 的錯誤會拋出，而 `api.batch` 回傳逐次呼叫的 `{ ok, data, error }`（需要核准的子項目會單獨失敗）。
-
 #### `shell` —— 能力：`shell.exec`
 
 ```ts
@@ -329,7 +318,7 @@ ssh.close(id)                -> true
 
 **遠端 SSH 控制代碼。** `ssh.spawn` 會連到真實遠端機器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆寫，否則預設繼承綁定 `agents.<name>.ssh` 設定檔的設定；`ssh.exec`、`ssh.read`、`ssh.write` 與 `ssh.close` 作用其上。連線活在建連的那個執行個體上，並在呼叫 `ssh.close` 或工作階段結束時關閉。`ssh.spawn` 也可以帶 `project` + `ref` 與一項 `volumes: ["x:/dir"]`，在控制代碼回報就緒前把檔案快照複製到遠端的 `/dir`，或用 `scratch_mount` 複製工作階段的暫存檔。
 
-希望把 SSH、網頁搜尋、瀏覽器自動化或 HTTP 擷取公開給模型的迴圈，可透過 `tool.def(...)` 明確封裝 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或設定宣告式的 `tools.http` / `mcp` / `apis` 工具。統一 `net` ACL 在建連／導航階段同時約束 HTTP、Playwright `browser.*`、沙箱 Shell 對外連線與 SSH。
+希望把 SSH、網頁搜尋、瀏覽器自動化或 HTTP 擷取公開給模型的迴圈，可透過 `tool.def(...)` 明確封裝 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或設定宣告式的 `tools.http` / `mcp` 工具。統一 `net` ACL 在建連／導航階段同時約束 HTTP、Playwright `browser.*`、沙箱 Shell 對外連線與 SSH。
 
 #### `http` 與 `os` —— 能力：`net.http`
 
@@ -422,13 +411,13 @@ try {
 
 ### 確認與權限
 
-工具、Shell 內建項與外部 API 動作可以宣告 `needs_confirm`。需要確認時，執行環境會建立一筆綁定工作階段、工作區、合資格核准者、動作修訂版、正規化參數與目標位址的單次核准紀錄，向使用者詢問（或向 Studio 推送脫敏核准提示），並在單次執行時原子消耗該核准；指令碼不能傳入 `confirmed: true`。在有副作用的呼叫上使用 `opts.idempotency_key` 以便在不確定結果時對帳或重播。你的迴圈只看最終結果，所以多數情況下不必手動處理確認。
+工具與 Shell 內建項可以宣告 `needs_confirm`。需要確認時，執行環境會建立一筆綁定工作階段、工作區、合資格核准者、動作修訂版、正規化參數與目標位址的單次核准紀錄，向使用者詢問（或向 Studio 推送脫敏核准提示），並在單次執行時原子消耗該核准；指令碼不能傳入 `confirmed: true`。在有副作用的呼叫上使用 `opts.idempotency_key` 以便在不確定結果時對帳或重播。你的迴圈只看最終結果，所以多數情況下不必手動處理確認。
 
 ### 限制與注意事項
 
 - `llm.stream` 回傳 ES6 可疊代物件 —— 用 `for (const delta of llm.stream(...))`，或手動呼叫 `iter.next()` / `iter.close()`。
 - 標準函式庫是 QuickJS-NG 的 ES2023+ ECMAScript 執行環境（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、沒有事件迴圈的 `Promise`，以及型別化陣列）。Node／瀏覽器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也沒有宿主 `os` 函式庫：prelude 只提供 `os.env`、`os.time` 與 `os.date`（全部 UTC —— 沙箱裡沒有本地時區）。
-- 指令碼的原始網路存取只能經由 `http.request`、`search.*`、`browser.*`、`api.*` 與 `mail.*` 操作。沒有通訊端函式庫。HTTP、瀏覽器、沙箱 Shell 與 SSH 均受統一 `net` ACL 原則約束（預設拒絕私有、回送、連結本地與保留位址）；`mail.*` 仍會撥向迴圈指定的任何主機。
+- 指令碼的原始網路存取只能經由 `http.request`、`search.*`、`browser.*` 與 `mail.*` 操作。沒有通訊端函式庫。HTTP、瀏覽器、沙箱 Shell 與 SSH 均受統一 `net` ACL 原則約束（預設拒絕私有、回送、連結本地與保留位址）；`mail.*` 仍會撥向迴圈指定的任何主機。
 - 過橋的所有值都做 JSON 編碼。物件與陣列必須可序列化；函式與 symbol 過不去。
 - 外掛可熱重載：重載監看器總會執行（`runtime.reload.watch` 無效）。改迴圈檔案或指令檔案會在下一輪從零重新啟動工作階段 VM；改 `gateway.route` 背後的檔案會在訊息之間重建路由器狀態（路由在那兒跑，不在工作階段裡）；改被覆寫的支援片段會重新啟動所有作用中工作階段，新片段就在那時載入。都不需要重新啟動行程，而且新版本編譯不過就不會被套用 —— 正在跑的版本原樣留著。
 

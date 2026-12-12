@@ -56,18 +56,18 @@ function loop() {
     expect(diags.some((d) => d.code === 'field.unknown' && d.message.includes('did you mean "chat"'))).toBe(true)
   })
 
-  it('checks capabilities only when known, including external api calls', () => {
+  it('checks capabilities only when known', () => {
     const src = `// af-prelude-version: 2
 function loop() {
   const msg = session.inbox();
   memory.recall(msg.text);
-  api.weather.current({ city: "NYC" });
+  http.request({ url: "https://example.com" });
 }
 `
     let diags = analyze(src, { preludeVersion: 2, capabilities: ['llm.chat'] })
-    expect(diags.filter((d) => d.code === 'capability.missing').map((d) => d.capability)).toEqual(['memory', 'apis'])
+    expect(diags.filter((d) => d.code === 'capability.missing').map((d) => d.capability)).toEqual(['memory', 'net.http'])
 
-    diags = analyze(src, { preludeVersion: 2, capabilities: ['memory', 'apis'] })
+    diags = analyze(src, { preludeVersion: 2, capabilities: ['memory', 'net.http'] })
     expect(hasCode(diags, 'capability.missing')).toBe(false)
 
     diags = analyze(src, { preludeVersion: 2, capabilities: null })

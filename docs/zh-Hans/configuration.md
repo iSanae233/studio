@@ -28,7 +28,6 @@ gateway:      { ... }   # 一个共享监听器及其渠道
 mcp:          { ... }   # MCP 服务器
 tools:        { ... }   # 全局工具策略
 search:       { ... }   # 网页搜索引擎
-apis:         { ... }   # 外部 API 扩展（QuickJS-NG 脚本 / wazero Wasm）
 browser:      { ... }   # Playwright 无头浏览器（browser.*）
 net:          { ... }   # 统一出站网络 ACL 策略
 media:        { ... }   # blob 存储后端：fs（默认）| s3
@@ -43,7 +42,7 @@ plugins:      { ... }   # 插件目录、能力上限
 
 ### 设计理念
 
-YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS 插件和 Wasm 外部 API 里，参数放在 YAML 里。这种分离意味着一个能用的聊天机器人只需约 12 行 YAML、零代码，同时流水线上每一处都仍可覆盖。
+YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS 插件里，参数放在 YAML 里。这种分离意味着一个能用的聊天机器人只需约 12 行 YAML、零代码，同时流水线上每一处都仍可覆盖。
 
 > **严格解析**：`KnownFields(true)` 意味着每个未知键都是启动错误。不存在「被忽略」的拼写错误。
 
@@ -785,33 +784,6 @@ search:
 
 配置原生 `search.*` 脚本操作（`search.engines()` 与 `search.web(query, { engine })`，需 `net.search` 能力）背后的引擎；省略 `engine` 就用 `search.default`。没有配置任何引擎时，`search.engines()` 返回空列表，`search.web()` 如实报告不可用。按引擎的 `base_url` 和 `timeout` 是可选覆盖。结果归一为 `{title, url, site, summary, snippet, content, published, score}`；`score` 是引擎原生的（doubao 是 0..1 的相关度，stackoverflow 是原始赞同数，github 是星标数；youtube 没有）。doubao、ollama 和 youtube（以及带检索依据的 google\_search/x\_search）需要 `api_key`；stackoverflow 和 github 不需要（`site` 字段可选任意 StackExchange 站点，例如 `superuser` 或 `serverfault`）。密钥缺失或解析不出来会**跳过该引擎并给出启动警告**，而不是让启动失败；如果被跳过的是 `search.default`，默认值退到唯一还活着的引擎（或没有）。github 搜索仓库，查询里支持 GitHub 的完整限定符语法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 经 YouTube Data API v3 搜索视频（site = 频道标题，content = 描述，`LIVE:` 前缀的片段标记直播）；共享的 `time_range` 映射到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次调用消耗 100 个配额单位（默认项目配额下约 100 次搜索/天），配额用完会如实报 `quotaExceeded` 错误。
 
-### `apis`
-
-```yaml
-apis:
-  hklii:
-    dir: ./apis/hklii                # 包含 manifest.yaml 的扩展包目录
-  npc:
-    dir: ./apis/npc                  # Wasm 外部 API 扩展包
-  billing:                           # 或不用 dir 直接内联声明
-    runtime: script                  # script (QuickJS-NG TS/JS) | wasm (wazero)
-    entry: ./apis/billing.ts
-    timeout: 15s
-    capabilities:
-      http:
-        allowed_hosts: ["api.stripe.com"]
-        credentials: ["stripe"]
-    actions:
-      charge:
-        description: "Charge a customer"
-        kind: write                  # read | write | destructive（hosted 模式必填）
-        expose_as_tool: true         # 注册为工具 api:billing.charge（需 apis 能力）
-```
-
-把外部 API 扩展包注册到运行时的隔离扩展注册表（循环中在 `apis` 能力下通过 `api.*` 调用）。每个扩展包都在每次调用时运行在全新的 QuickJS-NG VM 中（`runtime: script`，支持 TypeScript/JS），或运行在 `wazero` 沙盒内的已编译 `.wasm` 模块中（`runtime: wasm`，受 `timeout` 与 `memory_mb` 限制）；所有出站 HTTP 均受 `capabilities.http.allowed_hosts` 与宿主注入的 `capabilities.http.credentials` 约束。动作策略（`kind`、`requires_capability`、`needs_confirm` 与 `tools.policy`）在 `api:<pkg>.<action>` 工具封装和直接的 `api.call` / `api.batch` 调用之间以完全一致的方式强制执行。
-
-指定 `dir` 会加载 `<dir>/manifest.yaml`（并在包目录内解析 `entry`），也可直接内联声明 `runtime`、`entry` 与 `actions`。配置了 `expose_as_tool: true` 的动作还会自动注册为模型工具 `api:<pkg>.<action>`。外部 API 扩展包可以用 TypeScript/QuickJS-NG（`runtime: script`）或已编译的 WebAssembly（`runtime: wasm`）编写。
-
 ### `browser`
 
 ```yaml
@@ -928,7 +900,7 @@ tools:
     default: all          # all | none
     forbidden: [social_post, auto_purchase]
     overrides:
-      "api:billing.charge": { needs_confirm: true }
+      "http:crm_lookup": { needs_confirm: true }
       "mcp:github/create_issue": { needs_confirm: true }
       "web_search":
         description: "Search the deployment's runbooks."   # 逐字替换，
@@ -941,7 +913,7 @@ tools:
                                            #    解析但无人读取——启动时警告）
 ```
 
-覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP、外部 API）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`cost_level`、`user_visible` 和 `autonomous` 会被接受、复制到工具上，然后没有任何地方读取它们；`tools.policy.write` 同样只解析不使用。设置了其中任何一个时，引擎会在启动时警告。
+覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`cost_level`、`user_visible` 和 `autonomous` 会被接受、复制到工具上，然后没有任何地方读取它们；`tools.policy.write` 同样只解析不使用。设置了其中任何一个时，引擎会在启动时警告。
 
 **触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def` 声明的工具 —— 见下文。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
 
@@ -975,11 +947,11 @@ agents:
 
 **能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files` 和 `session.state` *不是*默认值，必须显式声明。
 
-**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`apis` → `api.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 和 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
+**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 和 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
 
 **清晰区分循环、工具与记忆命名。** 各类对象使用互不混淆的写法：
 
-- **工具**只来自显式代码或配置：脚本用 `tool.def(...)` 声明的工具、`tools.http`、`mcp:<server>/<tool>` 与 `api:<pkg>.<action>`（不再隐式注入 Go 内置工具）；
+- **工具**只来自显式代码或配置：脚本用 `tool.def(...)` 声明的工具、`tools.http` 与 `mcp:<server>/<tool>`（不再隐式注入 Go 内置工具）；
 - **循环与插件**是 `plugin:<name>` 或 `package:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`（路径绝不以 `plugin:` 开头）；
 - **记忆提供商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 键本身已经说明类型；
 - **内置记忆方案**是 `conversational`，该名字为保留字：`profiles.memory` 中同名条目是启动错误。

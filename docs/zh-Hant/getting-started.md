@@ -1,6 +1,6 @@
 # Sandclave
 
-以純 Go 打造、單一執行檔、可自行架設的 LLM 代理執行環境，內建 TypeScript/JS 迴圈與 Wasm 外部 API。
+以純 Go 打造、單一執行檔、可自行架設的 LLM 代理執行環境，內建 TypeScript/JS 迴圈。
 
 ## 這是什麼
 
@@ -19,13 +19,13 @@ Sandclave 執行由 LLM 驅動的代理：它們會記憶、會呼叫工具、�
 | 決策 | 選擇 | 理由 |
 | --- | --- | --- |
 | 執行環境 | Go（`CGO_ENABLED=0`） | 純 Go 單一執行檔；每個 actor 一個 goroutine；交叉編譯零負擔 |
-| 指令碼與外部 API | TypeScript/JS（`QuickJS-NG` / `wazero`）+ Wasm（`wazero`） | 純 Go 實作（無 cgo）；TypeScript 迴圈與擴充；隔離的 Wasm 外部 API 模組 |
+| 指令碼 | TypeScript/JS（`QuickJS-NG` / `wazero`） | 純 Go 實作（無 cgo）；沙箱化 TypeScript 迴圈與擴充 |
 | 並行 | Actor + 工作池 | 指令碼 VM 在非同步操作上暫停；不佔用作業系統執行緒 |
 | 介面與文件 | Sandclave Studio | 無頭執行環境提供 `/admin/api/`；Studio 提供桌面／網頁工作台與離線文件 |
 
 **目前執行環境概覽**
 
-- **核心與並行**：每個工作階段一個 actor（`CGO_ENABLED=0`），以 `wazero` 執行的 `QuickJS-NG` 指令碼迴圈、`wazero` 外部 API、排程觸發器、預算與安全過濾器及指標收集。
+- **核心與並行**：每個工作階段一個 actor（`CGO_ENABLED=0`），以 `wazero` 執行的 `QuickJS-NG` 指令碼迴圈、排程觸發器、預算與安全過濾器及指標收集。
 - **儲存與向量搜尋**：支援 SQLite、Redis 與 PostgreSQL 鍵值／文件儲存與記憶體內易失性儲存區；向量搜尋支援 pgvector、Qdrant、Redis Stack/RediSearch、PostgreSQL (`vector`) 與 SQLite。
 - **模型與工具**：支援 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions 與 `rerank`；支援 MCP（stdio / Streamable HTTP）、宣告式 HTTP 工具、指令碼工具（`tool.def`）、原生網路搜尋（`search.*`）、Playwright 無頭瀏覽器（`browser.*`）以及受統一 `net` ACL 約束的沙箱 Shell／SSH／檔案能力。
 - **頻道與接入**：支援 Webhook（同步／非同步）、GitHub Webhook（`ghhook`）、Telegram、QQ 機器人、飛書/Lark、企業微信、Discord、Slack、電子郵件（IMAP/SMTP）、`openai` 與 HMAC 簽章的 `bridge` 配接器，共用同一監聽埠。

@@ -377,7 +377,6 @@ into an undefined-property error.
 | `llm.chat` | `llm.chat`, `llm.stream`, `llm.forward`, `llm.embed`, `llm.rerank`, `openai.request` |
 | `memory` | `memory.*`, `store.*` |
 | `tools` | `tools.list`, `tools.run` (declared tools follow visibility rules) |
-| `apis` | `api.list`, `api.call`, `api.batch`, `api.<pkg>.<action>` |
 | `agent.send` | `agent.send` (`agent.reply` is authorized by request ownership, `agent.list` is contact-scoped and ungated) |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
@@ -391,7 +390,7 @@ into an undefined-property error.
 | `channel.push` | `session.push`, `session.push_user` |
 
 Defaults when an agent omits `capabilities`: `llm.chat`, `memory`, `tools`,
-`apis`, `agent.send`, `net.http`, `users`. Declare `net.mail`, `shell.exec`,
+`agent.send`, `net.http`, `users`. Declare `net.mail`, `shell.exec`,
 `net.ssh`, `files`, `session.state` and `channel.push` explicitly.
 
 Not gated by this table:
@@ -754,26 +753,6 @@ Everything crossing the bridge is JSON-encoded. Consequences:
   `NaN`/`±Infinity` encode as `null`;
 - `json.decode` requires a string and throws on malformed input.
 
-### 6.15 `api` (External APIs)
-
-```ts
-api.list() -> [ { name, version, description, runtime: "script" | "wasm", actions } ]
-api.call(pkg, action, args?, opts?) -> result   // opts: { idempotency_key?: "..." }
-api.batch(calls) -> [ { ok, data?, error? } ]   // calls: [{ api, action, args, idempotency_key? }]
-api.<pkg>.<action>(args?) -> result              // Proxy shorthand for api.call
-```
-
-External APIs are standalone TypeScript (`QuickJS-NG`) or WebAssembly (`wazero`)
-packages configured under `apis:` (`apis` capability, in the default set). Each
-package runs in its own isolated runtime under its own permissions and timeout.
-Direct `api.call` and `api.batch` calls pass through the same capability,
-`tools.policy`, hosted-mode `kind`, approval, and `idempotency_key` checks as
-`api:<pkg>.<action>` tool wrappers. `api.call` and `api.<pkg>.<action>` throw
-on error, while `api.batch` returns per-call `{ ok, data, error }` results (any
-batch item requiring confirmation fails individually and must be called via
-`api.call`). Actions marked `expose_as_tool: true` also appear as
-`api:<pkg>.<action>` tools when the agent has both `apis` and `tools`.
-
 ---
 
 ## 7. Patterns
@@ -1094,12 +1073,11 @@ Every starter under `examples/` uses the current prelude version and passes `san
   cyclic objects cannot cross the bridge.
 - **Capabilities are enforced, not advisory.** A withheld op throws a refusal
   naming the capability; declare `files`, `net.mail`, `shell.exec`, `net.ssh`,
-  `session.state` and `channel.push` explicitly (`apis` is in defaults).
+  `session.state` and `channel.push` explicitly.
 - **Hooks.** The engine dispatches only `safety.script_filters`,
-  `safety.ingress`, `safety.egress`, `gateway.route`, and configured External API
-  (`apis`) actions directly; everything else inside a session VM is a global
-  convention called by the prelude or your loop (`memory_routing_table`,
-  `memory_recall_handler`, `token_budget`, ...).
+  `safety.ingress`, `safety.egress`, and `gateway.route` directly; everything
+  else inside a session VM is a global convention called by the prelude or your
+  loop (`memory_routing_table`, `memory_recall_handler`, `token_budget`, ...).
 - **`scheduler.cron` is a subset.** Use `every`/`after` or engine triggers for
   day/month/weekday schedules.
 - **`http.request` refuses private destinations** in the dialer (redirect hops
@@ -1128,7 +1106,6 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `llm.chat` / `stream` / `embed` / `rerank` | `llm.chat` | yes | metered/budgeted |
 | `memory.*` / `store.*` | `memory` | yes | scoped |
 | `tools.list` / `run` | `tools` | yes | confirm interception |
-| `api.*` | `apis` | yes | external TS/Wasm packages |
 | `shell.*` | `shell.exec` | yes | one-off sandbox jobs |
 | `ssh.*` | `net.ssh` | yes | persistent remote SSH connections |
 | `http.*` / `os.env` | `net.http` | yes | address guard |

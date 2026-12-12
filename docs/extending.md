@@ -1,6 +1,6 @@
 # Extending Sandclave without rebuilding Go
 
-Sandclave has four extension planes. The first three are configuration, TypeScript/JS, or Wasm External APIs;
+Sandclave has four extension planes. The first three are configuration or TypeScript/JS;
 only the last one changes the binary.
 
 ## 1. Declarative HTTP tools
@@ -97,7 +97,7 @@ The HMAC is required. The adapter is trusted to relay the platform's sender
 identity, but bridge handles are recorded as asserted; linking still requires
 the normal in-channel `/link` challenge before a handle gets a profile scope.
 
-## 4. Script packages & External APIs
+## 4. Script packages
 
 A package is a directory of version-gated TypeScript/JS source. Declare it and import it
 from a loop:
@@ -132,8 +132,7 @@ Without a manifest, `*.ts` and `*.js` files load in lexical order. Packages are 
 composition, not isolated modules: they share the session's QuickJS-NG VM state and
 capability set (which the agent still controls). `package:<name>` is also
 accepted directly as an agent's `loop:` reference. Editing a package restarts
-the sessions that may import it. For isolated reusable integrations, configure
-TypeScript/JS or `wazero` Wasm modules under `apis` and call them from loops via `api.*`.
+the sessions that may import it.
 
 ## 5. What still needs Go
 
@@ -144,7 +143,7 @@ scripted filters use `safety.script_filters` (`script:<name>`). The other workar
 
 - OpenAI-compatible endpoints for a new model vendor (`provider: openai` +
   `base_url`);
-- MCP, External APIs (`apis.*` in QuickJS-NG or `wazero` Wasm), or a declarative HTTP tool for a new search/API provider;
+- MCP or a declarative HTTP tool for a new search/API provider;
 - the bridge for a new chat platform;
 - TypeScript/JS packages for shared policy;
 - a classifier prompt plus label policy or a `safety.script_filters` hook for moderation without recompiling.

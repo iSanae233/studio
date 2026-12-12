@@ -1,6 +1,6 @@
 ## 脚本插件开发
 
-Sandclave 插件是用纯 Go 编译（编译前先剥掉 TypeScript 类型）、再由嵌入式 `QuickJS-NG` VM（基于 `wazero`）执行的 TypeScript / JavaScript 脚本；此外还有用 TypeScript（`QuickJS-NG`）或 WebAssembly（`wazero`）写的外部 API 扩展。YAML 决定哪个智能体跑哪个插件，行为由插件定义。本套文档里的长文指南（脚本循环）讲执行模型、完整 API、可运行的模式和一份坑点清单；这一节是参考摘要。
+Sandclave 插件是用纯 Go 编译（编译前先剥掉 TypeScript 类型）、再由嵌入式 `QuickJS-NG` VM（基于 `wazero`）执行的 TypeScript / JavaScript 脚本。YAML 决定哪个智能体跑哪个插件，行为由插件定义。本套文档里的长文指南（脚本循环）讲执行模型、完整 API、可运行的模式和一份坑点清单；这一节是参考摘要。
 
 插件分三种：
 
@@ -265,17 +265,6 @@ tool.def({
 
 **覆盖已声明工具的文字**：`tools.policy.overrides` 可以点名一个已声明的工具，把面向模型的文字从代码块移到配置里 —— 描述（字面值，或来自 `prompts` 注册表的 `{prompt: <key>}`）和 `params.<param>.description`。没有覆盖点名时，传给 `tool.def` 的规格仍是后备，而覆盖永远不改动声明 schema 的类型或 `required`。解析发生在构建 `tools.list()` 的时候，所以重新加载的 `file:` 提示词在下次调用就生效，无需重启。覆盖从不增删列表项：可见性只来自 `skills` 和策略默认值。已声明但被隐藏的工具仍算已声明，所以点名它的覆盖不会被报成「什么也没点到」。
 
-#### `api` —— 能力：`apis`（外部 API）
-
-```ts
-api.list() -> [APIDescriptor]                 // { name, version, description, runtime: "script"|"wasm", actions }
-api.call(pkg, action, args?, opts?) -> unknown  // opts: { idempotency_key?: "..." }
-api.batch(calls) -> [{ ok, data?, error? }]     // calls: [{ api, action, args, idempotency_key? }]
-api.<pkg>.<action>(args?) -> unknown            // api.call(pkg, action, args) 的只读 Proxy 简写
-```
-
-外部 API 是可插拔的包，用沙箱化的 TypeScript（`QuickJS-NG`）脚本（`apis/<pkg>/...`）或 WebAssembly（`wazero`）模块实现 —— 与会话状态隔离，经宿主边界调用。直接的 `api.call` / `api.batch` 调用与声明为 `expose_as_tool: true` 的工具封装（`api:<pkg>.<action>`）在共享执行边界上强制执行相同的能力、`tools.policy`、托管模式 `kind`、审批和 `idempotency_key` 策略。每个操作都在自己的包权限和超时下执行；`api.call` / `api.<pkg>.<action>` 的错误会抛出，而 `api.batch` 返回逐次调用的 `{ ok, data, error }`（需要审批的子项会单独失败）。
-
 #### `shell` —— 能力：`shell.exec`
 
 ```ts
@@ -328,7 +317,7 @@ ssh.close(id)                -> true
 
 **远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
 
-希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` / `apis` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
+希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
 
 #### `http` 与 `os` —— 能力：`net.http`
 
@@ -421,13 +410,13 @@ try {
 
 ### 确认与权限
 
-工具、Shell 内置项与外部 API 动作可以声明 `needs_confirm`。需要确认时，运行时会创建一条绑定会话、工作区、合资格审批人、动作修订版本、归一化参数和目标地址的单次审批记录，向用户询问（或向 Studio 推送脱敏审批提示），并在单次执行时原子消耗该审批；脚本不能传入 `confirmed: true`。在有副作用的调用上使用 `opts.idempotency_key` 以便在不确定结果时对账或重播。你的循环只看最终结果，所以多数情况下不必手工处理确认。
+工具与 Shell 内置项可以声明 `needs_confirm`。需要确认时，运行时会创建一条绑定会话、工作区、合资格审批人、动作修订版本、归一化参数和目标地址的单次审批记录，向用户询问（或向 Studio 推送脱敏审批提示），并在单次执行时原子消耗该审批；脚本不能传入 `confirmed: true`。在有副作用的调用上使用 `opts.idempotency_key` 以便在不确定结果时对账或重播。你的循环只看最终结果，所以多数情况下不必手工处理确认。
 
 ### 限制与注意事项
 
 - `llm.stream` 返回 ES6 可迭代对象 —— 用 `for (const delta of llm.stream(...))`，或手动调 `iter.next()` / `iter.close()`。
 - 标准库是 QuickJS-NG 的 ES2023+ ECMAScript 运行时（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、没有事件循环的 `Promise`，以及类型化数组）。Node/浏览器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也没有宿主 `os` 库：prelude 只提供 `os.env`、`os.time` 和 `os.date`（全部 UTC —— 沙箱里没有本地时区）。
-- 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*`、`api.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell 与 SSH 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址）；`mail.*` 仍会拨向循环指定的任何主机。
+- 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell 与 SSH 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址）；`mail.*` 仍会拨向循环指定的任何主机。
 - 过桥的所有值都做 JSON 编码。对象和数组必须可序列化；函数和 symbol 过不去。
 - 插件可热重载：重载监听器总会运行（`runtime.reload.watch` 无效）。改循环文件或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
 

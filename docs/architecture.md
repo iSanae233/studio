@@ -1,6 +1,6 @@
 ## Architecture
 
-A request moves down through a short stack. A channel driver turns platform bytes into a `session.Message`. The optional identity layer resolves who sent it, and the router's script handler picks a session key. The supervisor finds or creates the session actor, which runs one TypeScript/JS loop in a QuickJS-NG VM. The loop calls capability-backed ops through the async bridge (and configured QuickJS-NG or `wazero` Wasm External APIs), and drivers reach external systems. The core owns the safety filters, the audit journal and provenance. They sit on the path itself, so a loop cannot remove or forge them.
+A request moves down through a short stack. A channel driver turns platform bytes into a `session.Message`. The optional identity layer resolves who sent it, and the router's script handler picks a session key. The supervisor finds or creates the session actor, which runs one TypeScript/JS loop in a QuickJS-NG VM. The loop calls capability-backed ops through the async bridge, and drivers reach external systems. The core owns the safety filters, the audit journal and provenance. They sit on the path itself, so a loop cannot remove or forge them.
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -113,8 +113,8 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | router | Routing | Journals the inbound, then runs the `gateway.route` script handler in one QuickJS-NG service VM per process to compute a session key (and, optionally, propose a group identity). Hot-reloadable. |
 | supervisor | Authority | Session lookup and spawn, provenance stamping, group-membership validation, per-tenant session caps, `can_contact` on agent hops, spawn/request/reply, fleet hand-off through the session hub. |
 | actor | Execution | One goroutine + one QuickJS-NG VM per session. Drives the loop, parks on `__af_op`, resumes on results, runs safety ingress at `session.inbox()` and safety egress on every send. |
-| capabilities | Ops | Script-facing APIs (`llm`, `memory`, `store`, `tools`, `api`, `search`, `browser`, `shell`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `user`, `credential`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
-| drivers | I/O | Reach real systems: LLM providers, storage and vector backends, shell providers, MCP servers, `wazero` Wasm External API modules, search engines, the browser, mail, S3. |
+| capabilities | Ops | Script-facing APIs (`llm`, `memory`, `store`, `tools`, `search`, `browser`, `shell`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `user`, `credential`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
+| drivers | I/O | Reach real systems: LLM providers, storage and vector backends, shell providers, MCP servers, search engines, the browser, mail, S3. |
 | safety | Guard | Core-owned filter chain (`profiles.safety`, model-backed `safety.classifiers`, `safety.script_filters`) that runs inside the actor on ingress and egress regardless of the loop. Cannot be uninstalled from a loop script. |
 | admin plane | Operators | `/healthz`, `/readyz`, `/metrics`, and the `/admin/api/*` JSON API used by Studio, over TCP and/or a local socket or pipe. |
 

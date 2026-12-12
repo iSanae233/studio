@@ -1,6 +1,6 @@
 # 不重新編譯 Go 也能擴充 Sandclave
 
-Sandclave 有四個擴充面。前三個靠組態、TypeScript/JS 或 Wasm 外部 API 就能搞定；只有最後一個要改執行檔。
+Sandclave 有四個擴充面。前三個靠組態或 TypeScript/JS 就能搞定；只有最後一個要改執行檔。
 
 ## 1. 宣告式 HTTP 工具
 
@@ -83,7 +83,7 @@ X-Sandclave-Signature: sha256=<hex HMAC-SHA256 of the raw body>
 
 HMAC 是必要的。配接器被信任可以轉達平台端的傳送者身分，但橋接拿到的帳號只記為「聲稱」，要取得資料範圍仍需走正常的頻道內 `/link` 驗證。
 
-## 4. 指令碼套件與外部 API
+## 4. 指令碼套件
 
 套件是一個目錄，裡面是帶版本閘門的 TypeScript/JS 原始碼。宣告它，然後在迴圈裡匯入：
 
@@ -113,14 +113,14 @@ prelude_api: 2
 files: [greeting.ts]
 ```
 
-沒有 manifest 時，`*.ts` 與 `*.js` 依字典序載入。套件是原始碼組合，不是隔離模組：它們共用工作階段的 QuickJS-NG VM 狀態與能力集（這些仍由代理控制）。`package:<name>` 也可以直接當作代理的 `loop:` 參照。改動一個套件會重新啟動可能匯入它的工作階段。需要隔離的可重用整合，就在 `apis` 下設定 TypeScript/JS 或 `wazero` Wasm 模組，迴圈裡用 `api.*` 呼叫。
+沒有 manifest 時，`*.ts` 與 `*.js` 依字典序載入。套件是原始碼組合，不是隔離模組：它們共用工作階段的 QuickJS-NG VM 狀態與能力集（這些仍由代理控制）。`package:<name>` 也可以直接當作代理的 `loop:` 參照。改動一個套件會重新啟動可能匯入它的工作階段。
 
 ## 5. 哪些還是得靠 Go
 
 編譯進去的驅動還是得編譯：新的 LLM 線路協定、新的記憶／向量後端、新的搜尋引擎或 Shell 提供者，以及新的一類 Go 原生安全過濾器。以模型為後盾的審核用 `safety.classifiers`（`classifier:<name>`），指令碼過濾器用 `safety.script_filters`（`script:<name>`）。其餘的變通做法有：
 
 - 新型號供應商走 OpenAI 相容端點（`provider: openai` + `base_url`）；
-- 新的搜尋／API 提供者，用 MCP、外部 API（QuickJS-NG 裡的 `apis.*` 或 `wazero` Wasm），或宣告式 HTTP 工具；
+- 新的搜尋／API 提供者，用 MCP 或宣告式 HTTP 工具；
 - 新聊天平台走 bridge；
 - 共用原則寫成 TypeScript/JS 套件；
 - 不想重新編譯又要做審核，就用分類器提示詞加標籤原則，或掛一個 `safety.script_filters` 掛鉤。

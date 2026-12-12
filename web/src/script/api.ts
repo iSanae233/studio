@@ -94,12 +94,6 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'tool', signature: 'tool', summary: 'Declare script-implemented tools.', kind: 'table' },
   { path: 'tool.def', signature: 'tool.def(spec)', summary: 'Declare a model-visible tool at chunk top level before loop().', capability: 'tools', kind: 'function', insert: 'def({\n  name: ${1:"script:tool"},\n  description: ${2:"..."},\n  params: ${3:{ type: "object", properties: {} }},\n  handler(args) {\n    $0\n  },\n})' },
 
-  // external APIs (QuickJS-NG / wazero)
-  { path: 'api', signature: 'api', summary: 'Configured external APIs (QuickJS-NG TypeScript modules and Wasm/wazero modules). Call api.list(), api.call(), api.batch(), or api.<pkg>.<action>(args).', capability: 'apis', kind: 'table' },
-  { path: 'api.list', signature: 'api.list(): APIDescriptor[]', summary: 'List configured external API packages and their actions.', capability: 'apis', kind: 'function', insert: 'list()', yields: true },
-  { path: 'api.call', signature: 'api.call(pkg, action, args?, opts?): unknown', summary: 'Invoke an external API action by package and action name. opts: { idempotency_key }.', capability: 'apis', kind: 'function', insert: 'call(${1:pkg}, ${2:action}, ${3:{}})', yields: true },
-  { path: 'api.batch', signature: 'api.batch(calls): BatchAPIResult[]', summary: 'Run multiple external API calls concurrently from Go and return ordered results.', capability: 'apis', kind: 'function', insert: 'batch(${1:calls})', yields: true },
-
   // shell
   { path: 'shell', signature: 'shell', summary: 'Local sandbox project jobs.', kind: 'table' },
   { path: 'shell.run', signature: 'shell.run(command, opts?): ExecResult', summary: 'Run one sandbox command on a project. opts: project, environment, workdir, env, timeout.', capability: 'shell.exec', kind: 'function', insert: 'run(${1:command})', yields: true },

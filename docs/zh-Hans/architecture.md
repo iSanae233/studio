@@ -1,6 +1,6 @@
 ## 架构
 
-一个请求沿着一条不长的链路往下走。渠道驱动把平台字节变成 `session.Message`；可选的身份层判定发送者是谁；路由器的脚本处理器算出会话键。supervisor 找到或创建会话 actor，它在一个 QuickJS-NG VM 里跑一段 TypeScript/JS 循环。循环通过异步桥调用由能力支撑的操作（以及配置好的 QuickJS-NG 或 `wazero` Wasm 外部 API），驱动再去够外部系统。安全过滤器、审计日志和来源标记由核心掌管，它们就长在链路上，循环既删不掉也伪造不了。
+一个请求沿着一条不长的链路往下走。渠道驱动把平台字节变成 `session.Message`；可选的身份层判定发送者是谁；路由器的脚本处理器算出会话键。supervisor 找到或创建会话 actor，它在一个 QuickJS-NG VM 里跑一段 TypeScript/JS 循环。循环通过异步桥调用由能力支撑的操作，驱动再去够外部系统。安全过滤器、审计日志和来源标记由核心掌管，它们就长在链路上，循环既删不掉也伪造不了。
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -113,8 +113,8 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | router | 路由 | 先记录入站，再在每个进程一个 QuickJS-NG 服务 VM 里运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
 | supervisor | 权威 | 会话查找与派生、来源标记、群组成员校验、按租户的会话上限、智能体跳转时的 `can_contact`、派生/请求/回复，以及通过会话中枢完成的集群交接。 |
 | actor | 执行 | 每个会话一个 goroutine 加一个 QuickJS-NG VM。驱动循环，在 `__af_op` 上挂起、拿到结果后恢复，在 `session.inbox()` 处跑安全入站，在每次发送时跑安全出站。 |
-| capabilities | 操作 | 面向脚本的 API（`llm`、`memory`、`store`、`tools`、`api`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
-| drivers | I/O | 够到真实系统：LLM 提供商、存储与向量后端、Shell 提供方、MCP 服务器、`wazero` Wasm 外部 API 模块、搜索引擎、浏览器、邮件、S3。 |
+| capabilities | 操作 | 面向脚本的 API（`llm`、`memory`、`store`、`tools`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
+| drivers | I/O | 够到真实系统：LLM 提供商、存储与向量后端、Shell 提供方、MCP 服务器、搜索引擎、浏览器、邮件、S3。 |
 | safety | 防护 | 由核心掌管的过滤链（`profiles.safety`、基于模型的 `safety.classifiers`、`safety.script_filters`），在 actor 内部的入站和出站处运行，与循环怎么写无关。循环脚本卸不掉它。 |
 | admin plane | 运维 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和/或本地套接字、命名管道。 |
 

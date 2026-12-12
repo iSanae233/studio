@@ -1,6 +1,6 @@
 ## 架構
 
-一個請求沿著一條不長的鏈路往下走。頻道驅動把平台位元組變成 `session.Message`；選用的身分層判定傳送者是誰；路由器的指令碼處理常式算出工作階段鍵。supervisor 找到或建立工作階段 actor，它在一個 QuickJS-NG VM 裡跑一段 TypeScript/JS 迴圈。迴圈透過非同步橋呼叫由能力支撐的操作（以及設定好的 QuickJS-NG 或 `wazero` Wasm 外部 API），驅動再去連外部系統。安全過濾器、稽核日誌與來源標記由核心掌管，它們就長在這條鏈路上，迴圈既刪不掉也偽造不了。
+一個請求沿著一條不長的鏈路往下走。頻道驅動把平台位元組變成 `session.Message`；選用的身分層判定傳送者是誰；路由器的指令碼處理常式算出工作階段鍵。supervisor 找到或建立工作階段 actor，它在一個 QuickJS-NG VM 裡跑一段 TypeScript/JS 迴圈。迴圈透過非同步橋呼叫由能力支撐的操作，驅動再去連外部系統。安全過濾器、稽核日誌與來源標記由核心掌管，它們就長在這條鏈路上，迴圈既刪不掉也偽造不了。
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
@@ -113,8 +113,8 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | router | 路由 | 先記錄傳入，再在每個行程一個 QuickJS-NG 服務 VM 裡執行 `gateway.route` 指令碼處理常式，算出工作階段鍵（可選地提議群組身分）。可熱重載。 |
 | supervisor | 權威 | 工作階段查找與衍生、來源標記、群組成員驗證、依租戶的工作階段上限、代理跳轉時的 `can_contact`、衍生／請求／回覆，以及透過工作階段中樞完成的叢集交接。 |
 | actor | 執行 | 每個工作階段一個 goroutine 加一個 QuickJS-NG VM。驅動迴圈，在 `__af_op` 上暫停、拿到結果後恢復，在 `session.inbox()` 處跑安全傳入，在每次傳送時跑安全傳出。 |
-| capabilities | 操作 | 面向指令碼的 API（`llm`、`memory`、`store`、`tools`、`api`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一個非同步橋原語上。每個代理只拿到 `capabilities` 授予的處理常式。 |
-| drivers | I/O | 連到真實系統：LLM 供應商、儲存與向量後端、Shell 提供者、MCP 伺服器、`wazero` Wasm 外部 API 模組、搜尋引擎、瀏覽器、郵件、S3。 |
+| capabilities | 操作 | 面向指令碼的 API（`llm`、`memory`、`store`、`tools`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一個非同步橋原語上。每個代理只拿到 `capabilities` 授予的處理常式。 |
+| drivers | I/O | 連到真實系統：LLM 供應商、儲存與向量後端、Shell 提供者、MCP 伺服器、搜尋引擎、瀏覽器、郵件、S3。 |
 | safety | 防護 | 由核心掌管的過濾鏈（`profiles.safety`、以模型為後盾的 `safety.classifiers`、`safety.script_filters`），在 actor 內部的傳入與傳出處執行，與迴圈怎麼寫無關。迴圈指令碼卸不掉它。 |
 | admin plane | 維運 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和／或本機通訊端、具名管道。 |
 

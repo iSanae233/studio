@@ -1,6 +1,6 @@
 # Sandclave
 
-纯 Go 构建、单二进制、可自托管的 LLM 智能体运行时，内置 TypeScript/JS 循环和 Wasm 外部 API。
+纯 Go 构建、单二进制、可自托管的 LLM 智能体运行时，内置 TypeScript/JS 循环。
 
 ## 它是什么
 
@@ -19,13 +19,13 @@ Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具�
 | 决策 | 选择 | 理由 |
 | --- | --- | --- |
 | 运行时 | Go（`CGO_ENABLED=0`） | 纯 Go 单二进制；每个 actor 一个 goroutine；交叉编译零负担 |
-| 脚本与外部 API | TypeScript/JS（`QuickJS-NG` / `wazero`）+ Wasm（`wazero`） | 纯 Go 实现（无 cgo）；TypeScript 循环与扩展；隔离的 Wasm 外部 API 模块 |
+| 脚本 | TypeScript/JS（`QuickJS-NG` / `wazero`） | 纯 Go 实现（无 cgo）；沙箱化 TypeScript 循环与扩展 |
 | 并发 | Actor + 工作池 | 脚本 VM 在异步操作上挂起；不占用操作系统线程 |
 | 界面与文档 | Sandclave Studio | 无头运行时提供 `/admin/api/`；Studio 提供桌面/网页工作台和离线文档 |
 
 **当前运行时概览**
 
-- **核心与并发**：每个会话一个 actor（`CGO_ENABLED=0`），基于 `wazero` 运行的 `QuickJS-NG` 脚本循环、`wazero` 外部 API、定时触发器、预算与安全过滤器以及指标收集。
+- **核心与并发**：每个会话一个 actor（`CGO_ENABLED=0`），基于 `wazero` 运行的 `QuickJS-NG` 脚本循环、定时触发器、预算与安全过滤器以及指标收集。
 - **存储与向量检索**：支持 SQLite、Redis 和 PostgreSQL 键值/文档存储与内存易失存储；向量检索支持 pgvector、Qdrant、Redis Stack/RediSearch、PostgreSQL (`vector`) 与 SQLite。
 - **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions 与 `rerank`；支持 MCP（stdio / Streamable HTTP）、声明式 HTTP 工具、脚本工具（`tool.def`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力。
 - **渠道与接入**：支持 Webhook（同步/异步）、GitHub Webhook（`ghhook`）、Telegram、QQ 机器人、飞书/Lark、企业微信、Discord、Slack、邮件（IMAP/SMTP）、`openai` 与 HMAC 签名的 `bridge` 适配器，共享同一监听端口。

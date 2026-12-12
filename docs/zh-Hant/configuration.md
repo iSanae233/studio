@@ -28,7 +28,6 @@ gateway:      { ... }   # 一個共用的監聽器及其頻道
 mcp:          { ... }   # MCP 伺服器
 tools:        { ... }   # 全域工具原則
 search:       { ... }   # 網頁搜尋引擎
-apis:         { ... }   # 外部 API 擴充（QuickJS-NG 指令碼 / wazero Wasm）
 browser:      { ... }   # Playwright 無頭瀏覽器（browser.*）
 net:          { ... }   # 統一對外連線 ACL 原則
 media:        { ... }   # blob 儲存區後端：fs（預設）| s3
@@ -43,7 +42,7 @@ plugins:      { ... }   # 外掛目錄、能力上限
 
 ### 設計理念
 
-YAML 定義*拓撲* —— 有什麼、怎麼接。行為放在 TypeScript/JS 外掛和 Wasm 外部 API 裡，參數放在 YAML 裡。這種分離意味著一個能用的聊天機器人只要約 12 行 YAML、零程式碼，同時整條管線的每一處仍可覆寫。
+YAML 定義*拓撲* —— 有什麼、怎麼接。行為放在 TypeScript/JS 外掛裡，參數放在 YAML 裡。這種分離意味著一個能用的聊天機器人只要約 12 行 YAML、零程式碼，同時整條管線的每一處仍可覆寫。
 
 > **嚴格解析**：`KnownFields(true)` 意味著每個未知鍵都是啟動錯誤。不存在「被忽略」的拼字錯誤。
 
@@ -785,33 +784,6 @@ search:
 
 設定原生 `search.*` 指令碼操作（`search.engines()` 與 `search.web(query, { engine })`，需 `net.search` 能力）背後的引擎；省略 `engine` 就用 `search.default`。沒有設定任何引擎時，`search.engines()` 回傳空清單，`search.web()` 如實回報不可用。依引擎的 `base_url` 與 `timeout` 是選用覆寫。結果正規化為 `{title, url, site, summary, snippet, content, published, score}`；`score` 是引擎原生的（doubao 是 0..1 的相關度，stackoverflow 是原始贊同數，github 是星標數；youtube 沒有）。doubao、ollama 與 youtube（以及帶檢索依據的 google\_search/x\_search）需要 `api_key`；stackoverflow 與 github 不需要（`site` 欄位可選任意 StackExchange 站點，例如 `superuser` 或 `serverfault`）。密鑰缺失或解析不出來會**跳過該引擎並給出啟動警告**，而不是讓啟動失敗；如果被跳過的是 `search.default`，預設值退到唯一還活著的引擎（或沒有）。github 搜尋儲存庫，查詢裡支援 GitHub 的完整限定符語法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 經 YouTube Data API v3 搜尋影片（site = 頻道標題，content = 描述，`LIVE:` 前綴的片段標記直播）；共用的 `time_range` 對應到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次呼叫消耗 100 個配額單位（預設專案配額下約 100 次搜尋／天），配額用完會如實報 `quotaExceeded` 錯誤。
 
-### `apis`
-
-```yaml
-apis:
-  hklii:
-    dir: ./apis/hklii                # 包含 manifest.yaml 的套件目錄
-  npc:
-    dir: ./apis/npc                  # Wasm 外部 API 套件
-  billing:                           # 或不設 dir 直接內嵌宣告
-    runtime: script                  # script (QuickJS-NG TS/JS) | wasm (wazero)
-    entry: ./apis/billing.ts
-    timeout: 15s
-    capabilities:
-      http:
-        allowed_hosts: ["api.stripe.com"]
-        credentials: ["stripe"]
-    actions:
-      charge:
-        description: "Charge a customer"
-        kind: write                  # read | write | destructive（hosted 模式必填）
-        expose_as_tool: true         # 註冊為工具 api:billing.charge（需 apis 能力）
-```
-
-將外部 API 套件註冊到執行環境的隔離擴充登錄表（在 `apis` 能力下於迴圈透過 `api.*` 呼叫）。每個套件每次呼叫都會在全新 QuickJS-NG VM 中執行（`runtime: script`，支援 TypeScript/JS），或在 `wazero` 沙盒內的已編譯 `.wasm` 模組中執行（`runtime: wasm`，受 `timeout` 與 `memory_mb` 限制）；所有傳出 HTTP 均受 `capabilities.http.allowed_hosts` 與主機端注入的 `capabilities.http.credentials` 約束。動作原則（`kind`、`requires_capability`、`needs_confirm` 與 `tools.policy`）在 `api:<pkg>.<action>` 工具封裝與直接的 `api.call` / `api.batch` 呼叫之間以完全一致的方式強制執行。
-
-指定 `dir` 會載入 `<dir>/manifest.yaml`（並在套件目錄內解析 `entry`），或直接內嵌宣告 `runtime`、`entry` 與 `actions`。設為 `expose_as_tool: true` 的動作也會自動註冊為模型工具 `api:<pkg>.<action>`。外部 API 套件可以用 TypeScript/QuickJS-NG（`runtime: script`）或已編譯的 WebAssembly（`runtime: wasm`）編寫。
-
 ### `browser`
 
 ```yaml
@@ -928,7 +900,7 @@ tools:
     default: all          # all | none
     forbidden: [social_post, auto_purchase]
     overrides:
-      "api:billing.charge": { needs_confirm: true }
+      "http:crm_lookup": { needs_confirm: true }
       "mcp:github/create_issue": { needs_confirm: true }
       "web_search":
         description: "Search the deployment's runbooks."   # 逐字取代，
@@ -941,7 +913,7 @@ tools:
                                            #    會被解析但沒有任何東西讀取，啟動時會警告）
 ```
 
-覆寫在啟動時一次性地烤進登錄表，在所有工具都註冊完（`tools.http`、MCP、外部 API）之後、任何代理集合公開之前。`params` 條目點名一個 schema 沒有宣告的參數時會被跳過並給出警告，絕不報錯。原則欄位依工具生效；`kind`（`read`、`write`、`destructive`）用於分類副作用以供託管模式授權驗證，而 `permission: forbidden` 把工具從每個公開集合裡移除。`cost_level`、`user_visible` 與 `autonomous` 會被接受、複製到工具上，然後沒有任何地方讀取它們；`tools.policy.write` 同樣只解析不使用。設定了其中任何一個時，引擎會在啟動時警告。
+覆寫在啟動時一次性地烤進登錄表，在所有工具都註冊完（`tools.http`、MCP）之後、任何代理集合公開之前。`params` 條目點名一個 schema 沒有宣告的參數時會被跳過並給出警告，絕不報錯。原則欄位依工具生效；`kind`（`read`、`write`、`destructive`）用於分類副作用以供託管模式授權驗證，而 `permission: forbidden` 把工具從每個公開集合裡移除。`cost_level`、`user_visible` 與 `autonomous` 會被接受、複製到工具上，然後沒有任何地方讀取它們；`tools.policy.write` 同樣只解析不使用。設定了其中任何一個時，引擎會在啟動時警告。
 
 **觸達指令碼宣告的工具**：覆寫也可以點名迴圈用 `tool.def` 宣告的工具 —— 見下文。那些條目不在啟動時烤入（程式碼區塊載入之前工具並不存在）；它們在迴圈建構清單時解析，對著活躍的提示詞登錄表，所以編輯一個基於 `file:` 的提示詞，會在下一次 `tools.list()` 時生效。拼錯的*提示詞鍵*對兩類工具都仍是啟動錯誤。一個既沒註冊、也沒被任何已載入迴圈宣告的工具名，無法在啟動時抓到，所以啟動時會記一列「保留給指令碼宣告」（列出這些名字，讓拼錯在任何代理跑起來之前就可見），之後在某個迴圈首次宣告工具卻沒認領它時，依名字警告一次。
 
@@ -975,11 +947,11 @@ agents:
 
 **能力上限**：`plugins.allow_capabilities`（全域）⊇ `agents.<name>.capabilities`（依代理）⊇ 衍生時授予（子工作階段）。你無法委派自己沒有的能力。代理省略 `capabilities` 時得到預設值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files` 與 `session.state` *不是*預設值，必須明確宣告。
 
-**能力在執行時強制執行**，而不只是在啟動時驗證。每種能力閘門控管其後的指令碼操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`apis` → `api.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 與 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某個能力的代理會被拒絕，訊息點名操作、代理與缺少的能力 —— 操作仍然可達，只是明確失敗，而不是消失成 undefined 屬性錯誤。`agent.send`、`agent.request` 與 `agent.spawn` 一直就是這樣強制的；其餘現在也對齊了。`runtime.*` 與 `credential.get` 刻意不受閘門控管 —— 前者是每個代理都需要的迴圈機制，後者已經由代理自己的憑證清單劃定範圍。啟動警告會逐條列出從每個代理與設定檔收回了什麼。只有為了讓一個依賴「每個代理都有每個操作」的組態繼續跑，才把 `plugins.enforce_capabilities: false`（預設 `true`）。
+**能力在執行時強制執行**，而不只是在啟動時驗證。每種能力閘門控管其後的指令碼操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 與 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`。省略了某個能力的代理會被拒絕，訊息點名操作、代理與缺少的能力 —— 操作仍然可達，只是明確失敗，而不是消失成 undefined 屬性錯誤。`agent.send`、`agent.request` 與 `agent.spawn` 一直就是這樣強制的；其餘現在也對齊了。`runtime.*` 與 `credential.get` 刻意不受閘門控管 —— 前者是每個代理都需要的迴圈機制，後者已經由代理自己的憑證清單劃定範圍。啟動警告會逐條列出從每個代理與設定檔收回了什麼。只有為了讓一個依賴「每個代理都有每個操作」的組態繼續跑，才把 `plugins.enforce_capabilities: false`（預設 `true`）。
 
 **清晰區分迴圈、工具與記憶命名。** 各類物件使用互不混淆的寫法：
 
-- **工具**只來自明確程式碼或組態：指令碼用 `tool.def(...)` 宣告的工具、`tools.http`、`mcp:<server>/<tool>` 與 `api:<pkg>.<action>`（不再隱式注入 Go 內建工具）；
+- **工具**只來自明確程式碼或組態：指令碼用 `tool.def(...)` 宣告的工具、`tools.http` 與 `mcp:<server>/<tool>`（不再隱式注入 Go 內建工具）；
 - **迴圈與外掛**是 `plugin:<name>` 或 `package:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`（路徑絕不以 `plugin:` 開頭）；
 - **記憶供應商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 鍵本身已經說明了型別；
 - **內建記憶設定檔**是 `conversational`，這個名字為保留字：`profiles.memory` 裡同名條目是啟動錯誤。
