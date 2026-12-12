@@ -16,7 +16,7 @@ import type {
   TelegramManagedClaimResponse,
   TelegramManagedInitResponse,
 } from '@/api/types'
-import { Banner, Button, Checkbox, Chip, CopyButton, Field, Input, Modal, QRCode, Segmented, Select, StatusChip, type Tone } from '@/components/ui'
+import { Banner, Button, Checkbox, Chip, CopyButton, Field, Input, Modal, MultiSelect, QRCode, Segmented, Select, StatusChip, csvToList, listToCsv, type Tone } from '@/components/ui'
 import { splitList } from '@/lib/format'
 import { confirm } from '@/state/ui'
 import { useClient, useSession } from '@/state/session'
@@ -685,7 +685,14 @@ export function ChannelEditor({
           </Field>
           {openai ? (
             <Field label={t('channels.field.agentsExposed')} hint={t('channels.hint.agentsExposed')}>
-              <Input mono placeholder="coder, helper" {...text('agents')} />
+              <MultiSelect
+                mono
+                allowCustom
+                value={csvToList(form.agents)}
+                onChange={(next) => set('agents', listToCsv(next))}
+                options={agents}
+                placeholder={t('channels.placeholder.agentsExposed')}
+              />
             </Field>
           ) : (
             <Field label={t('channels.field.agent')} hint={staleAgent && form.agent === '' ? t('channels.hint.staleAgent', { name: staleAgent }) : undefined}>

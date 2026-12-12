@@ -101,5 +101,6 @@
   "models.key.userCredential": "user cred · {service}",
   "models.testUnsavedHint": "Test live checked the currently running model configuration, not your unsaved form changes.",
   "models.persistErrorDetail": "model {name} applied live, but saving to config failed: {message}",
-  "models.error.nameNoColon": "virtual-cell model names cannot contain ':'"
+  "models.error.nameNoColon": "virtual-cell model names cannot contain ':'",
+  "models.placeholder.serverTools": "Select or type server tools…"
 }

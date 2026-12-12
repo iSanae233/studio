@@ -101,5 +101,6 @@
   "models.key.userCredential": "用户凭据 · {service}",
   "models.testUnsavedHint": "实时测试检查的是当前正在运行的模型配置，不包含表单中尚未保存的更改。",
   "models.persistErrorDetail": "模型 {name} 已热生效，但写入配置文件失败：{message}",
-  "models.error.nameNoColon": "虚拟单元中的模型名称不能包含冒号 ':'"
+  "models.error.nameNoColon": "虚拟单元中的模型名称不能包含冒号 ':'",
+  "models.placeholder.serverTools": "选择或输入服务端工具…"
 }

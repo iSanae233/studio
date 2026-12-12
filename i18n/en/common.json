@@ -69,5 +69,9 @@
   "common.goOverview": "Go to Overview",
   "common.desktopBridgeError": "Desktop {action} request failed (HTTP {status}).",
   "common.technicalDetails": "Technical details",
-  "common.featureOffWorkers": "{message}\n\nEnable disaggregated remote workers (`runtime.sandbox.provider: remote` and a durable store) on the runtime, then refresh."
+  "common.featureOffWorkers": "{message}\n\nEnable disaggregated remote workers (`runtime.sandbox.provider: remote` and a durable store) on the runtime, then refresh.",
+  "common.selectPlaceholder": "Select or type…",
+  "common.addCustom": "Add \"{value}\"",
+  "common.noMatches": "No matching options",
+  "common.removeItem": "Remove {item}"
 }

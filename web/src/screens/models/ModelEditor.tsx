@@ -4,11 +4,12 @@ import { useState } from 'react'
 import { Play } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { Model } from '@/api/types'
-import { Banner, Button, Field, Input, Modal, Select, type Tone } from '@/components/ui'
+import { Banner, Button, ComboInput, Field, Input, Modal, MultiSelect, Select, csvToList, listToCsv, type Tone } from '@/components/ui'
 import { useClient, useSession } from '@/state/session'
+import { useAsync } from '@/lib/hooks'
 import { t } from '@/i18n'
 import { useAlive } from '../channels/useAlive'
-import { MODEL_PROVIDERS, THINKING_LEVELS, SANDCLAVE_MODELS, buildDraft, fileOnly, formFor, testFailure, type ModelForm } from './model'
+import { MODEL_PROVIDERS, THINKING_LEVELS, SANDCLAVE_MODELS, buildDraft, fileOnly, formFor, serverToolSuggestions, testFailure, type ModelForm } from './model'
 
 /** Keeps a stored value selectable even when the form would not offer it. */
 function withCurrent(options: string[], current: string): string[] {
@@ -30,6 +31,17 @@ export function ModelEditor({
   const client = useClient()
   const alive = useAlive()
   const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
+  const { data: credentialServices } = useAsync(
+    async (s) => {
+      try {
+        const res = await client.credentials('', s)
+        return (res.credentials ?? []).map((c) => c.service).sort()
+      } catch {
+        return [] as string[]
+      }
+    },
+    [client],
+  )
   const [form, setForm] = useState<ModelForm>(() => formFor(existing))
   const [initialForm] = useState(() => JSON.stringify(formFor(existing)))
   const [notice, setNotice] = useState<{ tone: Tone; text: string } | null>(null)
@@ -227,7 +239,14 @@ export function ModelEditor({
             />
           </Field>
           <Field label={t('models.field.serverTools')}>
-            <Input mono placeholder="web_search, google_search" {...text('serverTools')} />
+            <MultiSelect
+              mono
+              allowCustom
+              value={csvToList(form.serverTools)}
+              onChange={(next) => setForm((f) => ({ ...f, serverTools: listToCsv(next) }))}
+              options={serverToolSuggestions(form.provider)}
+              placeholder={t('models.placeholder.serverTools')}
+            />
           </Field>
           <Field label={t('models.field.stream')}>
             <Select
@@ -255,7 +274,7 @@ export function ModelEditor({
               </Field>
               {form.keySource === 'user' && (
                 <Field label={t('models.field.credential')}>
-                  <Input mono placeholder="openai" {...text('credential')} />
+                  <ComboInput mono options={credentialServices ?? []} placeholder="openai" {...text('credential')} />
                 </Field>
               )}
             </>

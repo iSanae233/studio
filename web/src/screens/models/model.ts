@@ -26,6 +26,23 @@ export const SANDCLAVE_MODELS = ['sandclave/auto', 'deepseek-v4.1-flash', 'glm-5
 /** The empty level means "provider default" and is offered as the placeholder option. */
 export const THINKING_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh', 'max']
 
+export function serverToolSuggestions(provider: string): string[] {
+  switch (provider) {
+    case 'gemini':
+    case 'gemini-decisions':
+      return ['google_search', 'url_context']
+    case 'openai':
+    case 'openai-responses':
+    case 'sandclave':
+      return ['web_search', 'x_search', 'code_interpreter']
+    case 'anthropic':
+    case 'rerank':
+      return []
+    default:
+      return ['web_search', 'google_search', 'url_context', 'x_search', 'code_interpreter']
+  }
+}
+
 export interface ModelState {
   tone: Tone
   label: string

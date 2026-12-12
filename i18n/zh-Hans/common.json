@@ -69,5 +69,9 @@
   "common.goOverview": "前往概览",
   "common.desktopBridgeError": "桌面端 {action} 请求失败（HTTP {status}）。",
   "common.technicalDetails": "技术详情",
-  "common.featureOffWorkers": "{message}\n\n请在运行时启用分布式远程执行节点（`runtime.sandbox.provider: remote` 及持久化存储），然后刷新页面。"
+  "common.featureOffWorkers": "{message}\n\n请在运行时启用分布式远程执行节点（`runtime.sandbox.provider: remote` 及持久化存储），然后刷新页面。",
+  "common.selectPlaceholder": "选择或输入…",
+  "common.addCustom": "添加“{value}”",
+  "common.noMatches": "没有匹配项",
+  "common.removeItem": "移除 {item}"
 }

@@ -1174,6 +1174,7 @@ export function Modal({
       if (inCM && (inCM.querySelector('.cm-tooltip') || inCM.querySelector('.cm-panel'))) {
         return
       }
+      if (document.querySelector('[data-multiselect-open]')) return
       e.stopImmediatePropagation()
       if (dismissableRef.current) onCloseRef.current()
     }
@@ -1224,3 +1225,4 @@ export function modalOpen(): boolean {
 }
 
 export { QRCode } from './QRCode'
+export { MultiSelect, csvToList, listToCsv, filterMultiOptions, type MultiSelectOption, type MultiSelectProps } from './MultiSelect'

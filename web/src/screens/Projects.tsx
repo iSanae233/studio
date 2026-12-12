@@ -65,6 +65,17 @@ export default function Projects() {
     [client],
   )
   const { data: allAgents, reload: reloadAgents } = useAsync((s) => client.agents(s), [client])
+  const { data: credentialServices } = useAsync(
+    async (s) => {
+      try {
+        const res = await client.credentials('', s)
+        return (res.credentials ?? []).map((c) => c.service).sort()
+      } catch {
+        return [] as string[]
+      }
+    },
+    [client],
+  )
   const { data: pluginsData, reload: reloadPlugins } = useAsync(
     (s) => client.plugins(s).catch(() => null as PluginsList | null),
     [client],
@@ -736,6 +747,8 @@ export default function Projects() {
             onNavigate={(path) => navigate(path)}
             canEditRawConfig={canEditRawConfig}
             projects={projects ?? []}
+            agents={allAgents ?? []}
+            credentialServices={credentialServices ?? []}
           />
         </div>
       )

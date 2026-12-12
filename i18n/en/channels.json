@@ -355,5 +355,6 @@
   "channels.telegram.rotateTokenTitle": "Rotate bot token?",
   "channels.telegram.rotateTokenMessage": "Rotating the token for \"{name}\" replaces the current managed bot webhook token immediately.",
   "channels.telegram.qrTooLong": "Link too long for QR code — use Open in Telegram or Copy link.",
-  "channels.telegram.pollFailed": "Could not check Telegram setup status: {message}"
+  "channels.telegram.pollFailed": "Could not check Telegram setup status: {message}",
+  "channels.placeholder.agentsExposed": "Select agents (empty exposes all)…"
 }

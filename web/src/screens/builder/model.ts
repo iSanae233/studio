@@ -66,6 +66,16 @@ export function netOptions(catalog: Catalog, current: string): { value: string; 
   return opts
 }
 
+export function namedProfileOptions(profiles: string[] | null | undefined, current: string): { value: string; label: string }[] {
+  const opts = [{ value: '', label: t('builder.noneParen') }]
+  const named = profiles ?? []
+  for (const p of named) opts.push({ value: p, label: p })
+  if (current !== '' && !named.includes(current)) {
+    opts.push({ value: current, label: t('builder.notInCatalog', { name: current }) })
+  }
+  return opts
+}
+
 export function loopHasToolDefs(source: string): boolean {
   return /\btool\s*\.\s*def\s*\(/.test(source)
 }

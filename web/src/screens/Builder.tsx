@@ -308,6 +308,19 @@ function BuilderView({
     caps: form.capabilities.filter((c) => !(catalog.capabilities ?? []).includes(c)),
     skills: form.skills.filter((s) => !(catalog.tools ?? []).includes(s)),
   }))
+  const { data: allAgents } = useAsync((s) => client.agents(s).catch(() => []), [client])
+  const { data: credentialServices } = useAsync(
+    async (s) => {
+      try {
+        const res = await client.credentials('', s)
+        return (res.credentials ?? []).map((c) => c.service).sort()
+      } catch {
+        return [] as string[]
+      }
+    },
+    [client],
+  )
+
   const capLabels = useMemo(() => checkLabels(catalog.capabilities, [...unlisted.caps, ...form.capabilities]), [catalog.capabilities, unlisted, form.capabilities])
   const skillLabels = useMemo(() => checkLabels(catalog.tools, [...unlisted.skills, ...form.skills]), [catalog.tools, unlisted, form.skills])
 
@@ -750,6 +763,8 @@ function BuilderView({
             isNew,
           }}
           projects={projects ?? []}
+          agents={allAgents ?? []}
+          credentialServices={credentialServices ?? []}
         />
       </div>
 

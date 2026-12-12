@@ -355,5 +355,6 @@
   "channels.telegram.rotateTokenTitle": "轮换机器人令牌？",
   "channels.telegram.rotateTokenMessage": "轮换“{name}”的令牌将立即替换当前托管机器人的 Webhook 令牌。",
   "channels.telegram.qrTooLong": "链接过长无法生成二维码，请点击「在 Telegram 打开」或复制链接。",
-  "channels.telegram.pollFailed": "无法检查 Telegram 设置状态：{message}"
+  "channels.telegram.pollFailed": "无法检查 Telegram 设置状态：{message}",
+  "channels.placeholder.agentsExposed": "选择智能体（留空则开放全部）…"
 }

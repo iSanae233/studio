@@ -2,8 +2,8 @@
 // `patch`, which is what marks the builder dirty.
 import { useState } from 'react'
 import { ExternalLink, FileCode2 } from 'lucide-react'
-import { Banner, Button, Checkbox, Chip, ComboInput, Field, Input, Panel, Section, Select, Textarea, type Option } from '@/components/ui'
-import type { Catalog, StudioProject } from '@/api/types'
+import { Banner, Button, Checkbox, Chip, Field, Input, MultiSelect, Panel, Section, Select, Textarea, csvToList, listToCsv, type Option } from '@/components/ui'
+import type { AgentRow, Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
 import { CapabilitiesPicker } from './CapabilitiesPicker'
 import {
@@ -16,6 +16,7 @@ import {
   historyValid,
   matchingTemplateSettings,
   memoryOptions,
+  namedProfileOptions,
   netOptions,
   parseExtrasObject,
   safetyOptions,
@@ -91,6 +92,8 @@ export function ConfigTab({
   canEditRawConfig = false,
   loopSummary,
   projects,
+  agents,
+  credentialServices,
 }: {
   form: BuilderForm
   patch: (p: Partial<BuilderForm>) => void
@@ -107,6 +110,8 @@ export function ConfigTab({
   canEditRawConfig?: boolean
   loopSummary?: LoopSummary
   projects?: StudioProject[]
+  agents?: AgentRow[]
+  credentialServices?: string[]
 }) {
   const [draftNums, setDraftNums] = useState<Record<string, string>>({})
   const models = catalog.models ?? []
@@ -290,12 +295,11 @@ export function ConfigTab({
                   </span>
                 }
               >
-                <ComboInput
+                <Select
                   mono
-                  options={catalog.shell_profiles ?? []}
                   value={form.shell}
-                  placeholder={t('builder.noneParen')}
-                  onChange={(e) => patch({ shell: e.target.value })}
+                  onChange={(shell) => patch({ shell })}
+                  options={namedProfileOptions(catalog.shell_profiles, form.shell)}
                 />
               </Field>
               <Field
@@ -306,12 +310,11 @@ export function ConfigTab({
                   </span>
                 }
               >
-                <ComboInput
+                <Select
                   mono
-                  options={catalog.ssh_profiles ?? []}
                   value={form.ssh}
-                  placeholder={t('builder.noneParen')}
-                  onChange={(e) => patch({ ssh: e.target.value })}
+                  onChange={(ssh) => patch({ ssh })}
+                  options={namedProfileOptions(catalog.ssh_profiles, form.ssh)}
                 />
               </Field>
             </>
@@ -465,9 +468,23 @@ export function ConfigTab({
 
       <Section title={t('builder.advanced')} subtitle={t('builder.advancedSubtitle')}>
         <div className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={t('builder.canContact')}>
-              <Input mono value={form.canContact} placeholder="pm, researcher" onChange={(e) => patch({ canContact: e.target.value })} />
+              <MultiSelect
+                mono
+                allowCustom
+                value={csvToList(form.canContact)}
+                onChange={(next) => patch({ canContact: listToCsv(next) })}
+                options={(agents ?? [])
+                  .filter((a) => a.name !== form.name.trim())
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map((a) => ({
+                    value: a.name,
+                    badge: a.spawn ? t('builder.spawnBadge') : undefined,
+                  }))}
+                placeholder={t('builder.canContactPlaceholder')}
+                emptyLabel={t('builder.canContactEmpty')}
+              />
             </Field>
             <Field
               label={
@@ -477,7 +494,15 @@ export function ConfigTab({
                 </span>
               }
             >
-              <Input mono value={form.credentials} placeholder="openai, stripe" onChange={(e) => patch({ credentials: e.target.value })} />
+              <MultiSelect
+                mono
+                allowCustom
+                value={csvToList(form.credentials)}
+                onChange={(next) => patch({ credentials: listToCsv(next) })}
+                options={credentialServices ?? []}
+                placeholder={t('builder.credentialsPlaceholder')}
+                emptyLabel={t('builder.credentialsEmpty')}
+              />
             </Field>
           </div>
           <Field label={t('builder.extras')} error={extrasBad || undefined}>
