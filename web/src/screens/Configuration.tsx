@@ -59,7 +59,7 @@ export default function Configuration() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       <header className="shrink-0 border-b border-line px-5 pt-2.5">
         <div className="mb-1.5 flex min-h-[28px] items-center gap-2">
           <h1 className="min-w-0 truncate text-lg font-semibold">{t('nav.configuration')}</h1>
@@ -74,7 +74,7 @@ export default function Configuration() {
           tabs={visibleTabs.map((x) => ({ id: x.tab, label: t(x.labelKey), icon: x.icon }))}
         />
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <EmbeddedPageScope>
           <Suspense fallback={<Loading />}>{pane}</Suspense>
         </EmbeddedPageScope>

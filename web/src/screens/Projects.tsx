@@ -669,7 +669,7 @@ export default function Projects() {
       const pd = pkgDrafts[pkey]
       if (!pd) return null
       return (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-mono text-muted">{`${activeTab.pkg}/${activeTab.file}`}</span>
@@ -748,7 +748,7 @@ export default function Projects() {
           lineWrapping
           value={draft.instructions}
           onChange={(val) => patchAgentDraft(akey, (cur) => ({ ...cur, instructions: val }))}
-          className="flex-1"
+          className="min-h-0 flex-1"
         />
       )
     }
@@ -756,7 +756,7 @@ export default function Projects() {
     const value = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
     const isEntry = !isMulti || activeTab.file === draft.loopEntry
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-mono text-muted">{activeTab.file}</span>
@@ -825,7 +825,7 @@ export default function Projects() {
   })()
 
   const center = (
-    <div className="flex h-full min-h-0 flex-col bg-bg">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
       <TabBar
         tabs={tabs}
         activeId={activeTabId}
@@ -909,7 +909,7 @@ export default function Projects() {
   )
 
   const rightDock = (
-    <div className="flex h-full min-h-0 flex-col border-l border-line bg-bg">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-l border-line bg-bg">
       <div className={dock === 'run' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <RunPanel
           ref={runPanel}
@@ -930,7 +930,7 @@ export default function Projects() {
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Workbench Header */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
         <FolderKanban className="size-4 text-accent" />
@@ -973,7 +973,7 @@ export default function Projects() {
         />
       </header>
 
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <AsyncView loading={projLoad} error={projErr} hasData={!!projects} retry={refreshAll} loadingText={t('projects.loading')}>
           <Split
             storageKey="projects:explorer"

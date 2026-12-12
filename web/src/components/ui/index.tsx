@@ -810,7 +810,7 @@ export function Page({
   const isEmbedded = embedded ?? ctxEmbedded
   const hasSubHeader = Boolean(meta || actions || banner)
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       {!isEmbedded ? (
         <header className="shrink-0 border-b border-line px-5 py-2.5">
           <div className="flex min-h-[30px] items-center gap-2">

@@ -220,7 +220,7 @@ export function Explorer({
   }
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-surface/30 py-2">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface/30 py-2">
       {/* Agents */}
       <div className="mb-2">
         <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">

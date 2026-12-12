@@ -762,7 +762,7 @@ function BuilderView({
             hint={t('builder.instructionsHint')}
             actions={<CopyButton text={instructions} what={t('builder.whatInstructions')} size="md" />}
           >
-            <CodeEditor language="markdown" lineWrapping value={instructions} onChange={editInstructions} className="flex-1" />
+            <CodeEditor language="markdown" lineWrapping value={instructions} onChange={editInstructions} className="min-h-0 flex-1" />
           </EditorFrame>
         </div>
       )}
@@ -786,7 +786,7 @@ function BuilderView({
               </>
             }
           >
-            <CodeEditor language="yaml" value={yaml} onChange={editYAML} className="flex-1" />
+            <CodeEditor language="yaml" value={yaml} onChange={editYAML} className="min-h-0 flex-1" />
           </EditorFrame>
         </div>
       )}
@@ -807,7 +807,7 @@ function BuilderView({
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       {toolbar}
       <Split storageKey="builder.dock" fixed="right" initial={420} min={320} max={760} minOther={480} collapsed={dock === ''} left={main} right={docked} />
     </div>

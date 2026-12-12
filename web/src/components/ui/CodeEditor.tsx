@@ -68,9 +68,9 @@ const highlight = HighlightStyle.define([
 // than stylesheet rules because CodeMirror injects its base styles unlayered,
 // where Tailwind's layered CSS cannot override them.
 const chrome = EditorView.theme({
-  '&': { height: '100%', minHeight: '0', minWidth: '0', fontSize: '12.5px', backgroundColor: 'var(--af-bg)', color: 'var(--af-text)' },
+  '&': { height: '100%', maxHeight: '100%', minHeight: '0', minWidth: '0', fontSize: '12.5px', backgroundColor: 'var(--af-bg)', color: 'var(--af-text)' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6', overflow: 'auto' },
+  '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.6', minHeight: '0', flex: '1 1 0%', overflow: 'auto' },
   '.cm-content': { caretColor: 'var(--af-accent)' },
   '.cm-gutters': { backgroundColor: 'var(--af-bg)', color: 'var(--af-faint)', borderRight: '1px solid var(--af-line)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--af-surface2)', color: 'var(--af-muted)' },
