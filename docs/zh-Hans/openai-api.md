@@ -118,7 +118,7 @@ gateway:
 
 客户端断开就结束请求；短暂会话没人听了，引擎就把它停掉，不会再把 Token 花在没人读的答案上。对话的轮次则会继续跑完。
 
-**区域单元。** 单轮会话在任何实例上都能用。对话会话只有在请求到达拥有该对话的实例时才会被应答：发到别处的请求会被排给所有者，而所有者没有可应答的连接，`llm.forward` 在所有者那边也读不到落在另一个实例上的请求体。`sandclave validate` 和 `sandclave doctor` 会对这种组合给出警告。在限制解除之前，在负载均衡器上把对话固定到一个实例，或者干脆别在区域单元里用对话 ID。
+**区域单元。** 单轮会话和对话会话在 `regional` 单元的任意实例上都能工作：入站请求会持久化到共享 `chat_requests` 表（`chatreq`），以便拥有该会话的实例读取请求体并执行 `llm.forward` / `openai.request`；同时 `replyrelay` 会把流式增量和完整回复中继回持有客户端连接的入口实例。唯一需要注意的限制是：若入口实例在轮次中途重启，该条已打开的 HTTP/SSE 连接会断开，因此仍需配置优雅排空与客户端重试。
 
 ## 循环收到什么
 
@@ -149,7 +149,7 @@ gateway:
 
 ## 透传循环
 
-最小的透传循环（`loops/openai_passthrough.ts`）只有八行：
+最小的透传循环只有八行：
 
 ```ts
 // af-prelude-version: 2
@@ -213,7 +213,7 @@ function loop() {
 | `openai-responses` | `stop` 和 `seed` 没有对应项，会被丢弃 |
 | `anthropic` | `system` 和 `developer` 消息会合并进系统提示词。`seed` 被丢弃。`response_format` 除 `{"type": "text"}` 之外一律返回 400 |
 | `gemini` | 客户端的 `tools` 会被 400 拒绝，所以会发工具的编程客户端用不了 Gemini 智能体。`temperature`、`top_p`、`parallel_tool_calls` 被丢弃。`response_format` 除 `text` 之外，以及以远程 URL 给出的媒体，都会被 400 拒绝 |
-| `sandclave` | 经由 Sandclave Router 路由（省略 `base_url` 时默认 `https://api.sandclave.cloud/v1`，省略 `api_key` 时读取 `SANDCLAVE_CLOUD_KEY`）；其余传输规则与 `openai` 相同 |
+| `sandclave` | 经由 Sandclave Router 路由（省略 `base_url` 时默认 `https://api.sandclave.cloud/v1`，省略 `api_key` 时读取 `SANDCLAVE_CLOUD_KEY`，支持 `sandclave/auto` 复杂度路由）；其余传输规则与 `openai` 相同 |
 
 **输出上限。** 客户端既没发 `max_tokens` 也没发 `max_completion_tokens` 时，用模型条目自己的 `max_tokens`，默认 4096。编程客户端经常不设上限，指望拿到模型自己的最大值，所以请把暴露智能体所用模型的 `max_tokens` 设成你希望这类请求获得的值。被上限截断的答案会以 `finish_reason: "length"` 报告。
 
@@ -227,4 +227,4 @@ function loop() {
 
 ## 兼容性
 
-**目前还没有客户端被列为已验证。** 回放套件跑的是根据 OpenAI API 参考手写的样本。只有当某个客户端的一对真实请求/响应被提交到 `cmd/sandclave/testdata/chatapi` 并由测试回放后，这个客户端才会被加进列表。生成这类记录的录制器在运行时仓库的 `internal/drivers/chatapi/cmd/record`；把客户端的 base URL 指向它，然后让客户端走一遍普通聊天、流式、一次工具调用及其后续。
+**目前还没有客户端被列为已验证。** 回放套件跑的是根据 OpenAI API 参考手写的样本。只有当某个客户端的一对真实请求/响应被提交到 `cmd/sandclave/testdata/chatapi` 并由测试回放后，这个客户端才会被加进列表。生成这类记录的录制器在运行时仓库的 `tools/chatapi-record`；把客户端的 base URL 指向它，然后让客户端走一遍普通聊天、流式、一次工具调用及其后续。

@@ -173,14 +173,7 @@ A client disconnect ends the request; when nobody is left listening to an
 ephemeral session the engine stops it, so no more tokens are spent on an answer
 nobody will read. A conversation's turn is left to finish.
 
-**Regional cells.** One-turn sessions work on any instance. A conversation
-session is answered only when the request reaches the instance that owns that
-conversation: a request for it that lands elsewhere is queued for the owner,
-which has no connection to answer on, and `llm.forward` on the owner cannot read
-a request body that arrived on another instance. `sandclave validate` and
-`sandclave doctor` warn about this combination. Until it is lifted, pin a
-conversation to one instance at the load balancer, or do not use conversation
-ids in a regional cell.
+**Regional cells.** Both one-turn and conversation sessions work across instances in a `regional` cell: incoming requests are persisted to the shared `chat_requests` table (`chatreq`) so `llm.forward` / `openai.request` on the owning pod can read the body, and `replyrelay` relays streaming deltas and replies back to the ingress instance holding the client socket. The remaining caveat is that an open HTTP/SSE socket drops if the ingress pod restarts mid-turn, so configure graceful drain and client retries.
 
 ## What the loop receives
 
@@ -214,7 +207,7 @@ capability.
 
 ## The pass-through loop
 
-The minimal pass-through loop (`loops/openai_passthrough.ts`) is eight lines:
+The minimal pass-through loop is eight lines:
 
 ```ts
 // af-prelude-version: 2
@@ -305,7 +298,7 @@ provider, and providers differ.
 | `openai-responses` | `stop` and `seed` have no equivalent and are dropped |
 | `anthropic` | `system` and `developer` messages are joined into the system prompt. `seed` is dropped. `response_format` other than `{"type": "text"}` is refused with 400 |
 | `gemini` | Client `tools` are refused with 400, so a coding client that sends tools cannot use a Gemini agent. `temperature`, `top_p` and `parallel_tool_calls` are dropped. `response_format` other than `text` and media given as a remote URL are refused with 400 |
-| `sandclave` | Routes to Sandclave Router (defaults `base_url` to `https://api.sandclave.cloud/v1` and reads `SANDCLAVE_CLOUD_KEY` when `api_key` is omitted); follows the same wire rules as `openai` |
+| `sandclave` | Routes to Sandclave Router (defaults `base_url` to `https://api.sandclave.cloud/v1` and reads `SANDCLAVE_CLOUD_KEY` when `api_key` is omitted, including `sandclave/auto` complexity routing); follows the same wire rules as `openai` |
 
 **Output limit.** When the client sends neither `max_tokens` nor
 `max_completion_tokens`, the model entry's `max_tokens` applies, and that
@@ -337,6 +330,6 @@ prose could not tell.
 fixtures derived from the OpenAI API reference. A client is added to this list
 only when a captured request/response pair from that client is committed under
 `cmd/sandclave/testdata/chatapi` and replayed by the tests. The recorder for
-producing those captures is `internal/drivers/chatapi/cmd/record` in the runtime
+producing those captures is `tools/chatapi-record` in the runtime
 repository; point the client's base URL at it and drive the client through
 plain chat, streaming, a tool call and its follow-up.

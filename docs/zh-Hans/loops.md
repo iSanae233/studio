@@ -2,7 +2,7 @@
 
 一份用 TypeScript / JavaScript 写 Sandclave 会话循环的实用指南：执行模型、完整的脚本 API、实战模式，以及那些容易踩的坑。
 
-完整的起始机器人部署示例在 [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples)。
+完整的起始机器人部署示例在 [`examples/`](https://github.com/sandclave/studio/tree/main/examples)。
 
 内置的 TypeScript 类型声明在 [ts/af.d.ts](ts/af.d.ts)；从本页打开就能在编辑器里查看 API 全貌。
 
@@ -100,10 +100,10 @@ return json.decode(resp);
 | 事件 | 结果 |
 |---|---|
 | `session.inbox()` | 挂起，直到有消息到达 |
-| `session.send` / `push` / `llm.chat` / `tools.run` / `api.*` / `store.*` / `shell.*` / `http.*` / `mail.*` / `agent.*` | 跨 Go 桥让出，拿到结果后恢复 |
-| `log.*`、`agent.info`、`agent.config`、`json.*` | 快速的宿主调用，不需要卸载到工作池 |
+| `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | 跨 Go 桥让出，拿到结果后恢复 |
+| `log.*`、`agent.info`、`agent.config`、`tools.list`、`os.env`、`search.engines`、`openai.request`、`json.*` | 快速的宿主调用，不需要卸载到工作池 |
 | `loop()` 返回 | 循环**立刻重启**（跑完的循环不等于退出的会话） |
-| 未捕获的 JS 错误逃出 `loop()` | 循环崩溃，约 1 秒后重启，如此反复 |
+| 未捕获的 JS 错误逃出 `loop()` | 循环崩溃并按指数退避（`1s` 到 `60s`）重启；60 秒内崩溃 5 次则中止会话 |
 | `session.exit()` | 会话结束；VM 被销毁；计时器和请求被回收 |
 | `session.skip(reason?)` | 跳过本轮回复但不结束会话；记录一条 `ignored` 审计和 `turn.skip` 追踪，可在事件中心查看 |
 
@@ -116,7 +116,7 @@ return json.decode(resp);
 
 ### 热重载
 
-改动循环文件，会在它下一个挂起点用全新状态重启会话 VM。指令和基于文件的提示词原地重新加载；路由处理器在消息之间重建；被覆写的支持片段会重启所有活跃会话。新版本编译不过的话，正在跑的版本原样留着。每个会话就是一个对话：一次编辑可能重启每个实例上该会话的副本，而重启会丢掉所有不在 `session.state`、记忆、存储或文件里的 JS 内存状态。
+改动循环文件（或 `./loops/my-agent/` 等使用相对或 ES `import` 的多文件循环包中的任意文件），会在它下一个挂起点用全新状态重启会话 VM。指令和基于文件的提示词原地重新加载；路由处理器在消息之间重建；被覆写的支持片段会重启所有活跃会话。新版本编译不过的话，正在跑的版本原样留着。每个会话就是一个对话：一次编辑可能重启每个实例上该会话的副本，而重启会丢掉所有不在 `session.state`、记忆、存储或文件里的 JS 内存状态。
 
 ### 一次一个操作
 
@@ -131,7 +131,7 @@ return json.decode(resp);
 ```ts
 {
   id: "msg-...",                 // 稳定的消息 ID（审计记录以它关联）
-  type: "user",                  // user | agent | timer | cron | boot | system
+  type: "user",                  // user | agent | timer | shell.result | cron | boot | system
   from: "webhook:alice",         // 由核心标记的发送者
   text: "hello",                 // 渠道文本；可能为空
   channel: "webhook",            // 来源渠道（timer/cron/boot 消息没有）
@@ -140,7 +140,7 @@ return json.decode(resp);
   payload: { ... },              // op 特定的数据（见下文）
   attachments: [ ... ],          // 媒体部件描述符（如有）
   provenance: {                  // 由核心标记；循环永远无法控制
-    kind: "channel",             // channel | agent | timer | scheduler | system | studio
+    kind: "channel",             // channel | agent | timer | shell | scheduler | system | studio
                                  // timer = 一次 session.scheduler.* 触发，范围限于
                                  // 设置它的租户；scheduler = 引擎触发器，
                                  // 也是唯一的维护类定时器来源
@@ -272,7 +272,7 @@ store.delete("table", "key");
 
 ### 文件
 
-用户范围的文件存储（`files` 能力）存放项目树，带引擎原生的快照版本管理。字节留在引擎侧；`put` 接受文本或 base64，`read` 返回元数据和句柄。
+用户范围的文件存储（`files` 能力）存放项目树，带引擎原生的快照版本管理。字节留在引擎侧；`put` 接受文本或 base64，`meta` 返回元数据和句柄，`read` 返回有界 UTF-8 文本（另可通过 `grep` 与 `patch` 搜索及精确修改）。
 
 ```ts
 files.put("notes", "inbox/1.md", msg.text);
@@ -297,13 +297,15 @@ files.scratch.list();
 
 | 能力 | 门控 |
 |---|---|
-| `llm.chat` | `llm.chat`、`llm.stream`、`llm.forward`、`llm.embed`、`llm.rerank`、`openai.request` |
+| `llm.chat` | `llm.chat`、`llm.stream`、`llm.forward`、`llm.decide`、`llm.embed`、`llm.rerank`、`openai.request` |
 | `memory` | `memory.*`、`store.*` |
 | `tools` | `tools.list`、`tools.run`（声明的工具遵循可见性规则） |
 | `agent.send` | `agent.send`（`agent.reply` 由请求归属授权，`agent.list` 按联系范围且不受门控） |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
 | `net.http` | `http.request`、`http.get`、`http.post`、`os.env` |
+| `net.search` | `search.engines`、`search.web` |
+| `net.browser` | `browser.*` |
 | `net.mail` | `mail.*` |
 | `shell.exec` | `shell.*` |
 | `net.ssh` | `ssh.*` |
@@ -312,7 +314,7 @@ files.scratch.list();
 | `users` | `user.current`、`user.usage`、`user.has_credential`、`user.get`、`user.list` |
 | `channel.push` | `session.push`、`session.push_user` |
 
-智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state` 和 `channel.push` 必须显式声明。
+智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state` 和 `channel.push` 必须显式声明。
 
 不受此表门控的：
 
@@ -397,7 +399,7 @@ scheduler.cron(expr) -> { id }
 scheduler.cancel(id)
 ```
 
-计时器把 `Message{ type: "timer", payload: { timer_id: id } }` 投递到同一个会话。它们在内存里，且是会话级的：重启就忘，而热重载会重启循环但**不清除**计时器，所以盲目重注册会重复。先取消记住的 ID（见[计时器与周期任务](#76-timers-and-periodic-work)）。
+计时器把 `Message{ type: "timer", payload: { timer_id: id } }` 投递到同一个会话。配置了 `runtime.persistence`（或 `topology: regional`）时，计时器由 SQL（`scheduled_timers`）持久化，可熬过重启和空闲卸载；否则仅存在内存里。热重载会重启循环但**不清除**计时器，所以盲目重注册会重复。先取消记住的 ID（见[计时器与周期任务](#76-timers-and-periodic-work)）。
 
 `scheduler.cron` 是个子集：`*/N * * * *` 和 `30 9 * * *` 这类固定形式；日、月、星期必须是 `*`，`*/N` 分钟不能和固定小时搭配。更复杂的排期请用 `every`/`after`（或引擎触发器）。
 
@@ -405,9 +407,11 @@ scheduler.cancel(id)
 
 ```ts
 llm.chat(messages, opts?) -> {
-  text, thinking, thinking_blocks, usage, tool_calls
+  text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media?
 }
 llm.stream(messages, opts?) -> Iterable<string>
+llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }
 llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
 ```
@@ -484,8 +488,9 @@ shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, tim
                                  truncated, changed, deleted, conflicts, skipped }
 shell.start(command, opts?) -> { id, state: "running" }   // 结果会投递到收件箱
 shell.status(job_id) / shell.cancel(job_id)
+shell.packages(opts?)       -> { ok, provider, cached, entries }
 
-// opts：{ project, environment, workdir, env, timeout }   // timeout 以秒为单位
+// opts: { project, environment, packages, workdir, env, timeout } // timeout 以秒为单位
 ```
 
 每次调用都是文件存储里某个项目上、某个沙箱里的一条命令。命令在项目里写的东西结束时会被存下；别的一概活不到下一次调用，而下一次调用可以在任何实例上跑。非零退出码是结果；跑不起来的作业会抛错。远程 SSH 连接改用 `ssh.spawn`、`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close`（需要 `net.ssh`）。完整规则见脚本插件开发参考。
@@ -512,12 +517,13 @@ http.post(url, body, opts?)
 //   method, url, headers, body, json, query, timeout,
 //   auth: { service: "..." },      // 存储的凭据，由 Go 解析
 //   save_to: "name",               // 响应体同时写入文件临时区
+//   idempotency_key: "...",        // 可选的持久化幂等键
 // }
 ```
 
-任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 让大响应体不进入 JS，并返回 `saved: { name, handle, size }`。私有、回环、链路本地和保留地址在拨号器里就被拒绝。需要 `net.http`（它同时门控 `os.env`）。
+任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 让大响应体不进入 JS，并返回 `saved: { name, handle, size }`。私有、回环、链路本地和保留地址在拨号器里就被拒绝。需要 `net.http`（它同时门控 `os.env`；`os.env` 未设置时返回 `""`，托管/cell 模式下会报错）。
 
-声明式的 `tools.http` 条目也会按各自名称注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
+声明式的 `tools.http` 条目也会以 `http:<name>` 注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
 
 ### 6.10 `mail`
 
@@ -538,15 +544,21 @@ mail.smtp_send(opts) -> { ok, sent }
 
 ```ts
 files.put(project, path, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
-files.read(project, path) -> { ok, entry }
+files.meta(project, path) -> { ok, entry }
+files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.patch(project, path, opts) -> { ok, entry }
 files.list(project, prefix?) -> { ok, entries }
 files.delete(project, path) -> { ok: true }
-files.projects() -> { ok, projects }
+files.projects() -> string[]
 files.commit(project, { ref: "main", message: "..." }?) -> { ok, commit }
 files.checkout(project, ref | commit_id) -> { ok, manifest }
 
-files.scratch.put(name, text | { data: base64, mime: "..." }) -> { ok, entry }
-files.scratch.read(name) -> { ok, entry }
+files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.scratch.meta(name) -> { ok, entry }
+files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.patch(name, opts) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
@@ -555,10 +567,10 @@ files.scratch.list() -> { ok, entries }
 ### 6.12 `user`
 
 ```ts
-user.current() -> { ok, registered, id, display_name, identities }
-user.usage() -> { ok, input, output, cached, reasoning, calls, failed,
+user.current() -> { registered, id, display_name, identities }
+user.usage() -> { input, output, cached, reasoning, calls, failed,
                   billable, used, limit, remaining, unlimited, in_flight }
-user.has_credential(service) -> { ok, service, present }
+user.has_credential(service) -> { service, present }
 user.get(id) -> profile          // 仅限维护来源
 user.list() -> [ profile ]       // 仅限维护来源
 ```
@@ -600,7 +612,7 @@ json.decode(text) -> value
 
 ## 7. 模式
 
-下面每个模式都给出了核心循环代码。想看成套的部署组合 —— 带 FTS5 或向量记忆的 QQ 与 Telegram 群机器人 —— 见 [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples) 里的场景。
+下面每个模式都给出了核心循环代码。想看成套的部署组合 —— 带 FTS5 或向量记忆的 QQ 与 Telegram 群机器人 —— 见 [`examples/`](https://github.com/sandclave/studio/tree/main/examples) 里的场景。
 
 ### 7.1 请求/响应
 
@@ -753,7 +765,7 @@ try {
 }
 ```
 
-未捕获的错误会让循环崩溃，然后每秒重启一次；给用户看的错误几乎总比崩溃循环好。
+未捕获的错误会让循环崩溃，并按指数退避（`1s` 到 `60s`）重启，60 秒内崩溃 5 次则中止；给用户看的错误几乎总比崩溃循环好。
 
 ### 带退避的重试
 
@@ -799,7 +811,7 @@ const reply = llm.chat(messages, { model: info.model });
 
 - `info.instructions` 已经包含任何按用户的指令层。
 - `token_budget` 按 `ceil(chars / 4)` 估算 Token，保留系统消息和最新消息，从最旧的历史开始丢直到放得下。估算覆盖一条消息的文本、重放的思考块，以及它发起的工具调用的参数。
-- **一次工具往来永不拆开。** 带 `tool_calls` 的 assistant 轮和它后面的 `role = "tool"` 消息一起保留或丢弃。工具循环的轮次之间，最新的消息就是工具结果，所以即使这一整个交换本身超预算，也会被完整保留。
+- **一次工具往来永不拆开。** 带 `tool_calls` 的 assistant 轮和它后面的 `role: "tool"` 消息一起保留或丢弃。工具循环的轮次之间，最新的消息就是工具结果，所以即使这一整个交换本身超预算，也会被完整保留。
 - **大的工具结果按它的重量计费。** 它和其他消息一样计数，所以一个巨大的响应体可能挤掉真实历史，而引擎里没有任何地方会截断工具结果：限制工具输出（如 `tools.http` 的 `max_bytes` 或脚本摘要），在循环里对大的结果做摘要。
 - `token_budget` 只裁剪，不修复。已经含有一个没有对应调用的工具结果的历史，会原样传下去。
 - 预算在调用前强制执行：声明的 `budget.tokens_per_day` 是每个智能体的硬池；按用户配额从台账里扣。
@@ -840,9 +852,9 @@ const reply = llm.chat(messages, { model: info.model });
 - **从 `loop()` 返回就是重启它。** 要结束会话请调 `session.exit()`。
 - **未捕获的错误就是崩溃循环。** 把轮次包进 `try { ... } catch (err) { ... }`。
 - **`session.send` 需要活跃的入站消息。** 在 `timer`、`cron` 和 `boot` 轮次上会失败；用 `push`/`push_user`，或者留着状态。
-- **计时器会跨热重载重复。** 重新注册前先取消记住的 ID；计时器在内存里，重启就丢。
+- **计时器会跨热重载重复。** 重新注册前先取消记住的 ID；当配置了 `runtime.persistence` 或 `topology: regional` 时，计时器持久化在 SQL（`scheduled_timers`）中，否则仅存于内存中。
 - **`llm.stream` 只产出文本增量。** 用 `for (const delta of llm.stream(...))` 迭代；提前跳出会触发 `return()` 自动关闭流（也可以手动调 `iter.close()`）。
-- **工具循环需要第二轮。** 追加 assistant 的工具调用轮和每个工具结果，然后再问一次。`token_budget` 不统计工具结果。
+- **工具循环需要第二轮。** 追加 assistant 的工具调用轮和每个工具结果，然后再问一次。`token_budget` 会将工具结果与文本及思考块一并计入预算，但从不截断它们 —— 请在循环中限制或摘要过大的工具输出。
 - **`agent.spawn(profile, spec)` 会忽略 `spec`。** 请配置派生模板。
 - **`agent.request` 的超时是秒**，而 `agent.reply` 需要 `msg.provenance.request_id`，不是 payload 里的字段。
 - **身份来自来源信息。** `payload.user_uuid` 被忽略；循环无法扩大租户。
@@ -863,6 +875,7 @@ const reply = llm.chat(messages, { model: info.model });
 |---|---|---|---|
 | `session.inbox` | — | 挂起 | 邮件循环 |
 | `session.send` | — | 是 | 回复活跃消息；安全 + 日志 |
+| `session.reply` / `send_delta` | — | 是/内联 | 结构化回复 / 流式增量 |
 | `session.push` / `push_user` | `channel.push` | 是 | 主动出站 |
 | `session.exit` | — | 否 | 结束会话 |
 | `session.skip` | — | 内联 | 跳过回复并记录原因 |
@@ -875,12 +888,15 @@ const reply = llm.chat(messages, { model: info.model });
 | `agent.request` | `agent.request` | 是 | 秒 |
 | `agent.spawn` | `agent.spawn` | 是 | 派生模板 |
 | `scheduler.*` | — | 是 | 会话计时器 |
-| `llm.chat` / `stream` / `embed` / `rerank` | `llm.chat` | 是 | 计量/预算 |
+| `llm.chat` / `stream` / `forward` / `decide` / `embed` / `rerank` | `llm.chat` | 是 | 计量/预算 |
+| `openai.request` | `llm.chat` | 内联 | 原始 OpenAI 渠道载荷 |
 | `memory.*` / `store.*` | `memory` | 是 | 带范围 |
-| `tools.list` / `run` | `tools` | 是 | 确认拦截 |
-| `shell.*` | `shell.exec` | 是 | 一次性沙箱作业 |
+| `tools.list` / `run` | `tools` | 内联/是 | 确认拦截 |
+| `shell.*` | `shell.exec` | 是 | 一次性沙箱作业与 `shell.packages` |
 | `ssh.*` | `net.ssh` | 是 | 持久化远程 SSH 连接 |
-| `http.*` / `os.env` | `net.http` | 是 | 地址防护 |
+| `http.*` / `os.env` | `net.http` | 是/内联 | 地址防护 |
+| `search.*` | `net.search` | 内联/是 | 网页搜索引擎与查询 |
+| `browser.*` | `net.browser` | 是 | Playwright 浏览器自动化 |
 | `mail.*` | `net.mail` | 是 | 无地址防护 |
 | `files.*` | `files` | 是 | 用户范围 |
 | `user.*` | `users` | 是 | get/list 仅限维护 |
@@ -907,7 +923,7 @@ const reply = llm.chat(messages, { model: info.model });
 
 ### 路由处理器
 
-`gateway.route`（默认 `plugin:per_chat`）是另一个面：每进程一个 QuickJS-NG VM 状态，位于任何会话之外。它的 `loop()` 接收 `{ message: Message, agent: "..." }` 项，决定消息去哪：
+`gateway.route`（默认 `plugin:per_chat`）是另一个面：一组分片的 QuickJS-NG 路由工作器 VM 池（`gateway.router_workers`，默认 4），位于任何会话之外。它的 `loop()` 接收 `{ message: Message, agent: "..." }` 项，决定消息去哪：
 
 ```ts
 function loop() {
@@ -953,5 +969,5 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 
 - [完整配置参考](configuration.md) —— 智能体、记忆、能力、触发器、MCP、渠道。
 - [脚本插件开发](loops-reference.md) —— 内置文档里的 API 表和模态支持矩阵。
-- [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples) —— 完整的起始机器人部署示例。
+- [`examples/`](https://github.com/sandclave/studio/tree/main/examples) —— 完整的起始机器人部署示例。
 - [`sandclave.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.yaml) —— 示例部署（仓库把这个文件 gitignore 掉了，因为它是本地实例配置；纳入版本管理的示例部件在 `examples/` 下）。

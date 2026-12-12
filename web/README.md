@@ -86,65 +86,93 @@ switcher live in the connection pill in the command bar.
 ## Screens
 
 - **Overview** — instance, region, version, uptime and config epoch; live
-  sessions; agents and channels; credential store; sparklines of the sampled
-  counters; the instance registry. Refreshes every five seconds.
-- **Agents** — one dense list: model, loop, capabilities, persisted /
-  runtime-only, live sessions. Create from a template, edit, chat, delete.
-- **Builder** — form (model, safety, capabilities, skills, history budget,
-  daemon, `can_contact`, credentials, extras), a TypeScript/JS loop editor with
-  diagnostics, completion and hover docs, an instructions editor and raw YAML.
-  **Validate** runs the runtime's boot-equivalent check, **Apply** installs it
-  live, **Apply & save** persists it. The inline Script reference sits beside it.
-- **Playground** — threaded chat, one session per thread, optional
-  act-as-user, streamed replies and the live trace of turns, ops, model and
-  tool calls, tokens, durations and errors.
-- **Channels**, **Models**, **Memory**, **Credentials**, **Safety**, **Plugins** —
-  the same structured editors, with write-only secrets and explicit `live` /
-  `restart required` indicators (polling/WS/Gateway/Socket/Email channels,
-  models, and credentials go live immediately; HTTP webhook routes, safety, and
-  memory bind at boot).
-- **Events** — Event Center showing inbound/outbound channel outcomes with trace
-  drill-down.
-- **Workers** — remote `sandclave worker` nodes, capabilities, and bearer
-  tokens.
-- **Users**, **Tenancy**, **Usage** — profiles, quotas, handles, invites,
-  export and purge; groups, pools and grants; the token and micro-USD ledger
-  for a UTC day.
+  sessions; storage usage vs cap meter; onboarding checklist; agents and
+  channels; credential store; sparklines of sampled counters; the instance
+  registry. Refreshes every five seconds.
+- **Projects** — IDE-style workbench for multi-file TypeScript loops, static
+  agents, spawn profiles, shared packages, Orchestrator+Worker scaffolding,
+  docked Run/Docs panels, and interactive Project/Loop **Topology** canvas with
+  live multi-agent SSE trace overlay.
+- **Agents** — dense list of agents and spawn profiles with project filter,
+  multi-file loop badges, capabilities, persisted / runtime-only status, and
+  live sessions. Create from a template, configure, jump to loop files in
+  Projects, chat, or delete.
+- **Builder** — agent and spawn-profile configuration across three tabs
+  (`Config`, `Instructions`, `YAML`) with preset pickers (model, memory, safety,
+  net, shell, ssh), limits/budgets, Starter settings, capabilities, tools,
+  `can_contact`, credentials, extras, a Loop Source summary card linking to
+  Projects, and docked Run / Script reference panels. **Validate** runs the
+  runtime's boot-equivalent check, **Apply** installs it live, and **Apply &
+  save** persists it.
+- **Playground** — three-pane workspace: left **Threads** pane (agent picker,
+  recent threads, optional act-as-user), wide center main pane with **Trace**
+  (aggregated `op.start`/`op.end` ops with durations, time-travel scrubber, pin
+  run, export to Replay), **Flow** (live Lezer-parsed Loop Flow CFG with
+  sequential-step clustering, vertical multi-lane layout, 1-level helper
+  expansion, 1-hop spotlight & smooth auto-follow camera, 45%–1000% zoom, and
+  time-travel scrubber), **Replay & Eval** (`sandclave loop test` YAML
+  runner), and **Compare** (side-by-side latency/token/output/aligned-op diff),
+  plus a compact right-hand **Chat** pane with streamed replies, media/file
+  attachments, and inline tool approval prompts.
+- **Channels** — structured channel editors with write-only secrets, live
+  testing, token rotation, and explicit `live` / `restart required` indicators.
+- **Configuration** — tabbed hub (`/configuration/{models,memory,safety,credentials,limits,plugins,yaml}`):
+  - **Models**, **Memory**, **Safety** (including custom `script_filters`),
+    and **Credentials**;
+  - **Limits & Presets** (virtual-cell quotas, instance & per-tenant storage
+    usage vs cap meters, named presets, runtime limit groups, per-user caps);
+  - **Plugins** (built-in plugin overrides and shared TypeScript packages);
+  - **Raw YAML** (boot-equivalent validate, mtime-guarded save, config-directory
+    fragment picker, and masked JSON/YAML parsed view).
+- **Access & Tenancy** — tabbed hub (`/access/{users,tenancy}`): **Users**
+  (profiles, daily quotas, storage usage vs cap meter, linked handles, invites,
+  encrypted migration bundles, purge) and **Tenancy** (groups, memory pools,
+  and grants).
+- **Event Center** — inbound/outbound channel outcomes (`received` included)
+  with channel/agent/chat/outcome filters, auto-refresh, and aggregated
+  `op.start`/`op.end` trace drill-down.
+- **Usage** — daily token, sandbox CPU time, memory-time (MB·min), sandbox
+  ingress/egress traffic, storage usage vs cap meter, and optional micro-USD
+  ledger grouped by `tenant`, `agent`, `model`, or `slice`, with CSV export.
+- **Workers** — remote `sandclave worker` nodes, capability labels, active jobs,
+  and worker bearer tokens.
 - **Logs** — the live log tail with a level floor, text filter, pause and copy.
-- **Config** — the raw config with boot-equivalent validate and an
-  mtime-guarded save.
 - **Documentation** — the full guide set, bundled and searchable offline.
-- **Settings** — language, light / dark / system, the Sandclave and Trans Pride
-  palettes, connections.
+- **Settings** — appearance (light / dark / system, Sandclave and Trans Pride
+  palettes), language, connection, desktop updates, keyboard shortcuts, and
+  about.
 
 ### Loop editor
 
-The script editor's diagnostics, completion and hover come from a TypeScript
-analyzer and language server (`src/script`): the
-chunk contract (`// af-prelude-version`, a top-level `loop()`), unknown prelude
-names with "did you mean", capability checks against the agent's effective
-capabilities, and Sandclave-specific hazards. It knows the documented prelude;
-the runtime's **Validate** is still the authoritative compile.
+Multi-file TypeScript loop editing lives in **Projects** (and shared packages /
+built-in overrides in **Configuration → Plugins**). Diagnostics, completion, and
+hover come from the TypeScript analyzer (`src/script`): the chunk contract
+(`// af-prelude-version: 2`, a top-level `loop()`), unknown prelude names with
+"did you mean", capability checks against the agent's effective capabilities,
+and Sandclave-specific hazards; `src/script` also powers Loop Flow CFG
+(`loopFlow.ts`) and static Topology extraction (`topology.ts`). The runtime's
+**Validate** is still the authoritative compile.
 
 ### Unsaved edits
 
-A builder or config editor with unsaved changes marks its title with `•`. The
-browser warns before the tab closes or reloads, and any way out inside the app
-(the rail, the palette, a shortcut, a link, the browser's Back button) waits
-for a "Discard changes?" answer.
+A dirty Projects tab, Builder, Plugins, or Config editor marks its title with
+`•`. The browser warns before the tab closes or reloads, and any way out
+inside the app (the rail, the palette, a shortcut, a link, the browser's Back
+button) waits for a "Discard changes?" answer.
 
 ## Keyboard
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl/⌘+K` (or `Ctrl/⌘+Shift+P`) | Go to: screens, agents and actions |
-| `Alt+1` … `Alt+9` | Overview, Agents, Playground, Channels, Models, Credentials, Safety, Users, Logs |
+| `Alt+1` … `Alt+9` | Overview, Projects, Agents, Playground, Channels, Configuration, Access & Tenancy, Event Center, Logs |
 | `Alt+N` | New agent |
 | `Alt+R` | Refresh the current screen |
-| `Ctrl/⌘+S` | Apply in the builder (its remembered choice); validate and save in Config |
-| `Ctrl/⌘+Enter` | Send in the playground; in the builder, apply pending edits and run |
+| `Ctrl/⌘+S` | Save dirty tabs in Projects; apply in Builder; save in Plugins; validate and save in Config |
+| `Ctrl/⌘+Enter` | Send in Playground; apply pending edits and run in Builder and Projects |
 | `Ctrl+Space` | Completion in the loop editor |
-| `F1` | Documentation; in the builder, the Script reference dock |
+| `F1` | Documentation; in Builder, Projects, and Plugins, the Script reference dock |
+| `?` | Keyboard shortcuts reference |
 | `Esc` | Back |
 
 `Ctrl+N`, `Ctrl+1…9` and `F5` are the browser's, so navigation uses `Alt`; the
@@ -152,22 +180,23 @@ desktop app, being this page, uses the same keys.
 
 ## Theme
 
-The palettes (`src/index.css`): the
-trans flag's blue, pink and white as one continuous gradient hairline under
-the command bar, a flag-gradient logo, a blue-to-pink marker on the active
-rail row and tone-matched chips. Light and dark variants of both palettes; the
-first visit follows the OS.
+Two palettes (`src/index.css`, `src/state/appearance.ts`): **Sandclave** (default:
+warm terracotta & sand accents over charcoal or parchment) and **Trans Pride**
+(`trans`: sky-blue, pastel pink & white over deep-navy or ice). Both support
+`light`, `dark`, and `system` modes (defaulting to `system`). Brand accent
+hairlines appear on the sign-in screen and Settings palette previews, while
+working screens use semantic surface and accent tokens.
 
 ## Language
 
-English and Simplified Chinese, switched under *Settings → Language*. The
-choice applies without a reload and is saved in `localStorage`; a first visit
-follows the browser's languages and falls back to English. The messages are the
-shared catalogues in `../i18n`, read through `t()` from `src/i18n`;
-`../i18n/README.md` describes the syntax and the glossary. Text the runtime
-returns is shown as it is. The guides follow the same switch:
-`../docs/zh-Hans/` holds their translations, and an untranslated guide is
-shown in English.
+English and Simplified Chinese, switched exclusively under *Settings →
+Language*. The choice applies without a reload and is saved in `localStorage`; a
+first visit follows the browser's languages (mapping any `zh*` tag to `zh-Hans`)
+and falls back to English. The messages are the shared catalogues in `../i18n`,
+read through `t()` from `src/i18n`; `../i18n/README.md` describes the syntax and
+the glossary. Text the runtime returns is shown as it is. The guides follow the
+same switch: `../docs/zh-Hans/` holds their translations, and an untranslated
+guide is shown in English.
 
 ## Layout
 
@@ -175,10 +204,12 @@ shown in English.
 server/proxy.mjs        the local proxy (shared by Vite and the static server)
 server/serve.mjs        serves dist/ + the proxy: `npm start`
 src/api                 typed admin API client, SSE reader, wire types
-src/state               connections (saved profiles), session, appearance, UI
+src/state               connections (saved profiles), session, appearance, UI, updater
 src/components/ui       the component kit, CodeMirror editor, Markdown
 src/components/shell    command bar, rail, status bar, command palette, shortcuts
-src/script              the TypeScript/JS analyzer and its CodeMirror extension
+src/components/topology pan/zoom SVG canvas for Project/Loop Topology and Loop Flow
+src/lib                 topology & flow layout, trace aggregation, desktop bridge, formatting
+src/script              the TypeScript/JS analyzer, Loop Flow CFG, Topology, CodeMirror ext
 src/docs                the library over ../docs, the bundled guides
 src/i18n                t(), the current language, and the catalogues from ../i18n
 src/screens             one file per screen (+ a folder for its parts)
@@ -192,7 +223,10 @@ component built on `Page` from the kit.
 
 ```bash
 npm run typecheck    # tsc -b
-npm test             # vitest: API client, proxy, script analyzer, screen logic
+npm test             # vitest: API client, proxy, script analyzer, topology, screen logic
+npm run check        # typecheck + vitest
+npm run build        # production Vite bundle
+npm run test:e2e     # Playwright end-to-end suite
 ```
 
 The documentation is not copied into this app: `src/docs/library.ts` bundles
@@ -202,9 +236,9 @@ test fails if one is missing.
 
 Two things worth knowing when changing the client (`src/api/client.ts`):
 
-- Channels and safety stamp their files in **nanoseconds**, which a JavaScript
-  number cannot hold exactly, and the runtime compares the stamp for equality.
-  The client keeps those `mtime`s as digit strings end to end (`Mtime`); there
-  is a regression test.
+- Channels, memory, safety, and plugins stamp their files in **nanoseconds**,
+  which a JavaScript number cannot hold exactly, and the runtime compares the
+  stamp for equality. The client keeps those `mtime`s as digit strings end to
+  end (`Mtime`); there is a regression test.
 - Streams (the playground turn, the log tail) are read from `fetch`, not
   `EventSource`, because the bearer token travels in a header.

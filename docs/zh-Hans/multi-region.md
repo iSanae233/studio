@@ -25,7 +25,7 @@ memory:
     vec: { provider: qdrant, config: { url: http://qdrant.eu-west.internal:6333 } }
 ```
 
-单元里的每个实例都跑这份配置，`runtime.region` 相同，只有监听地址和可用区标签不同。校验器会拒绝：本地 blob 目录、SQLite 记忆后端、日志平面目录、运行时存储以外的集群存储，以及既没有共享管理令牌也没有具名操作员的单元。
+单元里的每个实例都跑这份配置，`runtime.region` 相同（或通过 `runtime.config_store: database` 共享配置，并在 L7 负载均衡器后配置 `gateway.trusted_proxies`），只有监听地址和可用区标签不同。校验器会拒绝：本地 blob 目录（省略 `files:` 时可继承 `media` 的 S3 存储）、SQLite 记忆后端或 SQLite `runtime.cells.persistence`、日志平面目录、既没有共享管理令牌也没有具名操作员的单元、启用 `remote` 沙箱却缺少 `runtime.sandbox.signing_key`、启用 `media.temp_url` 却缺少 `secret`，以及处于 webhook 模式却缺少 secret 的 Telegram 渠道或 `telegram_manager`。
 
 单元的 Redis 是一个覆盖整个区域的集群：会话会在单元内的可用区之间迁移，所以 Redis 的 locality 取 `region`。持久化的对话存储不能放在 `volatile`（`instance`）上；除非存储设了 `locality_ok: true`，否则校验会拒绝。
 
@@ -37,7 +37,7 @@ memory:
 - 之后的每个请求——`/v1/users/me`、渠道流量、Studio 管理调用——都发往同一个单元；
 - 把注册、邀请、凭据设置以及密码／身份变更都路由到归属单元，绝不发给负载均衡器背后的随机某个单元。
 
-`GET /v1/users/config` 会返回 `"region"`，`/admin/api/state` 会返回 `region`、`zone` 和每个活跃实例，入口服务（以及操作员）因此能分辨响应来自哪个单元。如果负载均衡器把同一用户的请求分散到多个单元，它的资料、记忆和文件就会被拆开；在边缘固定路由，别靠运气。
+`GET /v1/users/config` 会返回 `"region"`，`/admin/api/state` 会返回 `topology`、`region`、`zone`、`storage`、`config_epoch_differs`、可选的 `cell` 以及每个活跃实例，入口服务（以及操作员）因此能分辨响应来自哪个单元。在单个 `regional` 单元内部，`replyrelay` 与共享的 `chat_requests` 表（`chatreq`）会把跨实例的同步 HTTP、OpenAI 与 Studio 演练场回复中继回持有客户端连接的入口实例。如果负载均衡器把同一用户的请求分散到多个单元，它的资料、记忆和文件就会被拆开；在边缘固定路由，别靠运气。
 
 ## 共享聊天入口
 
@@ -54,9 +54,9 @@ memory:
 
 ## 管理与计费
 
-管理 API 按单元划分。控制台和 Studio 每次只连一个单元；Studio 的连接配置为每个单元留一条记录，所以切区域就是用导航栏底部的账号切换器，不必重新输入令牌。
+管理 API 按单元划分。Studio 每次只连一个单元；Studio 的连接配置为每个单元留一条记录，所以切区域就是用顶部命令栏里的连接切换器，不必重新输入令牌。
 
-计费靠扇出：对每个单元调 `/admin/api/usage`，再把结果加起来。用量有意不在单元之间复制——跨区域汇总就得对两本台账，而台账正是配额决策的依据。
+计费靠扇出：对每个单元调 `/admin/api/usage`（包含 Token、沙箱 CPU/内存/带宽、存储与微美元成本），再把结果加起来。用量有意不在单元之间复制——跨区域汇总就得对两本台账，而台账正是配额决策的依据。
 
 ## 在区域之间迁移用户
 

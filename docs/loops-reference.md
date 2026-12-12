@@ -21,7 +21,7 @@ function op(req: Record<string, unknown>) {
 }
 ```
 
-Blocking ops include `send`, `llm.chat`, `tools.run`, `api.*`, all `store.*`, all `shell.*`, `http.request`, the `mail.*` ops, `agent.*`, and `scheduler.*`. Fast ops like `inbox`, `log`, and `agent.info` run inline on the actor goroutine.
+Blocking ops include `send`, `llm.chat`, `llm.decide`, `llm.forward`, `tools.run`, all `store.*`, all `shell.*`, `http.request`, `search.web`, all `browser.*`, all `files.*`, the `mail.*` ops, `agent.*`, and `scheduler.*`. Fast ops like `inbox`, `log`, `tools.list`, `os.env`, `search.engines`, `openai.request`, and `agent.info` run inline on the actor goroutine.
 
 ### Message lifecycle
 
@@ -93,7 +93,7 @@ session.state.list()                  // { [key]: value } for this session
 
 Messages carry an `attachments` array of media part descriptors (`{ type, mime, handle, name }`) when the channel ingested media. Forward them unchanged into `llm.chat` or `session.send`; the runtime resolves blob handles (`"media:<sha256>"`) to bytes at the provider / channel boundary — raw media never enters the JS VM.
 
-`session.reply(t)` is the structured form of a reply: `tool_calls` (`{ id, name, args, arguments }`), `finish_reason` (`stop`, `tool_calls`, `length`, `content_filter`), `usage` and `reasoning` are carried to channels that can express them, and its text goes through the same safety and journal path as `session.send`. A result from `llm.forward` or `llm.chat` can be passed as it is: its `thinking` is read as the reply's reasoning, which only a channel configured to expose it sends. A tool call's `arguments` (the model's own raw JSON text) is sent in preference to its `args` object so exact provider formatting is preserved; set `arguments` to `null` or `undefined` on a call whose `args` you changed. At most one reply per turn; on a channel that cannot express tool calls, a reply carrying them fails rather than silently dropping them. A reply whose text egress safety refused is delivered with `finish_reason = "content_filter"`, no tool calls and no reasoning; its content is the profile's fallback text when it has one, otherwise empty.
+`session.reply(t)` is the structured form of a reply: `tool_calls` (`{ id, name, args, arguments }`), `finish_reason` (`stop`, `tool_calls`, `length`, `content_filter`), `usage` and `reasoning` are carried to channels that can express them, and its text goes through the same safety and journal path as `session.send`. A result from `llm.forward` or `llm.chat` can be passed as it is: its `thinking` is read as the reply's reasoning, which only a channel configured to expose it sends. A tool call's `arguments` (the model's own raw JSON text) is sent in preference to its `args` object so exact provider formatting is preserved; set `arguments` to `null` or `undefined` on a call whose `args` you changed. At most one reply per turn; on a channel that cannot express tool calls, a reply carrying them fails rather than silently dropping them. A reply whose text egress safety refused is delivered with `finish_reason = "content_filter"`, no tool calls, no reasoning, and empty `text` (if the profile configures a fallback text, that fallback is sent separately).
 
 `session.send_delta(text)` is for streaming answers. The engine relays fragments live only when the safety profile cannot drop egress; otherwise it holds them and releases the checked whole at end of turn. A loop that streams and also calls `session.reply` should let the reply carry the full text: the reply adds only what the fragments did not already carry, whether or not the client asked for a stream.
 
@@ -102,9 +102,10 @@ Messages carry an `attachments` array of media part descriptors (`{ type, mime, 
 #### `llm` — cap: `llm.chat`
 
 ```ts
-llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, usage, tool_calls }
+llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
 llm.stream(messages, opts?) -> Iterable<string>
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks }
+llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }     // strings and/or part objects
 llm.rerank(query, documents, opts?) -> { results } // results: [{ index, score }], 0-based
 
@@ -140,7 +141,7 @@ Video sources follow the ecosystem conventions — MiniMax `mm_file://<file_id>`
 
 For gemini, every media part is uploaded to the **Gemini Files API** (resumable upload) and referenced by URI — never inline base64. `data` (base64), `url`, and blob-store `handle` sources all work (urls are downloaded first); repeat uploads of identical bytes are deduped by content hash for the file's 48-hour lifetime, after which Google deletes it automatically. Anthropic/openai also accept `url` sources directly. `llm.stream` returns a standard ES6 iterable (`[Symbol.iterator]`, `next()`, `close()`, `return()`). Iterate it with `for (const delta of llm.stream(messages, opts))`; breaking early triggers `return()`, which closes the underlying stream cleanly (or call `iter.next()` and `iter.close()` manually). It yields text delta strings only — use `llm.chat` for usage and tool calls.
 
-**Multimodal embeddings** follow the Jina convention: `llm.embed` accepts a mixed array of strings and part objects, and batches carrying media serialize each item as a typed doc (`{"text"}`, `{"image"|"video"|"audio"|"pdf": url|base64}`) — the shape used by `jina-embeddings-v5-omni-small` (text, image, video, audio, and PDF in one vector space) and `jina-clip-v2`. Text-only batches stay plain strings, so any OpenAI-compatible `/embeddings` endpoint (OpenAI, Ollama, vLLM, TEI, OpenRouter) sees the exact historical request. Opts: `task` (`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`), `dimensions` (Matryoshka truncation), `merged: true` (fold all inputs into one embedding — a Jina content group; PDFs are single-input only). The Anthropic and Gemini providers have no embeddings API here and fail explicitly. `llm.rerank` requires a `provider: rerank` model entry speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere). `llm.embed` is token-metered when the agent declares a budget. The `gemini` provider (Interactions API) is non-streaming: `llm.stream` over it yields the full reply as a single delta.
+**Multimodal embeddings** follow the Jina convention: `llm.embed` accepts a mixed array of strings and part objects, and batches carrying media serialize each item as a typed doc (`{"text"}`, `{"image"|"video"|"audio"|"pdf": url|base64}`) — the shape used by `jina-embeddings-v5-omni-small` (text, image, video, audio, and PDF in one vector space) and `jina-clip-v2`. Text-only batches stay plain strings, so any OpenAI-compatible `/embeddings` endpoint (OpenAI, Ollama, vLLM, TEI, OpenRouter) sees the exact historical request. Opts: `task` (`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`), `dimensions` (Matryoshka truncation), `merged: true` (fold all inputs into one embedding — a Jina content group; PDFs are single-input only). The Anthropic and Gemini providers have no embeddings API here and fail explicitly. `llm.rerank` requires a `provider: rerank` model entry speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere). `provider: sandclave` also supports `llm.embed` via `embeddings_url`. `llm.embed` is token-metered when the agent declares a budget. The `gemini` provider (Interactions API) is non-streaming: `llm.stream` over it yields the full reply as a single delta.
 
 **Thinking content (response side).** Whatever reasoning content a provider sends is surfaced passively on the reply — `reply.thinking` is the human-readable text (empty string when none), `reply.thinking_blocks` the raw provider blocks (Anthropic `{type: "thinking", thinking, signature}` / `redacted_thinking`, Responses reasoning items, Gemini `thought` parts; null/undefined on Chat Completions, where reasoning is a bare string), and `usage.reasoning` counts thinking tokens where the provider reports them separately. Reasoning content presence is a per-provider, per-model-alias runtime property, not a contract: a serving config can bill reasoning tokens while withholding reasoning content from the stream entirely, so `usage.reasoning` is the reliable audit signal and an empty `reply.thinking` is not by itself a malfunction. The engine never asks for reasoning beyond what the thinking level already requests and never stores it — persistence is the loop's choice. For Anthropic multi-round tool use with thinking enabled, pass the blocks back verbatim on the assistant turn: `thinking_blocks: reply.thinking_blocks` (the Messages API rejects the continuation otherwise; other providers ignore the field).
 
@@ -159,8 +160,9 @@ const r2 = llm.embed(["trip to the beach", imgPart], { model: "omni", merged: tr
 #### `agent` — caps: `agent.send`, `agent.request`, `agent.spawn`
 
 ```ts
-agent.info() -> { name, session_id, address, model, instructions,
-                  history_budget, memory, shell, skills, capabilities,
+agent.info() -> { name, session_id, address, model, agent_model, instructions,
+                  instructions_append, history_budget, memory, shell, ssh,
+                  skills, capabilities,
                   memory.stores: { [name]: { backend, table, features, locality }, ... } }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
@@ -211,15 +213,15 @@ credential.get(name) -> { ok, name, value }           // allow-listed only
 #### `scheduler` — not capability-gated
 
 ```ts
-scheduler.every(interval) -> timer_id    // seconds; dies with session
-scheduler.after(delay) -> timer_id
-scheduler.cron(expr) -> timer_id          // cron subset (see below)
+scheduler.every(interval) -> { id }      // seconds
+scheduler.after(delay) -> { id }
+scheduler.cron(expr) -> { id }           // cron subset (see below)
 scheduler.cancel(timer_id)
 ```
 
 Timers enqueue a `Message{ type: "timer" }` into the owning session's mailbox — carrying `msg.payload.timer_id` so one session can tell its timers apart. They never invoke scripts from a timer goroutine, so each session VM stays single-threaded. `scheduler.cron` supports a **subset** of 5-field cron: `*/N * * * *` (every N minutes) and fixed minute/hour forms like `30 9 * * *`; the day-of-month, month, and weekday fields must be `*`, and a `*/N` minute cannot be paired with a fixed hour (a step cannot be anchored to one, so it would be silently dropped). Anything else is refused rather than reinterpreted — use `every`/`after` (or self-rescheduling) for richer schedules.
 
-These are *session-scoped* timers: they die with the session. **There is no `scheduler` capability** — the ops are handled in the actor's own switch and never pass through the capability gate, so any loop may register a timer whatever it declares. The gate covers the ops reachable through a handler map (`llm.*`, `memory`/`store.*`, `tools.*`, `api.*`, `shell.*`, `http.request`, `mail.*`, the `agent.*` addresses); a timer is a message the engine delivers, not an authority. A deployment-wide schedule declared in YAML (`every:`/`cron:` triggers) is engine infrastructure instead — fired by the engine with no capability involved and delivered as `Message{ type: "cron" }`, so a loop does not have to run a timer loop to be scheduled. Use `os.time()`/`os.date()` (UTC) when a loop needs to reason about the clock itself. Note also that timer state is in memory: a restart forgets every timer until its loop re-registers it.
+**There is no `scheduler` capability** — the ops are handled in the actor's own switch and never pass through the capability gate, so any loop may register a timer whatever it declares. The gate covers the ops reachable through a handler map (`llm.*`, `memory`/`store.*`, `tools.*`, `shell.*`, `http.request`, `search.*`, `browser.*`, `files.*`, `mail.*`, the `agent.*` addresses); a timer is a message the engine delivers, not an authority. A deployment-wide schedule declared in YAML (`every:`/`cron:` triggers) is engine infrastructure instead — fired by the engine with no capability involved and delivered as `Message{ type: "cron" }`, so a loop does not have to run a timer loop to be scheduled. Use `os.time()`/`os.date()` (UTC) when a loop needs to reason about the clock itself. When `runtime.persistence` is configured (or `topology: regional`), timers are persisted in the `scheduled_timers` SQL table and survive process restarts and idle unloads; otherwise they stay in memory only.
 
 #### `memory` and `store` — cap: `memory`
 
@@ -231,11 +233,12 @@ store.put(table, key, value, opts?)                     // opts: { ttl: seconds,
 store.get(table, key) -> { value, found }
 store.query(table, query) -> { records }
 store.delete(table, key)
+store.scopes(table) -> string[]                         // maintenance-only
 ```
 
 Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range", ... }`; vector queries take `{ kind: "vector", vector: [...], k: n }`. Passing a `vector` to a store whose backend lacks the `vector` feature is an explicit error, never a silent drop. Prefer `memory.write`/`memory.recall` for agent memory; use `store.*` only when you need raw table access.
 
-**Per-user scoping (private stores).** A channel-originated turn reads and writes only its own user scope, plus `service` rows (written by contexts with no tenant of their own: engine-fired work, unlinked handles, and agents that opted out with `inherit_user: false`) and `legacy` rows (written before this shipped — pre-upgrade history stays readable by every user of the agent and is never written again). Engine-fired contexts (`system`/`scheduler` provenance — nightly maintenance like the distiller) read every scope with scope-visible keys and write scope-explicitly; a maintenance session can enumerate a binding's user scopes via \`store.scopes\` (maintenance-only: channel and agent-hop sessions are denied). This is engine-enforced: no loop-code filtering. pool-bound stores (`pool: <name>`) are governed by tenancy grants instead, and a private store may opt back into one pool per agent with `scope: agent`.
+**Per-user scoping (private stores).** A channel-originated turn reads and writes only its own user scope, plus `service` rows (written by contexts with no tenant of their own: engine-fired work, unlinked handles, and agents that opted out with `inherit_user: false`) and `legacy` rows (written before this shipped — pre-upgrade history stays readable by every user of the agent and is never written again). Engine-fired contexts (`system`/`scheduler` provenance — nightly maintenance like the distiller) read every scope with scope-visible keys and write scope-explicitly; a maintenance session can enumerate a binding's user scopes via `store.scopes` (maintenance-only: channel and agent-hop sessions are denied). This is engine-enforced: no loop-code filtering. pool-bound stores (`pool: <name>`) are governed by tenancy grants instead, and a private store may opt back into one pool per agent with `scope: agent`.
 
 #### `tools` — cap: `tools`
 
@@ -271,17 +274,18 @@ If a tool declares `needs_confirm: true`, the runtime mints a single-use approva
 #### `shell` — cap: `shell.exec`
 
 ```ts
-shell.run(cmd, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
-                             project, environment, changed, deleted, conflicts, skipped }
-shell.start(cmd, opts?) -> { id, state: "running", ... }     // result arrives in the inbox
-shell.status(job_id)    -> job
-shell.cancel(job_id)    -> job
+shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
+                              project, environment, changed, deleted, conflicts, skipped }
+shell.start(cmd, opts?)  -> { id, state: "running", ... }     // result arrives in the inbox
+shell.status(job_id)     -> job
+shell.cancel(job_id)     -> job
+shell.packages(opts?)    -> { ok, provider, cached, entries }
 
-// opts: { project: "site", environment: "python", workdir: "app",
-//         env: { KEY: "val" }, timeout: 120 }                 // timeout in seconds
+// opts: { project: "site", environment: "python", packages: ["jq"],
+//         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout in seconds
 ```
 
-**A sandbox shell is not a thing that exists.** `shell.run` is one command in an ephemeral sandbox ([gVisor](https://gvisor.dev) `runsc` or [microsandbox](https://github.com/superradcompany/microsandbox) `msb`), started for that command and destroyed after it. The sandbox gets two things: a declared **environment** as its toolchain root, and one **project** from the files store mounted read-write at `/workspace`, where the command starts. Temporary state outside `/workspace` is discarded. There is no network. When the command ends, the engine compares the project directory with what it put there and writes the difference back to the project's working tree — the same tree `files.*` reads and writes. The loop decides when to `files.commit`.
+**A sandbox shell is not a thing that exists.** `shell.run` is one command in an ephemeral sandbox ([gVisor](https://gvisor.dev) `runsc`, [microsandbox](https://github.com/superradcompany/microsandbox) `msb`, or a remote `sandclave worker` via `runtime.sandbox.provider: remote`), started for that command and destroyed after it. The sandbox gets a declared **environment** (plus optional Nix/`nova-nix` declarative `packages` when configured) as its toolchain root, and one **project** from the files store mounted read-write at `/workspace`, where the command starts. Temporary state outside `/workspace` is discarded. Network access defaults to `none` (and when `network: public` is enabled, outbound traffic is governed by unified `net` ACLs and daily bandwidth caps). When the command ends, the engine compares the project directory with what it put there and writes the difference back to the project's working tree — the same tree `files.*` reads and writes (in remote execution, cancellation suppresses write-back). The loop decides when to `files.commit`.
 
 So the rules for a loop are short:
 
@@ -291,11 +295,12 @@ So the rules for a loop are short:
 - **Write-back never overwrites a newer file.** A path the job changed that someone else changed while it ran keeps the store's version and is listed in `conflicts`. Paths that could not be stored (larger than the per-file limit, over the job's write-back limits, a symbolic link) are listed in `skipped` with the reason, and removed from the directory so it never holds something the store does not.
 - **Any instance can run the next command.** The project directory on an instance is only a cache of the files store.
 
-Settings layer: the call's `opts` override the project's `.sandclave/shell.yaml`, which overrides the agent's shell profile. The environment must be one the deployment declares; the time limit is capped by `runtime.sandbox.max_timeout`. A project's manifest may set `environment`, `env`, `workdir`, `timeout` and `ignore`, and nothing else:
+Settings layer: the call's `opts` override the project's `.sandclave/shell.yaml`, which overrides the agent's shell profile. The environment must be one the deployment declares; the time limit is capped by `runtime.sandbox.max_timeout`. A project's manifest may set `environment`, `packages`, `env`, `workdir`, `timeout` and `ignore`, and nothing else:
 
 ```yaml
 # .sandclave/shell.yaml, in the project's working tree
 environment: node
+packages: ["jq"]
 env: { NODE_ENV: test }
 workdir: app
 timeout: 120s
@@ -322,19 +327,40 @@ ssh.close(id)                -> true
 
 Loops that want to expose SSH, web search, browser automation, or HTTP fetch to the model declare explicit `tool.def(...)` tools over `ssh.*`, `search.*` (`net.search`), `browser.*` (`net.browser`), or `http.request` (`net.http`), or configure declarative `tools.http` / `mcp` tools. Unified `net` ACLs govern HTTP, Playwright `browser.*`, sandbox shell egress, and SSH at dial/navigation time.
 
+#### `search` — cap: `net.search`
+
+```ts
+search.engines() -> [{ id, name, provider, enabled }]
+search.web(query, opts?) -> { ok, engine, query, results }
+// opts: { engine?, count?, time_range?, categories?, language? }
+```
+
+#### `browser` — cap: `net.browser`
+
+```ts
+browser.open(opts?) -> { id, url }
+browser.goto(id, url, opts?) -> { url, title, status }
+browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.press(id, key) / browser.wait_for(id, selector, opts?)
+browser.content(id, opts?) -> { html, text, url, title }
+browser.screenshot(id, opts?) -> { handle, mime, bytes, saved? } // save_to -> session scratch
+browser.eval(id, js) -> value
+browser.close(id) -> true
+```
+
 #### `http` and `os` — cap: `net.http`
 
 ```ts
-http.request(opts) -> { ok, status, headers, body, truncated? }
+http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
 http.get(url, opts?)
 http.post(url, body, opts?)
 
 // opts: { method, url, headers, body, json, query, timeout, auth,
-//         save_to: "name" }  // body also lands in this session's files scratch
+//         save_to: "name", idempotency_key: "..." }
 // auth: { service: "..." } resolves a stored credential at request time.
 
-os.env(name) -> string | null | undefined
-os.time() -> number                        // Unix seconds (UTC)
+os.env(name) -> string                    // "" if unset; errors in hosted/cell mode
+os.time() -> number                       // Unix seconds (UTC)
 os.date([format,] time?) -> DateFields | string // UTC; object unless a format is given
 ```
 
@@ -344,18 +370,24 @@ os.date([format,] time?) -> DateFields | string // UTC; object unless a format i
 
 ```ts
 files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
-files.read(project, path) -> { ok, entry }        // entry: { path, handle, size, mime, ts, revision }
+files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
+files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.patch(project, path, opts) -> { ok, entry }
 files.list(project, prefix?) -> { ok, entries }
-files.projects() -> { ok, projects }              // the projects in this turn's scope
+files.projects() -> string[]                       // the projects in this turn's scope
 files.delete(project, path) -> { ok: true }
 files.commit(project, { ref: "main", message }?) -> { ok, commit } // snapshot; parent chain = history
 files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: [{ path, handle, size }] }
-files.scratch.put(name, content | { data, mime? }) -> { ok, entry }
-files.scratch.read(name) -> { ok, entry }
+files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
+files.scratch.meta(name) -> { ok, entry }
+files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.patch(name, opts) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
-A **user-scoped file store**: named project trees whose scope is resolved by the engine from the turn's identity (`user:<uuid>` for channel-originated turns and for delegated turns that inherited a tenant, `agent:<name>` otherwise) — a loop can never name another scope. Bytes live in the content-addressed blob store (`files:` config; local filesystem or S3-compatible — unchanged files dedupe across snapshots for free); snapshot metadata (working tree, commits, refs, scratch) lives in the runtime store's `files_meta` table, engine-owned and inspectable with plain SQL. Versioning is **engine-native snapshots, not a git server**: a commit records the full tree (path → handle) with a parent pointer and message, and moves a named ref; checkout resolves a ref or a commit id. Raw bytes never cross the script bridge — `put` takes utf-8 content or base64 `data`, `read` returns the handle + metadata, and materialization is engine-side: shell spawn checkout, `scratch_mount`, or `save_to` from `http.request` / `tools.http` / `browser.screenshot`. Scratch is per-session (keyed by the calling session, not user), TTL'd by `files.scratch_ttl` (default 24h, lazy expiry on read + boot sweep). One `files` capability gates the whole family; it is not in the default set — declare it explicitly. With the store disabled at boot (e.g. unresolvable S3 credentials) every op fails honestly.
+A **user-scoped file store**: named project trees whose scope is resolved by the engine from the turn's identity (`user:<uuid>` for channel-originated turns and for delegated turns that inherited a tenant, `agent:<name>` otherwise) — a loop can never name another scope. Bytes live in the content-addressed blob store (`files:` config; local filesystem or S3-compatible — unchanged files dedupe across snapshots for free); snapshot metadata (working tree, commits, refs, scratch) lives in the runtime store's `files_meta` table, engine-owned and inspectable with plain SQL. Versioning is **engine-native snapshots, not a git server**: a commit records the full tree (path → handle) with a parent pointer and message, and moves a named ref; checkout resolves a ref or a commit id. `files.meta` / `files.scratch.meta` return only the handle + metadata, `files.read` / `files.scratch.read` return bounded UTF-8 text (or line ranges via `opts`), and binary materialization is engine-side: shell spawn checkout, `scratch_mount`, or `save_to` from `http.request` / `tools.http` / `browser.screenshot`. Scratch is per-session (keyed by the calling session, not user), TTL'd by `files.scratch_ttl` (default 24h, lazy expiry on read + boot sweep). One `files` capability gates the whole family; it is not in the default set — declare it explicitly. With the store disabled at boot (e.g. unresolvable S3 credentials) every op fails honestly.
 
 #### `mail` — cap: `net.mail`
 
@@ -367,8 +399,8 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 // connects over implicit TLS; bodies capped at 256 KiB (truncated with a marker)
 
 mail.smtp_send(opts) -> { ok, sent }
-// opts: { host, port: 465, user, from, to: [...], subject, text_body, auth }
-// port 465 = implicit TLS; 587/25 = STARTTLS
+// opts: { host, port: 465, user, from, to: [...], subject, text_body (or body), auth }
+// port 465 = implicit TLS; 587/25 = STARTTLS; sent is the recipient count
 ```
 
 Like `http.request`, `auth: { service: "..." }` names a stored credential resolved by Go at call time — the password never crosses the script bridge. Host, port, and username come from the loop (typically via `os.env`), so no secret sits in script source. `net.mail` is not in the default capability set; the agent must declare it.
@@ -386,10 +418,11 @@ time.sleep(seconds)        // yields to Go timer; never blocks an OS thread
 Support chunks are evaluated into the session state before the loop plugin. They can define globals that the loop or other support chunks read. For example, to replace the default recall strategy, shadow `plugin:recency` with a file in `plugins/recency.ts` that defines `memory_recall_handler(query, opts)`.
 
 ```ts
+// af-prelude-version: 2
 // plugins/recency.ts (shadow example)
 function memory_recall_handler(query: Record<string, unknown>, opts?: Record<string, unknown>) {
   const info = agent.info();
-  const storeName = (info.memory && info.memory.stores.dialogue) || "dialogue";
+  const storeName = (info.memory && info.memory.stores && info.memory.stores.dialogue) ? "dialogue" : "dialogue";
   const res = store.query(storeName, { kind: "all" });
   return res.records || [];
 }
@@ -413,7 +446,7 @@ The bridge throws `Error` values unwrapped from Go responses so stack traces poi
 
 ### Confirmation and permissions
 
-Tools and shell builtins can declare `needs_confirm`. When confirmation is required, the runtime creates a single-use approval record bound to the session, workspace, eligible approver, action revision, normalized arguments, and destination, asks the user (or streams a redacted approval prompt to Studio), and atomically consumes that approval for one execution; scripts cannot pass `confirmed: true`. Use `opts.idempotency_key` on side-effecting calls to reconcile or replay uncertain outcomes cleanly. Your loop sees only the final result, so in most cases you do not need to handle confirmation manually.
+Tools can declare `needs_confirm`. When confirmation is required, the runtime creates a single-use approval record bound to the session, workspace, eligible approver, action revision, normalized arguments, and destination, asks the user (or streams a redacted approval prompt to Studio), and atomically consumes that approval for one execution; scripts cannot pass `confirmed: true`. Use `opts.idempotency_key` on side-effecting calls to reconcile or replay uncertain outcomes cleanly. Your loop sees only the final result, so in most cases you do not need to handle confirmation manually.
 
 ### Restrictions and caveats
 
@@ -421,7 +454,7 @@ Tools and shell builtins can declare `needs_confirm`. When confirmation is requi
 - The standard library is QuickJS-NG's ES2023+ ECMAScript runtime (`Object`, `Array`, `Map`, `Set`, `JSON`, `RegExp`, `Math`, `Date`, `Proxy`, `Reflect`, `BigInt`, `Promise` without an event loop, and typed arrays). Node/browser APIs (`require`, `fs`, `process`, `fetch`, `setTimeout`, `setInterval`) are not available, and neither is a host `os` library: the prelude provides only `os.env`, `os.time`, and `os.date` (all UTC — there is no local timezone in the sandbox).
 - Raw network access from scripts is only through `http.request`, `search.*`, `browser.*`, and the `mail.*` ops. There is no socket library. HTTP, browser, sandbox shell, and SSH paths obey the unified `net` ACL policy (blocking private, loopback, link-local, and reserved destinations by default unless configured otherwise); `mail.*` still dials whatever host the loop names.
 - All values crossing the bridge are JSON-encoded. Objects and arrays must be serializable; functions and symbols cannot cross.
-- Plugins are hot-reloadable: the reload watcher always runs (`runtime.reload.watch` has no effect). An edit to a loop file or an instructions file restarts the session VM from scratch on the next turn; an edit to the file behind `gateway.route` rebuilds the router's state between messages (routing runs there, not in a session), and an edit to a shadowed support chunk restarts every live session, which is where the new chunk is loaded. None of them needs a process restart, and none of them is applied if the new version does not compile — the version already running stays in place.
+- Plugins are hot-reloadable: an edit to a loop file (including multi-file loop bundles like `./loops/my-agent` with relative or ES `import`s) or an instructions file restarts the session VM from scratch on the next turn; an edit to the file behind `gateway.route` rebuilds the router's state between messages (routing runs there, not in a session), and an edit to a shadowed support chunk restarts every live session, which is where the new chunk is loaded. None of them needs a process restart, and none of them is applied if the new version does not compile — the version already running stays in place.
 
 ### Practical examples
 

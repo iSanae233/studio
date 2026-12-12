@@ -59,8 +59,8 @@ memory:
 | `sqlite` | One instance, no server. Key-value, full-text and brute-force vector search. | `path`, `vector_scan_limit` |
 | `postgres` | A shared server. Key-value and full-text; vectors too when pgvector is installed. | `url`, `dim` |
 | `pgvector` | PostgreSQL vector search (kept for compatibility; `postgres` covers it). | `url`, `dim` |
-| `redis` | Fast shared key-value, no search. | `url` |
-| `redisvector` | Redis Stack: key-value plus vector search. | `url`, `dim` |
+| `redis` | Fast shared key-value, no search. | `url`, `sentinel_master`, `sentinel_addrs`, `username`, `password`, `sentinel_username`, `sentinel_password`, `db` |
+| `redisvector` | Redis Stack: key-value plus vector search. | `url`, `dim`, `sentinel_master`, `sentinel_addrs`, `username`, `password`, `sentinel_username`, `sentinel_password`, `db` |
 | `qdrant` | Vector search at scale. | `url`, `api_key`, `collection`, `dim`, `distance`, `timeout` |
 | `volatile` | Process memory: fast, lost on restart, shared by every session. | `max_entries` |
 
@@ -112,7 +112,7 @@ bound to a physical table on a backend.
 The built-in plugins look for three store names:
 
 - **`dialogue`** gets `turn` records and is what `memory.recall` reads by default.
-- **`facts`** gets `fact` records. Search it with `kind = "text"` and `store = "facts"`.
+- **`facts`** gets `fact` records. Search it with `kind: "text"` and `store: "facts"`.
 - **`semantic`** is what semantic recall searches; without one it searches `dialogue`.
 
 ### Recall
@@ -215,7 +215,7 @@ search on `facts`. Time bounds are RFC3339 strings.
 ### Raw tables
 
 `store.put`, `store.get`, `store.query` and `store.delete` work on a store by
-name with no routing or embedding. They are covered in [Script loops](loops.md#memory).
+name with no routing or embedding. They are covered in [Script loops](loops.md#raw-stores).
 
 ## Isolation
 
@@ -274,7 +274,7 @@ The screen uses these admin routes:
 | --- | --- |
 | `GET /admin/api/studio/memory` | Backends (secrets as references or masked URLs), profiles, what uses each, and the providers, models and plugins an editor can offer. |
 | `POST /admin/api/studio/memory/validate` | Dry run of a profile or backend draft. |
-| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `/backends` | Create, replace or remove one. Names are immutable. |
+| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `.../backends/{name}` | Create, replace or remove a profile or backend. Names are immutable; backend mutations are host-only (not available inside virtual cells). |
 
 ## Recipes
 
@@ -340,5 +340,5 @@ profiles:
 | `invalid retention "soon"` | Use `ms`, `s`, `m`, `h`, `d` units or `forever`. |
 | `... volatile backend ... grows without bound` | Set `max_entries` on the backend or a `retention` on the store. |
 | `regional topology: ... instance-local` | Move the store to a shared backend, or set `locality_ok: true` if losing it is acceptable. |
-| `recall plugin:semantic needs an embed model` (Studio) | Choose an embed model on the profile. |
+| `recall plugin:semantic needs an embed model to embed the query` (Studio) | Choose an embed model on the profile. |
 | `a postgres backend needs a URL` (Studio) | Fill in the URL, or a `${VAR}` / `cred:` reference to it. |

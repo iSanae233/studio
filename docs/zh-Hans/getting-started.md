@@ -4,7 +4,7 @@
 
 ## 它是什么
 
-Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具、能执行 Shell 命令、能调度后台任务、能与其他智能体对话，也能通过 Webhook、Telegram、QQ、飞书/Lark、企业微信、Discord、Slack、邮件以及 OpenAI 兼容客户端为用户提供服务。每个智能体都在 YAML 中声明式定义；默认行为之外的一切都来自可热重载的 TypeScript/JS 插件，这些插件挂接在核心暴露的版本化接口上。
+Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具、能执行 Shell 命令、能调度后台任务、能与其他智能体对话，也能通过 Webhook、`ghhook`、`bridge`、Telegram、QQ、飞书/Lark、企业微信、Discord、Slack、邮件以及 OpenAI 兼容客户端为用户提供服务。每个智能体都在 YAML 中声明式定义；默认行为之外的一切都来自可热重载的 TypeScript/JS 插件，这些插件挂接在核心暴露的版本化接口上。
 
 ## 设计原则
 
@@ -27,7 +27,7 @@ Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具�
 
 - **核心与并发**：每个会话一个 actor（`CGO_ENABLED=0`），基于 `wazero` 运行的 `QuickJS-NG` 脚本循环、定时触发器、预算与安全过滤器以及指标收集。
 - **存储与向量检索**：支持 SQLite、Redis 和 PostgreSQL 键值/文档存储与内存易失存储；向量检索支持 pgvector、Qdrant、Redis Stack/RediSearch、PostgreSQL (`vector`) 与 SQLite。
-- **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions 与 `rerank`；支持 MCP（stdio / Streamable HTTP）、声明式 HTTP 工具、脚本工具（`tool.def`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力。
+- **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions、决策模型提供商（`openai-decisions`、`gemini-decisions`、`systemone`，供 `llm.decide()` 使用）与 `rerank`；支持 MCP（沙箱化 stdio / Streamable HTTP）、声明式 HTTP 工具、脚本工具（`tool.def`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力与声明式 Nix 包管理（`shell.packages()`，Windows 原生 `nova-nix`）。
 - **渠道与接入**：支持 Webhook（同步/异步）、GitHub Webhook（`ghhook`）、Telegram、QQ 机器人、飞书/Lark、企业微信、Discord、Slack、邮件（IMAP/SMTP）、`openai` 与 HMAC 签名的 `bridge` 适配器，共享同一监听端口。
 - **运维与多租户**：统一的媒体与文件快照存储、身份与用户配额层、租户共享记忆池、加密凭据存储、仅追加日志平面、带单作业隔离网络栈的分布式远程沙箱执行节点（`sandclave worker`）、区域集群模式以及无头 Studio 管理 API（`/admin/api/`）。
 
@@ -62,7 +62,7 @@ go vet ./...
 ./sandclave validate             # 加载配置并编译每个循环
 ./sandclave doctor               # 离线检查：循环、凭据、模型、渠道
 ./sandclave doctor -online      # 同时连接存储和后端（regional 下的默认行为）
-./sandclave                      # 运行；先查找 sandclave.yaml，再查找 config.yaml
+./sandclave                      # 运行；依次查找 system.yaml（配置目录）、sandclave.yaml、config.yaml
 ```
 
 ### 验证安装
@@ -150,21 +150,21 @@ curl -X POST localhost:8080/webhook/ -d '{"from":"alice","text":"hello"}'   # �
 
 ### 或者从场景开始
 
-Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples) 下提供了完整的示例部署：每个都有配置、TypeScript 循环、人格提示词、`.env.example` 以及一份 README。挑最接近你需要的那份复制走，或让运行时二进制直接指向它：
+Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tree/main/examples) 下提供了完整的示例部署：每个都有配置、TypeScript 循环、人格提示词、`.env.example` 以及一份 README。挑最接近你需要的那份复制走，或让运行时二进制直接指向它：
 
 | 场景 | 展示内容 |
 | --- | --- |
-| [`qq-group-bot-fts`](https://github.com/sandclave/sandclave-studio/tree/main/examples/qq-group-bot-fts) | QQ 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
-| [`qq-group-bot-vec`](https://github.com/sandclave/sandclave-studio/tree/main/examples/qq-group-bot-vec) | QQ 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
-| [`telegram-group-bot-fts`](https://github.com/sandclave/sandclave-studio/tree/main/examples/telegram-group-bot-fts) | Telegram 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
-| [`telegram-group-bot-vec`](https://github.com/sandclave/sandclave-studio/tree/main/examples/telegram-group-bot-vec) | Telegram 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
+| [`qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts) | QQ 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
+| [`qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec) | QQ 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
+| [`telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts) | Telegram 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
+| [`telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec) | Telegram 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
 
 ```
 ./sandclave validate -config examples/qq-group-bot-fts/sandclave.yaml
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-在构建器中创建智能体时，Studio 的 **新建智能体** 对话框会提供同样四个起始模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**。
+在构建器中创建智能体时，Studio 的 **新建智能体** 对话框会提供同样四个起始模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**；**项目工作台** 则支持编辑多文件循环包和查看实时项目/循环拓扑。
 
 ### 接入真实模型
 
@@ -173,7 +173,7 @@ Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/sandclave-
 ```
 models:
   default:
-    provider: openai          # API 形态：sandclave | anthropic | openai | openai-responses | gemini | rerank
+    provider: openai          # API 形态：sandclave | anthropic | openai | openai-responses | gemini | openai-decisions | gemini-decisions | systemone | rerank
     model: gpt-4o
     base_url: http://127.0.0.1:11434/v1   # Ollama / vLLM / LiteLLM / OpenRouter
     api_key: ${OPENAI_API_KEY}
@@ -181,4 +181,4 @@ models:
     server_tools: []          # 提供商原生工具（gemini：google_search；openai-responses：web_search）
 ```
 
-`provider` 选择请求/响应格式，`base_url` 选择主机。无需密钥的本地端点（Ollama）可以留空 `api_key` —— `gemini` 例外，它的客户端没密钥就构建不出来。`thinking` 设置模型的默认思考档位 —— 一套与提供商无关的词汇（`off` | `low` | `medium` | `high` | `xhigh` | `max`），运行时会把它映射到各家原生的参数：Anthropic 的 `budget_tokens`、OpenAI 的 `reasoning_effort`，或 Gemini 的 `thinking_level`（外加 `thinking_summaries`，它负责要求返回思考摘要）。留空则什么都不发，由提供商用自己的默认值；每次调用可通过 `llm.chat` 的 `opts.thinking` 覆盖。Gemini 的 SDK 带来两个限制：请求里没有低于 `minimal` 的档位，所以 `off` 映射成 `minimal` 而不是关掉思考；它的生成配置也没有 temperature 字段，因此那里会按名称拒绝 `llm.chat{temperature=...}`。`server_tools` 列出在提供商补全内部运行的服务器端原生工具 —— 运行时只注入原生工具条目，不附带客户端 schema。
+`provider` 选择请求/响应格式，`base_url` 选择主机。无需密钥的本地端点（Ollama）可以留空 `api_key` —— `gemini` 例外，它的客户端没密钥就构建不出来。`thinking` 设置模型的默认思考档位 —— 一套与提供商无关的词汇（`off` | `low` | `medium` | `high` | `xhigh` | `max`），运行时会把它映射到各家原生的参数：Anthropic 的 `budget_tokens`、OpenAI 的 `reasoning_effort`，或 Gemini 的 `thinking_level`（外加 `thinking_summaries`，它负责要求返回思考摘要）。留空则什么都不发，由提供商用自己的默认值；每次调用可通过 `llm.chat` 的 `opts.thinking` 覆盖。Gemini 的 SDK 带来两个限制：请求里没有低于 `minimal` 的档位，所以 `off` 映射成 `minimal` 而不是关掉思考；它的生成配置也没有 temperature 字段，因此那里会按名称拒绝 `llm.chat(messages, { temperature: ... })`。`server_tools` 列出在提供商补全内部运行的服务器端原生工具 —— 运行时只注入原生工具条目，不附带客户端 schema。

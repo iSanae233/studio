@@ -52,8 +52,8 @@ memory:
 | `sqlite` | 单实例，无需服务器。键值、全文检索和暴力向量检索。 | `path`、`vector_scan_limit` |
 | `postgres` | 共享服务器。键值和全文检索；装了 pgvector 也能做向量。 | `url`、`dim` |
 | `pgvector` | PostgreSQL 向量检索（为兼容保留；`postgres` 已覆盖）。 | `url`、`dim` |
-| `redis` | 快速共享键值，无检索。 | `url` |
-| `redisvector` | Redis Stack：键值加向量检索。 | `url`、`dim` |
+| `redis` | 快速共享键值，无检索。 | `url`、`sentinel_master`、`sentinel_addrs`、`username`、`password`、`sentinel_username`、`sentinel_password`、`db` |
+| `redisvector` | Redis Stack：键值加向量检索。 | `url`、`dim`、`sentinel_master`、`sentinel_addrs`、`username`、`password`、`sentinel_username`、`sentinel_password`、`db` |
 | `qdrant` | 大规模向量检索。 | `url`、`api_key`、`collection`、`dim`、`distance`、`timeout` |
 | `volatile` | 进程内存：快，重启即丢，所有会话共享。 | `max_entries` |
 
@@ -96,7 +96,7 @@ profiles:
 内置插件会找三个存储区名字：
 
 - **`dialogue`** 存 `turn` 记录，也是 `memory.recall` 默认读的地方。
-- **`facts`** 存 `fact` 记录。用 `kind = "text"` 和 `store = "facts"` 检索。
+- **`facts`** 存 `fact` 记录。用 `kind: "text"` 和 `store: "facts"` 检索。
 - **`semantic`** 是语义召回的检索目标；没有它就在 `dialogue` 里检索。
 
 ### 召回
@@ -186,7 +186,7 @@ memory.recall({ text: msg.text, k: 5 });                         // 语义召回
 
 ### 原始表
 
-`store.put`、`store.get`、`store.query` 和 `store.delete` 按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](loops.md#memory)。
+`store.put`、`store.get`、`store.query` 和 `store.delete` 按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](loops.md#raw-stores)。
 
 ## 隔离
 
@@ -220,7 +220,7 @@ memory.recall({ text: msg.text, k: 5 });                         // 语义召回
 | --- | --- |
 | `GET /admin/api/studio/memory` | 后端（密钥以引用或打码 URL 呈现）、方案、各自被谁使用，以及编辑器可选的提供商、模型和插件。 |
 | `POST /admin/api/studio/memory/validate` | 对方案或后端草稿做一次试运行。 |
-| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `/backends` | 创建一个、替换一个或删除一个。名称不可更改。 |
+| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `.../backends/{name}` | 创建、替换或删除方案或后端。名称不可更改；后端变更仅限宿主实例（虚拟单元内不可用）。 |
 
 ## 配方
 
@@ -282,5 +282,5 @@ profiles:
 | `invalid retention "soon"` | 用 `ms`、`s`、`m`、`h`、`d` 单位，或 `forever`。 |
 | `... volatile backend ... grows without bound` | 在后端上设 `max_entries`，或在存储区上设 `retention`。 |
 | `regional topology: ... instance-local` | 把存储区挪到共享后端；如果丢了也能接受，就设 `locality_ok: true`。 |
-| `recall plugin:semantic needs an embed model`（Studio） | 在方案上选一个嵌入模型。 |
+| `recall plugin:semantic needs an embed model to embed the query`（Studio） | 在方案上选一个嵌入模型。 |
 | `a postgres backend needs a URL`（Studio） | 填上 URL，或填指向它的 `${VAR}` / `cred:` 引用。 |

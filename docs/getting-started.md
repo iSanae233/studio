@@ -4,7 +4,7 @@ A pure-Go, single-binary, self-hosted LLM agent runtime with embedded TypeScript
 
 ## What it is
 
-Sandclave runs LLM-powered agents that can remember, use tools, execute shell commands, schedule background work, talk to other agents, and serve users through webhooks, Telegram, QQ, Feishu/Lark, WeCom, Discord, Slack, Email, and OpenAI-compatible clients. Every agent is defined declaratively in YAML; all behavior beyond the defaults comes from hot-reloadable TypeScript/JS plugins that hook into versioned interfaces exposed by the core.
+Sandclave runs LLM-powered agents that can remember, use tools, execute shell commands, schedule background work, talk to other agents, and serve users through webhooks, `ghhook`, `bridge`, Telegram, QQ, Feishu/Lark, WeCom, Discord, Slack, Email, and OpenAI-compatible clients. Every agent is defined declaratively in YAML; all behavior beyond the defaults comes from hot-reloadable TypeScript/JS plugins that hook into versioned interfaces exposed by the core.
 
 ## Design principles
 
@@ -27,7 +27,7 @@ Sandclave runs LLM-powered agents that can remember, use tools, execute shell co
 
 - **Core & concurrency**: Actor-per-session runtime (`CGO_ENABLED=0`), embedded `QuickJS-NG` (over `wazero`) loops, scheduler triggers, budgets, safety filters, and Prometheus-style metrics.
 - **Storage & vector search**: SQLite, Redis, and PostgreSQL for key/value and document rows, an in-memory volatile store, and vector search across pgvector, Qdrant, Redis Stack/RediSearch, PostgreSQL (`vector`), or SQLite.
-- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, and `rerank` providers; MCP (stdio / Streamable HTTP), declarative HTTP tools, script-declared tools (`tool.def`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs.
+- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, decision providers (`openai-decisions`, `gemini-decisions`, `systemone` for `llm.decide()`), and `rerank` providers; MCP (sandboxed stdio / Streamable HTTP), declarative HTTP tools, script-declared tools (`tool.def`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs and declarative Nix packages (`shell.packages()`, `nova-nix` on Windows).
 - **Channels & delivery**: Webhook (sync/async), GitHub webhooks (`ghhook`), Telegram, QQ Bot, Feishu/Lark, WeCom, Discord, Slack, Email (IMAP/SMTP), `openai` Chat Completions, and HMAC-signed `bridge` adapters sharing one listener.
 - **Operations & tenancy**: Unified media/files store with snapshot versioning, user/group identity and quota layers, encrypted credentials, append-only log plane, disaggregated remote workers (`sandclave worker`) with isolated per-job netstack, regional fleet mode, and the headless Studio Admin API (`/admin/api/`).
 
@@ -62,7 +62,7 @@ Cross-compiling works natively with Go's standard environment variables (for exa
 ./sandclave validate             # load the config and compile every loop
 ./sandclave doctor               # offline checks: loops, credentials, models, channels
 ./sandclave doctor -online      # also reach the stores and backends (default for regional)
-./sandclave                      # run; discovers sandclave.yaml, then config.yaml
+./sandclave                      # run; discovers system.yaml (config dir), sandclave.yaml, then config.yaml
 ```
 
 ### Verify the install
@@ -150,21 +150,21 @@ For an LLM-backed bot, point a real model at it (next block) and set an agent's 
 
 ### Or start from a scenario
 
-Sandclave Studio hosts complete sample deployments under [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples): a config, its TypeScript loop, persona prompt, `.env.example` and a README each. Copy the one closest to what you want, or point the runtime binary at it:
+Sandclave Studio hosts complete sample deployments under [`examples/`](https://github.com/sandclave/studio/tree/main/examples): a config, its TypeScript loop, persona prompt, `.env.example` and a README each. Copy the one closest to what you want, or point the runtime binary at it:
 
 | Scenario | What it shows |
 | --- | --- |
-| [`qq-group-bot-fts`](https://github.com/sandclave/sandclave-studio/tree/main/examples/qq-group-bot-fts) | QQ Group Chatbot (FTS5): SQLite FTS5 keyword recall (`plugin:recency`), shared per-group context, proactive `[NO_REPLY]` participation, Doubao search, and `fetch` |
-| [`qq-group-bot-vec`](https://github.com/sandclave/sandclave-studio/tree/main/examples/qq-group-bot-vec) | QQ Group Chatbot (Embedding): `bge-m3` SQLite vector semantic recall (`plugin:semantic`), shared per-group context, proactive `[NO_REPLY]` participation, Doubao search, and `fetch` |
-| [`telegram-group-bot-fts`](https://github.com/sandclave/sandclave-studio/tree/main/examples/telegram-group-bot-fts) | Telegram Group Chatbot (FTS5): SQLite FTS5 keyword recall (`plugin:recency`), shared per-group context, proactive `[NO_REPLY]` participation, Google/X search, `fetch`, and `browser` |
-| [`telegram-group-bot-vec`](https://github.com/sandclave/sandclave-studio/tree/main/examples/telegram-group-bot-vec) | Telegram Group Chatbot (Embedding): `bge-m3` SQLite vector semantic recall (`plugin:semantic`), shared per-group context, proactive `[NO_REPLY]` participation, Google/X search, `fetch`, and `browser` |
+| [`qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts) | QQ Group Chatbot (FTS5): SQLite FTS5 keyword recall (`plugin:recency`), shared per-group context, proactive `[NO_REPLY]` participation, Doubao search, and `fetch` |
+| [`qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec) | QQ Group Chatbot (Embedding): `bge-m3` SQLite vector semantic recall (`plugin:semantic`), shared per-group context, proactive `[NO_REPLY]` participation, Doubao search, and `fetch` |
+| [`telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts) | Telegram Group Chatbot (FTS5): SQLite FTS5 keyword recall (`plugin:recency`), shared per-group context, proactive `[NO_REPLY]` participation, Google/X search, `fetch`, and `browser` |
+| [`telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec) | Telegram Group Chatbot (Embedding): `bge-m3` SQLite vector semantic recall (`plugin:semantic`), shared per-group context, proactive `[NO_REPLY]` participation, Google/X search, `fetch`, and `browser` |
 
 ```
 ./sandclave validate -config examples/qq-group-bot-fts/sandclave.yaml
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in the builder.
+Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in the builder, and the **Projects** workbench lets you edit multi-file loop bundles and inspect live Project/Loop topologies.
 
 ### Connect a real model
 
@@ -173,7 +173,7 @@ Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot
 ```
 models:
   default:
-    provider: openai          # API shape: sandclave | anthropic | openai | openai-responses | gemini | rerank
+    provider: openai          # API shape: sandclave | anthropic | openai | openai-responses | gemini | openai-decisions | gemini-decisions | systemone | rerank
     model: gpt-4o
     base_url: http://127.0.0.1:11434/v1   # Ollama / vLLM / LiteLLM / OpenRouter
     api_key: ${OPENAI_API_KEY}
@@ -181,4 +181,4 @@ models:
     server_tools: []          # provider-native tools (gemini: google_search; openai-responses: web_search)
 ```
 
-`provider` selects the request/response format. `base_url` selects the host. `api_key` may be empty for keyless local endpoints (Ollama) — except on `gemini`, whose client refuses to build without one. `thinking` sets the model's default thinking level — one provider-neutral vocabulary (`off` | `low` | `medium` | `high` | `xhigh` | `max`) that the runtime maps to each provider's native knob: an Anthropic `budget_tokens`, an OpenAI `reasoning_effort`, or a Gemini `thinking_level` (plus `thinking_summaries`, which is what asks for the summaries back). Empty sends nothing and the provider uses its own default; overridable per call via `llm.chat` `opts.thinking`. Two Gemini limits follow from its SDK: the request has no rung below `minimal`, so `off` maps to `minimal` rather than disabling thinking, and its generation config has no temperature field, so `llm.chat{temperature=...}` is refused by name there. `server_tools` names provider-native server-side tools that run inside the provider's completion — the runtime injects only the native tool entry, no client-side schema.
+`provider` selects the request/response format. `base_url` selects the host. `api_key` may be empty for keyless local endpoints (Ollama) — except on `gemini`, whose client refuses to build without one. `thinking` sets the model's default thinking level — one provider-neutral vocabulary (`off` | `low` | `medium` | `high` | `xhigh` | `max`) that the runtime maps to each provider's native knob: an Anthropic `budget_tokens`, an OpenAI `reasoning_effort`, or a Gemini `thinking_level` (plus `thinking_summaries`, which is what asks for the summaries back). Empty sends nothing and the provider uses its own default; overridable per call via `llm.chat` `opts.thinking`. Two Gemini limits follow from its SDK: the request has no rung below `minimal`, so `off` maps to `minimal` rather than disabling thinking, and its generation config has no temperature field, so `llm.chat(messages, { temperature: ... })` is refused by name there. `server_tools` names provider-native server-side tools that run inside the provider's completion — the runtime injects only the native tool entry, no client-side schema.

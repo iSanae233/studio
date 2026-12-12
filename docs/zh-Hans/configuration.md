@@ -24,9 +24,10 @@ runtime:      { ... }   # 实例级：持久化、管理、集群、日志平面
 models:       { ... }   # 具名的 LLM 提供商
 memory:       { ... }   # 实例级后端实例
 profiles:     { ... }   # 可复用配置：memory/、safety/、shell/、ssh/、net/、agent/
+safety:       { ... }   # 模型分类器与沙箱化的 script_filters
 gateway:      { ... }   # 一个共享监听器及其渠道
 mcp:          { ... }   # MCP 服务器
-tools:        { ... }   # 全局工具策略
+tools:        { ... }   # 全局工具策略与声明式 tools.http
 search:       { ... }   # 网页搜索引擎
 browser:      { ... }   # Playwright 无头浏览器（browser.*）
 net:          { ... }   # 统一出站网络 ACL 策略
@@ -34,10 +35,14 @@ media:        { ... }   # blob 存储后端：fs（默认）| s3
 files:        { ... }   # 用户范围的文件存储：fs（默认）| s3，临时文件 TTL
 audit:        { ... }   # 消息日志：enabled、retention_days
 usage:        { ... }   # 按用户的 Token 账本：配额、事件、保留期
+pricing:      { ... }   # 用量核算的模型与 Worker 计费单价
+observability: { ... }  # OTLP / Langfuse 追踪导出
+environments: { ... }   # 声明的沙箱工具链（image/rootfs/packages）
 triggers:     [ ... ]   # 由引擎触发的定时 / 事件任务
 prompts:      { ... }   # 部署级提示词注册表
 agents:       { ... }   # 智能体本身
 plugins:      { ... }   # 插件目录、能力上限
+packages:     { ... }   # 具名脚本包目录（package:<name>）
 ```
 
 ### 设计理念
@@ -58,7 +63,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
   triggers/*.yaml   # 可选：triggers: [...]（排序后合并，后面的文件优先）
 ```
 
-`profiles/*.yaml` 是一份智能体配置，外加 `name` 和 `spawn` 标志：`spawn: false`（或不写）归到 `agents`，`spawn: true` 归到 `profiles.agent`（一个派生模板，包含它的 `extras` 和 `credentials` 白名单 —— 派生出的子会话两者都能看到）。在派生方案上写只属于智能体的字段（`persistent`、`singleton`、`taps`、`channels`、`lifecycle`）是启动错误。触发器的形状是 `{name, event{channel, match} | cron | every, run_on_boot, target{profile}, payload}` —— `every:` 和 `cron:` 触发器*由引擎*执行（见下文 `triggers`），合并后的列表通过 `runtime.triggers()` 作为数据提供给循环。目录部署会轮询重读 `triggers/*.yaml`，所以改排期无需重启即可生效。
+`profiles/*.yaml` 是一份智能体配置，外加 `name` 和 `spawn` 标志：`spawn: false`（或不写）归到 `agents`，`spawn: true` 归到 `profiles.agent`（一个派生模板，包含它的 `extras` 和 `credentials` 白名单 —— 派生出的子会话两者都能看到）。在派生方案上写只属于智能体的字段（`persistent`）是启动错误。触发器的形状是 `{name, event{channel, match} | cron | every, run_on_boot, target{profile}, payload}` —— `every:` 和 `cron:` 触发器*由引擎*执行（见下文 `triggers`），合并后的列表通过 `runtime.triggers()` 作为数据提供给循环。目录部署会轮询重读 `triggers/*.yaml`，所以改排期无需重启即可生效。
 
 ## 完整配置参考
 
@@ -67,8 +72,10 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `vm.memory_limit` | string | — | 嵌入式 QuickJS-NG/wazero JS/TS VM 每个状态的软内存上限（`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`；留空 = 不设限）。限制超大字符串和集合的分配，超限时表现为脚本内存不足错误 |
+| `vm.instr_budget` | int | — | QuickJS-NG VM 状态每次恢复的 CPU 看门狗指令 tick 上限 |
 | `scheduler.workers` | int | 8 | 操作池大小。这是唯一能设置它的地方 |
-| `persistence` | string | sqlite://./data/sandclave.db | 消息日志、Token 台账及其逐次明细，以及引擎的键值行（文件树、会话状态、路由状态、Shell 句柄）存放的位置。调度器计时器*不*在这里：计时服务在内存里，所以重启会忘掉所有计时器，直到循环重新注册 |
+| `persistence` | string | sqlite://./data/sandclave.db | 消息日志、Token 台账及其逐次明细，以及引擎的键值行（文件树、会话状态、路由状态、Shell 句柄）存放的位置。配置了 `persistence`（或 `topology: regional`）时，会话计时器也会持久化到 `scheduled_timers`；否则仅存于内存中 |
+| `config_store` | string | file | Studio 修改配置的持久化方式：`file`（默认，写入 YAML）或 `database`（将可变配置存于运行时数据库，供集群节点共享） |
 | `topology` | string | single | 部署层级：`single`（单进程）或 `regional`（一个区域内多个实例共用一个 PostgreSQL）。不设置即 `single`。层级决定其他哪些设置合法；启动时会拒绝它兑现不了的设置。见[拓扑](#topology) |
 | `mode` | string | self_hosted | 执行安全模式：`self_hosted` 或 `hosted`。`hosted` 模式强制开启 `plugins.enforce_capabilities: true`、拒绝 stdio `mcp.servers.*.command`，并默认拒绝未分类的动作（`kind: ""`） |
 | `zone` | string | "" | 区域内的可用区标签（字母、数字和 `. _ -`，最多 32 个字符）。会出现在指标和 `/admin/api/state` 里；它只是标签，绝不参与路由决策 |
@@ -94,7 +101,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `credentials.enabled` | bool | false | 加密的按租户凭据存储，支撑 `auth={service=...}` |
 | `credentials.persistence` | string | <persistence dir>/credentials.db | 凭据存储的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |
 | `credentials.master_key_env` | string | CREDENTIALS\_MASTER\_KEY | 存放主密钥的环境变量名（启动时读取，绝不从文件读） |
-| `credentials.engine_wide` | string | allow | 门控 `credential.get()` —— 把原始密钥交给脚本的那个操作。`allow`（或留空）允许智能体读取其 `credentials:` 列表点名的内容；`maintenance` 则限制为引擎触发的轮次（启动、调度器、触发器），租户轮次因此永远看不到全局密钥。按租户的路径（`http.request` 和 `tools.http` 上的 `auth = {service = ...}`）从不返回值 |
+| `credentials.engine_wide` | string | allow | 门控 `credential.get()` —— 把原始密钥交给脚本的那个操作。`allow`（或留空）允许智能体读取其 `credentials:` 列表点名的内容；`maintenance` 则限制为引擎触发的轮次（启动、调度器、触发器），租户轮次因此永远看不到全局密钥。按租户的路径（`http.request` 和 `tools.http` 上的 `auth: { service: "..." }`）从不返回值 |
 | `users.enabled` | bool | false | 在网关监听器上提供公开的 `/v1/users` API（需要 `identity.enabled`） |
 | `users.registration` | string | open | `open` 或 `invite`（一次性邀请码来自 `POST /admin/api/users/invites`） |
 | `users.link_ttl` | duration | 10m | 渠道关联码的有效期 |
@@ -107,12 +114,14 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `region` | string | "" | 给本实例所服务的区域命名：一个指标标签 `region`、`/admin/api/state` 里的一个字段，以及实例注册表的一部分。区域是一个独立的单元，而不是全局部署的分片 |
 | `log_plane.persistence` | string | "" | 仅追加平面的目录 —— 消息日志和逐次用量明细 —— 每个 UTC 日写一个 JSONL 文件。留空则两者都留在运行时存储里 |
 | `timezone_offset_hours` | float | 0 | cron 触发器按哪个 UTC 偏移匹配（例如 `8`、`-5.5`）；`every:` 不受影响 |
+| `cells.*` | object | — | 虚拟单元多租户（`enabled`、`persistence`、`shared_models`、`shared_shell_profiles`、`default_max_agents/channels/sessions/storage`、`default_daily_cpu_time_ms/bandwidth`） |
+| `telegram_manager.*` | object | — | 共享 Telegram 机器人管理器（`enabled`、`bot_token`、`mode: webhook \| polling`、`webhook_path`、`webhook_secret`） |
 
 > **打开身份层会重新划定一切的范围**：`identity.enabled` 不是一个装饰性开关。开启后，每个入站的 `from` 都会从渠道原生发送者改写为稳定的 `user:<identity>`。个人范围要往后才来：一旦某个账号关联到资料 —— 或在首次接触时认领一个，那只在 `runtime.identity.require_registration: false` 时发生 —— 引擎会在消息由核心掌管的 `provenance` 上盖 `user_uuid`（循环读的就是这个字段；它绝不会写进 payload，因为委派跳转会从脚本重建 payload），用户范围的各个子系统就按这个戳来解析。文件存储的范围随之从 `agent:<agent>` 变成 `user:<uuid>`，一轮的记忆从共享 service 层转到交互层，按用户的配额也有了可扣的账户。在关联之前，它完全不带个人范围：变的只有 `from`。循环里任何以 `from` 为键、或自己拼出范围的东西，都会跟着一起变。
 >
 >  **什么都不会自动迁移，引擎也判断不出什么挪了位置。** 在旧头部下写的行 —— 文件、记忆、循环自己分键的任何东西 —— 不会被认领，因为没法知道昨天的 `agent:bot` 就属于现在这个 `user:u_xxxx`。所以要么在有真实流量之前就打开这一层，要么自己写迁移：一个把旧头部的行复制到新头部的循环，在切换时跑一次。反过来也一样 —— 关掉它，或解除某个账号的关联，都会把个人范围留在原地。
 
-管理服务器提供 `GET /healthz`、`GET /readyz`、`GET /metrics`（Prometheus 文本格式）、`GET /admin/sessions` 和 `/admin/credentials`。（会话列表以前是 `/v1/sessions`：那个前缀属于公开的用户 API，而这个私有监听器并不提供它。）实时计数器包括 `sandclave_sessions_active`、`sandclave_children_spawned`/`died`、`sandclave_llm_calls`、`sandclave_llm_tokens`、`sandclave_budget_denied` 和 `sandclave_trigger_fires`。
+管理服务器提供 `GET /healthz`、`GET /readyz`、`GET /metrics`（Prometheus 文本格式）、`GET /admin/sessions` 和 `/admin/api/credentials`。（会话列表以前是 `/v1/sessions`：那个前缀属于公开的用户 API，而这个私有监听器并不提供它。）实时计数器包括 `sandclave_sessions_active`、`sandclave_children_spawned`/`died`、`sandclave_llm_calls`、`sandclave_llm_tokens`、`sandclave_budget_denied` 和 `sandclave_trigger_fires`。
 
 ### 拓扑
 
@@ -142,9 +151,10 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `runtime.persistence` 不是 PostgreSQL | 否则每个实例都会留自己的数据库 |
 | `runtime.identity.persistence` / `runtime.credentials.persistence` / `runtime.cells.persistence` 指向 SQLite | 否则每个实例都会留自己的身份、凭据或虚拟单元数据。取消设置以跟随运行时存储，或指向 PostgreSQL |
 | 任何 `memory.backends` 条目使用 `sqlite` 提供商 | 否则每个实例都会留自己的对话历史 |
-| `media.backend` 或 `files.backend` 不是 `s3` | 否则每个实例都会留自己的 blob |
+| `media.backend` 或 `files.backend` 不是 `s3` | 否则每个实例都会留自己的 blob（`files.backend` 未设置时继承 `media.backend`） |
 | 设置了 `runtime.log_plane.persistence` | 本地目录只属于一个进程 |
 | `ADMIN_TOKEN` 未设置且 `runtime.admin.operators` 为空 | 每次启动生成的令牌对每个对端都不认识，所以一个都不生成（启动时检查，因为它是环境设置） |
+| 缺少共享签名密钥 | `regional` 模式下必填：`runtime.sandbox.signing_key`（使用 `provider: remote` 时）、Telegram `secret_token`、`media.temp_url.secret`（启用 `temp_url.enabled: true` 时）以及 `telegram_manager.webhook_secret`（启用 webhook 时） |
 
 ```
 runtime:
@@ -173,7 +183,7 @@ Redis 是一个覆盖整个区域的集群（locality 为 `region`）；`volatil
 
 | 参数 | 默认值 | 含义 |
 |---|---|---|
-| `-config PATH` | `sandclave.yaml`，然后 `config.yaml` | 一个文件、一个配置目录，或一个含有 `sandclave.yaml` 的目录 |
+| `-config PATH` | `system.yaml`，然后 `sandclave.yaml`，然后 `config.yaml` | 一个文件、一个配置目录，或一个含有 `system.yaml` 或 `sandclave.yaml` 的目录 |
 | `-log-level` | `info` | `dev`、`debug`、`info`、`warn` 或 `error` |
 | `-log-format` | `text` | `text` 或 `json` |
 | `-log-file PATH` | | 同时把日志追加到这个文件 |
@@ -211,7 +221,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 `openapi/users.yaml`。
 
 - **注册** —— `POST /v1/users/register` 创建资料，并*只返回一次*它的 API 令牌。`runtime.users.registration: invite` 改为仅限邀请，邀请码由操作员从管理 API 发放（`POST /admin/api/users/invites`）。
-- **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。只有平台会验证发送者身份的渠道才能关联 —— 目前是 telegram；webhook 自称的发送者和 ghhook 恒定的发送者都不行。
+- **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。只有平台会验证发送者身份的渠道才能关联 —— 目前支持 Telegram、QQ、飞书、企业微信、Discord 和 Slack；webhook 自称的发送者和 ghhook 恒定的发送者都不行。
 - **自助** —— `/me`（资料和关联账号）、`/me/usage`（今天、七天窗口和配额状况）、`/me/projects`（调用方的文件项目）、`/me/links/{id}` 解除关联，以及 `/me/token/rotate` 作废泄露的令牌。
 - **认证永远是 Bearer 令牌** —— 要么是部署身份提供商发的访问令牌，要么是 `POST /register` 发的 `afu_…` API 令牌。没有 cookie，也没有服务端会话，所以别的站点没有可重放的背景凭据，也没有 CSRF 令牌要带。
 - **跨源** —— 在操作员把某个来源列进 `runtime.users.cors_origins` 之前，CORS 是**关闭**的；只有列出的来源才会被应答，而 `Access-Control-Allow-Credentials` 是刻意永不下发的：请求带的是 Bearer 令牌，不是 cookie，浏览器没有可借给别的来源的背景权限。`GET /v1/users/config` 是公开的，告诉前端注册是否开放、能提供哪些渠道，以及本单元服务哪个区域（`runtime.region`）。
@@ -257,32 +267,27 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 | `GET /admin/api/users/{id}/bundle?public_key=…` | 全保真迁移包：资料、记忆行、文件字节、群组和凭据，封给调用方的 X25519 公钥。目标单元用私钥 `POST /admin/api/users/import`。见[多区域](multi-region.md)。 |
 | `GET /admin/api/usage?day=YYYY-MM-DD` | 当天的按租户 Token 汇总，含总计。 |
 | `GET /admin/api/credentials/users` | 存有凭据的用户分区。 |
-| `GET/POST /admin/credentials` · `DELETE /admin/credentials/{service}?user=` | 凭据存储：列举元数据、开通按租户密钥、吊销一个。只写 —— 值永不返回。 |
+| `GET/POST /admin/api/credentials` · `DELETE /admin/api/credentials?service=&user=` | 凭据存储：列举元数据、开通按租户密钥、吊销一个。只写 —— 值永不返回。 |
 
 这张表里的其他一切（用户、邀请、配额、租户、用量、Worker、事件、日志和原始配置）在 Sandclave Studio 里都有对应页面，或者可以用 `curl` 脚本化。
 
 ### Studio —— 智能体构建器、演练场与追踪
 
-**Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave-studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
+**Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪、流程拓扑图与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave/studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
 
-- **智能体** —— 每个已配置的智能体，带模型、能力、活跃会话数，以及它只存在于运行时还是已持久化。可从新手模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (向量检索)**、**Telegram 群聊机器人 (FTS5)**、**Telegram 群聊机器人 (向量检索)**）或空白创建、编辑或删除。
-- **构建器** —— 常见字段的表单（模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras）、基于 schema 的模板设置、TypeScript/JS 编辑器、指令编辑器，以及用于其余一切的原始 YAML。*校验* 会检查 prelude 指令、编译代码块，并跑与启动相同的智能体校验；*应用* 把它装进运行时；*应用并保存*（默认）还会写进配置。编辑器旁的停靠区要么是 **运行** 面板 —— 与正在编辑的智能体对话并看追踪 —— 要么是脚本参考（F1）；Ctrl+Enter 会实时应用待处理的修改并发送面板里的消息。
-- **演练场** —— 与单个智能体的对话串，支持文件/图片附件、回放/评测套件和并排对比。每条对话串是一个独立会话（`<agent>|studio:<thread>`），所以对话不会串。可选的*以用户身份* UUID 会盖上租户，个人记忆范围、配额和池授权因此生效。
-- **事件** —— 事件中心展示每一条入站与出站渠道事件（`answered`、通过 `session.skip()` 的 `ignored`、`dropped`、`failed`），并支持下钻查看实时会话追踪。
-- **追踪** —— 这一轮的实时时间线：`turn.start`、每个 `op.start`/`op.end`（模型、工具、耗时、Token、工具调用）、安全丢弃、回复、重载和循环错误。文本载荷默认关闭（`studio.trace_payloads`）；元数据始终捕获。
-- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`email`、`ghhook`、`bridge` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
-- **模型** —— 运行中的模型注册表（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`）：添加、编辑、用真实调用测试、持久化到配置或还原成文件内容。
-- **记忆** —— 见[记忆](memory.md)指南。编辑 `memory.backends` 和 `profiles.memory`：后端按提供商呈现，只显示该提供商读取的键；方案则是存储区列表（后端、表、保留期、窗口、必需特性、范围或共享池）加召回、写入、嵌入和重排设置。后端 URL 和 API 密钥只写：页面显示 `${VAR}` 或 `cred:` 引用，或把密码打码后的 URL。校验与启动等价，仍在使用的方案或后端不能删除。没声明后端的部署会把内置的 `main_db` 显示在运行时存储上；保存第一个后端时会把它一并写进文件，用内置 `conversational` 方案的智能体因此不会丢存储。智能体在启动时打开存储区，所以保存要下次启动才生效，新建的方案也要等那次重启后才能在构建器里选。
-- **安全** —— 编辑 `profiles.safety` 过滤链（有序的内置项和 `classifier:<name>` 引用）和 `safety.classifiers` 策略。校验与启动等价；仍被引用的方案和分类器不能删除。分派器是按智能体构建的，所以保存要下次启动才生效。
-- **凭据** —— 按分区浏览加密存储（全局或按用户），创建、编辑、吊销，并设置注入的请求头/方案。值只写，只以末四位指纹显示；编辑即时生效，因为存储在请求时才读。
 - **概览** —— 落地页：实例、区域、版本、运行时长和配置世代，活跃会话、智能体、渠道，以及采样计数器的迷你图（`/admin/api/state`、`/admin/api/metrics`）。
-- **用户** —— 带今日配额的用户资料、关联账号（可解除）、项目、最近调用和审计尾部；设置每日限额以及按用户的模型和指令层；发放邀请；导出或清除资料（`/admin/api/users/*`）。
-- **租户** —— 群组（成员、群主移交、解散）和记忆池（创建、按智能体和租户授权）（`/admin/api/groups`、`/admin/api/pools`）。
-- **用量** —— 按租户、智能体或模型分组的每日 Token 与微美元成本账本（`/admin/api/usage`）。
-- **Worker** —— 监控远程 Worker 节点（`sandclave worker`）、能力标签、活跃作业，以及签发/吊销 Worker Bearer 令牌（`/admin/api/workers*`）。
-- **插件** —— 编辑自定义 TypeScript 插件包和文件（`/admin/api/plugins*`）。
+- **项目工作台** —— 多文件项目工作台：编辑项目文件、多文件循环包与指令，并查看实时拓扑图（`/admin/api/studio/projects*`）。
+- **智能体** —— 每个已配置的智能体，带模型、能力、活跃会话数，以及它只存在于运行时还是已持久化。可从新手模板或空白创建、编辑或删除。
+- **构建器** —— 聚焦智能体配置的三个标签页（**设置**、**指令**、**YAML**），编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（循环代码编辑已整合进**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
+- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
+- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`email`、`ghhook`、`bridge` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
+- **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety` 与 `safety.classifiers`）、**工具 / MCP / 搜索 / 浏览器**、**凭据**（全局与按用户）、**限额**、**预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始配置**（`/admin/api/config*`）。
+- **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
+- **事件中心** —— 展示入站与出站渠道事件（`answered`、`session.skip()` 的 `ignored`、`dropped`、`failed`）并支持按轮次下钻查看操作耗时（`/admin/api/studio/events`）。
+- **用量** —— 按租户、智能体或模型分组的每日 Token、存储上限与用量及微美元成本账本（`/admin/api/usage`）。
+- **工作节点** —— 监控远程 Worker 节点（`sandclave worker`）、能力标签、活跃作业，以及签发/吊销 Worker Bearer 令牌（`/admin/api/workers*`）。
 - **日志** —— 带级别和文本筛选的实时日志尾部（`/admin/api/logs`）。
-- **配置** —— 原始配置文件，带与启动等价的校验和受 mtime 保护、会备份的保存（`/admin/api/config*`）；配置目录部署则通过结构化页面和文件本身来编辑。
+- **文档** 与 **设置** —— 内嵌文档（英文 / 简体中文）、语言切换与主题切换。
 
 `Ctrl+K` 会打开一个覆盖所有页面、智能体和操作的命令面板。
 
@@ -293,7 +298,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 **运行它。** 客户端是自己仓库里的独立 Go 模块：
 
 ```
-cd ../sandclave-studio
+cd ../studio
 make desktop
 ./desktop/sandclave-studio
 ```
@@ -318,6 +323,10 @@ make desktop
 | `POST /admin/api/studio/memory/validate` | 对方案或后端草稿做与启动等价的试运行。 |
 | `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `/backends` | 创建、替换或移除方案或后端。名称不可变；空的 URL 或 API 密钥保留已存储的值；正在使用中的会被拒绝；写入会校验、留 `.bak`，并需重启。 |
 | `GET/POST/DELETE /admin/api/credentials` | 列举某个分区的元数据（`?user=`；留空为全局）、创建或更新密钥（空密钥保留已存储的值）、吊销一个（`?service=&user=`）。从不返回值。 |
+| `GET/POST/PUT/DELETE /admin/api/studio/projects` · `/{name}` | 管理 Studio 工作区项目与多文件循环包。 |
+| `GET /admin/api/studio/events` | 查询事件中心所需的近期入站与出站渠道事件。 |
+| `GET /admin/api/studio/plugins` · `/packages` | 查看并编辑自定义 TypeScript 插件包及内置覆写。 |
+| `GET/POST/DELETE /admin/api/workers` | 列举远程 Worker 节点、活跃租约/作业，并签发/吊销 Worker 令牌。 |
 
 **限制。** 演练场是实例本地的：合成渠道注册在一个进程里，所以集群里某个对话串的会话归另一个实例所有时，这里就收不到回复。Studio 不存聊天历史 —— 智能体的记忆才是事实来源 —— 追踪环在内存里，重启即重置。
 
@@ -340,7 +349,7 @@ make desktop
 ```
 models:
   default:
-    provider: anthropic        # sandclave | anthropic | openai | openai-responses | gemini | rerank
+    provider: anthropic        # sandclave | anthropic | openai | openai-responses | gemini | rerank | openai-decisions | gemini-decisions | systemone
     model: claude-sonnet-5
     api_key: ${ANTHROPIC_API_KEY}
     base_url: ~                # 覆盖端点主机
@@ -351,13 +360,13 @@ models:
     server_tools: []           # 提供商原生的服务器端工具
 ```
 
-`provider` 选择请求/响应形状。对于 `provider: sandclave`，请求发往 Sandclave Router（默认 `https://api.sandclave.cloud/v1`，省略 `api_key` 时回退读取 `SANDCLAVE_CLOUD_KEY`）。`base_url` 选择主机。OpenAI 兼容端点（Ollama、vLLM、LiteLLM）要在 `base_url` 里带上 `/v1`；`openai` 会追加 `/chat/completions`，`openai-responses` 会追加 `/responses`。Anthropic 兼容端点把 `base_url` 设到主机根；运行时会追加 `/v1/messages`。`gemini` 则把 `base_url` 指向版本前缀（默认 `https://generativelanguage.googleapis.com/v1beta`），运行时会追加 `/interactions`，并在 `x-goog-api-key` 请求头里发密钥。Gemini Interactions API 是非流式的，也不接受 Token 上限，所以 `llm.stream` 只产出一个缓冲的增量，`max_tokens` 不会发送。`provider: rerank` 是一个说 `POST {base_url}/rerank` 的交叉编码器端点（TEI、vLLM、Jina、Cohere），通过 `llm.rerank` / 记忆的 `rerank_model` 使用，而不是当对话模型。
+`provider` 选择请求/响应形状。对于 `provider: sandclave`，请求发往 Sandclave Router（默认 `https://api.sandclave.cloud/v1`，省略 `api_key` 时回退读取 `SANDCLAVE_CLOUD_KEY`），同时也支持通过 `embeddings_url` 调用 `llm.embed`。`base_url` 选择主机。OpenAI 兼容端点（Ollama、vLLM、LiteLLM）要在 `base_url` 里带上 `/v1`；`openai` 会追加 `/chat/completions`，`openai-responses` 会追加 `/responses`。Anthropic 兼容端点把 `base_url` 设到主机根；运行时会追加 `/v1/messages`。`gemini` 则把 `base_url` 指向版本前缀（默认 `https://generativelanguage.googleapis.com/v1beta`），运行时会追加 `/interactions`，并在 `x-goog-api-key` 请求头里发密钥。Gemini Interactions API 是非流式的，也不接受 Token 上限，所以 `llm.stream` 只产出一个缓冲的增量，`max_tokens` 不会发送。`provider: rerank` 是一个说 `POST {base_url}/rerank` 的交叉编码器端点（TEI、vLLM、Jina、Cohere），通过 `llm.rerank` / 记忆的 `rerank_model` 使用，而不是当对话模型。`openai-decisions`、`gemini-decisions` 和 `systemone` 是供 `llm.decide` 使用的决策提供商格式。
 
 `server_tools` 列出要在每个请求上启用的提供商原生服务端工具（例如 gemini 的 `google_search`、openai-responses 的 `web_search`/`x_search`）。与通过 `opts.tools` 按次传入的客户端函数工具不同，这些在提供商内部执行；运行时只注入原生的 `{type: <name>}` 条目，按你写的名字转发。值是与提供商相关的字符串，运行时因此保持通用。在 OpenAI 两种形状上，这个裸条目在 SDK 的工具联合体里没有对应变体（它的工具类型被钉在 `"function"`），所以用 `param.Override` 构造；在 `gemini` 上，`google_search` 会映射到原生工具，其他名字按原始条目透传。
 
 ### `memory.backends` —— 后端实例
 
-下面每个后端都是真实的提供商 —— 没有桩。存储后端承载 KV/前缀/全文/TTL；向量后端承载语义召回。SQLite 会有意以明确错误拒绝向量查询，而不是静默返回空结果。
+下面每个后端都是真实的提供商 —— 没有桩。存储后端承载 KV/前缀/全文/TTL；向量后端（以及 SQLite 暴力余弦检索和带 `pgvector` 的 PostgreSQL）承载语义召回。纯 `redis` 会有意以明确错误拒绝向量查询，而不是静默返回空结果。
 
 | 提供商 | 类别 | 特性 |
 | --- | --- | --- |
@@ -411,7 +420,7 @@ memory:
     # config: { url: "redis://localhost:6379", dim: 1536 }
 ```
 
-三种向量存储都只能做向量查询，和 `pgvector` 一样：其他任何查询种类都是明确错误，绝不静默返回空迭代器。`dim` 在存储首次创建时固定，必须和嵌入模型一致；之后要改需要手工迁移。`redisvector` 把值存在向量旁边，所以也提供 kv、prefix\_scan 和 ttl；`redis` 不变，仍是纯 KV 选项。
+三种向量存储都只能做向量查询，和 `pgvector` 一样：其他任何查询种类都是明确错误，绝不静默返回空迭代器。`dim` 在存储首次创建时固定，必须和嵌入模型一致；之后要改需要手工迁移。`redisvector` 把值存在向量旁边，所以也提供 kv、prefix\_scan 和 ttl；`redis` 不变，仍是纯 KV 选项（两者也都在 `config` 中支持 `sentinel_addrs`、`master_name`、`username`、`password` 和 `db`）。
 
 `qdrant` 说 gRPC，但它的 `url` 保持每个部署现有的形状 —— REST 的。协议决定传输（`https` 带 TLS 拨号），端口会被换算：显式的 `6333`（Qdrant 的 REST 默认端口）变成 gRPC 的 `6334`；其他显式端口按原样拨号，所以 gRPC 代理也能用；不带端口的 URL 得到 `6334`。之前经仅 REST 的代理访问 Qdrant 的部署，需要改指 gRPC 监听器。点本身仍用同样的确定性 ID 寻址，所以既有的 `sandclave` 集合可以原样读写。
 
@@ -449,7 +458,7 @@ profiles:
 
 `write` 会作为 `agent.info().memory.write` 传给循环；`memory.write` 始终走路由表（`plugin:routing_table`，或覆写了它的 `plugins/routing_table.ts`）。
 
-用 `recall: plugin:semantic` 时，`memory.recall({ text = "...", k = 5 })` 会把查询转成嵌入、在向量存储上做余弦 k-NN，并在设了 `rerank_model` 时重排。没有文本的查询退回到按时间召回。
+用 `recall: plugin:semantic` 时，`memory.recall({ text: "...", k: 5 })` 会把查询转成嵌入、在向量存储上做余弦 k-NN，并在设了 `rerank_model` 时重排。没有文本的查询退回到按时间召回。
 
 | 存储区键 | 说明 |
 | --- | --- |
@@ -528,6 +537,8 @@ profiles:
 
 入站拦截会跳过本轮：循环根本看不到消息，配了 `refusal` 就发出它。出站拦截会压制回复，配了 `fallback` 就发出它。拒绝和兜底每个会话每 30 秒最多一次，免得被拦消息的洪峰变成出站洪峰。分类器开销记录在合成的 `__moderation_<name>` 台账桶下，所以既不消耗智能体的 `tokens_per_day` 预算，也不消耗用户的 LLM 配额。没有 `safety:` 的派生方案继承发起会话的过滤链；要在 `profiles.agent.*` 上设 `safety:` 才能给子会话不同的方案。
 
+`safety.script_filters` 定义沙箱化的 TypeScript/JS 入站与出站过滤器（`source` 或 `file`、`directions`、`sources`、`timeout`、`instr_budget`、`on_error: pass | block`、`refusal`、`fallback`），在 `profiles.safety.*.filters` 中以 `script:<name>` 引用。
+
 #### Shell 方案
 
 Shell 方案配置智能体的本地沙箱工作区。用 `agents.<name>.shell` 绑定（智能体还需要 `shell.exec` 能力）。
@@ -538,6 +549,7 @@ profiles:
     code:
       provider: sandbox          # 仅 sandbox（默认）
       environment: python        # environments 中的一个条目（必填）
+      packages: ["jq"]           # 可选的 Nix/nova-nix 声明式包
       project: workspace         # 作业运行所在的文件存储项目（默认 workspace）
       workdir: app               # 命令的起始目录，相对于项目
       timeout: 90s               # 作业的时间上限，受 runtime.sandbox.max_timeout 限制
@@ -550,7 +562,7 @@ profiles:
 
 **`provider: sandbox`** 把每条命令作为一次性沙箱作业运行，用 [gVisor](https://gvisor.dev)（`provider: gvisor`，Linux 上的默认值）或 [microsandbox](https://github.com/superradcompany/microsandbox)（`provider: microsandbox`，Linux 上走 KVM 的硬件隔离微虚拟机、macOS 上走 Apple Silicon HVF、或 Windows 上走 WHP）：环境提供根工具链，项目以读写方式挂到 `/workspace`，命令写进项目的内容在结束时存下。别的都活不过一条命令，所以没什么要追踪的，任何实例都能跑下一条。`ignore` 用一个小的 `.gitignore` 子集：`node_modules/`（任意位置叫这个名字的目录）、`*.pyc`（任意位置的名字）、`build/out`（从项目根算起的路径）；结尾的斜杠把模式限定为目录。被忽略的路径既不存储也不清理 —— 它们作为尽力而为的缓存留在实例上。
 
-项目可以用工作树里的 `.sandclave/shell.yaml` 定制它的智能体方案。它可以设 `environment`（部署声明过的）、`env`、`workdir`、`timeout` 和 `ignore`。它没有用于镜像、网络策略或资源限制的字段，未知字段是错误而不是静默无操作。
+项目可以用工作树里的 `.sandclave/shell.yaml` 定制它的智能体方案。它可以设 `environment`（部署声明过的）、`packages`、`env`、`workdir`、`timeout` 和 `ignore`。它没有用于镜像、网络策略或资源限制的字段，未知字段是错误而不是静默无操作。
 
 `profiles.shell` 下的 `provider: docker` 和 `provider: ssh` 已移除（`provider: ssh` 移到了 `profiles.ssh`）。仍在用它们配置会在加载时失败，并给出替代写法。
 
@@ -568,7 +580,7 @@ profiles:
       workdir: /srv/work
 ```
 
-SSH 方案每个会话保持一条到已存在机器的连接；这里不负责开通它。连接活在拨号的那个实例上，随会话关闭。一个智能体可以同时绑定 `shell:` 和 `ssh:` —— 本地项目工具（`builtin:shell.exec`、`builtin:fs.*`）仍操作沙箱项目，而 `builtin:ssh.*` 操作远程主机。
+SSH 方案每个会话保持一条到已存在机器的连接；这里不负责开通它。连接活在拨号的那个实例上，随会话关闭。一个智能体可以同时绑定 `shell:` 和 `ssh:` —— `shell.*` 和 `files.*` 操作仍针对沙箱项目，而 `ssh.*` 操作针对远程主机。
 
 #### `environments` —— 声明的工具链
 
@@ -613,8 +625,13 @@ environments:
 | `pids` | 512 | 沙箱内的进程数（`gvisor`） |
 | `write_back.max_files` | 10000 | 一个作业最多能存多少个改动过的文件 |
 | `write_back.max_bytes` | 1GiB | 一个作业能存的文件总大小 |
+| `signing_key` | "" | `regional` 部署中 `workerapi` 用于签名/校验 blob 授权的 HMAC 密钥 |
+| `tenant_memory` · `max_task_memory` | — | 远程/沙箱执行的按租户及单任务内存上限 |
+| `daily_bandwidth` · `daily_cpu_time_ms` · `daily_memory_mb_min` | — | 每个租户的每日出站带宽、vCPU-ms 与内存 MB-min 预算 |
+| `intercept_apt` | true | 在沙箱内拦截 `apt-get` 调用并提示/引导使用声明式 Nix 包 |
+| `nix.*` | — | 声明式 Nix/nova-nix 包解析（`enabled`、`backend: nix \| nova-nix`、`guest_system`、`nixpkgs_ref`、`substituters`、`allow_packages`、`deny_packages`、`max_packages`、`store_dir`、`resolve_timeout`） |
 
-**要求。** **`gvisor`** 只在 Linux 上跑（x86_64 和 ARM64，内核 5.6 或更新，需要非特权用户命名空间；在没有 `/dev/kvm` 的云主机/容器里也能用）。**`microsandbox`** 通过 `msb` CLI 在 Linux（`/dev/kvm`）、macOS（Apple Silicon Hypervisor.framework）和 Windows（WHP）上跑（进程外 —— Sandclave 仍是纯 Go `CGO_ENABLED=0`）。配置的运行时在主机上跑不起来时，引擎仍会启动，每次 Shell 调用都以一句说明缺什么的话失败。
+**要求。** **`gvisor`** 只在 Linux 上跑（x86_64 和 ARM64，内核 5.6 或更新，需要非特权用户命名空间；在没有 `/dev/kvm` 的云主机/容器里也能用）。**`microsandbox`** 通过 `msb` CLI 在 Linux（`/dev/kvm`）、macOS（Apple Silicon Hypervisor.framework）和 Windows（WHP）上跑（进程外 —— Sandclave 仍是纯 Go `CGO_ENABLED=0`），并通过 `--net-rule` 强制执行统一 `net` ACL。配置的运行时在主机上跑不起来时，引擎仍会启动，每次 Shell 调用都以一句说明缺什么的话失败。
 
 **内存和 CPU 限制。** 在 `gvisor` 下，主机有 systemd manager 时由内核通过 systemd scope 强制执行（否则作业不带这两项限制运行，而 PID、tmpfs 大小、时限和输出上限仍然生效）。在 `microsandbox` 下，内存（`--memory`）和 CPU（`--cpus`）限制由微虚拟机 hypervisor 直接执行。`sandclave doctor` 会报告当前生效的提供商、它的版本、限制是否被强制执行，以及每个环境是否可用。
 
@@ -624,23 +641,20 @@ environments:
 
 ```
 profiles:
-  agent/coder:
-    model: default
-    loop: ./loop.ts
-    skills: [builtin:fs.read, builtin:fs.write]
-    capabilities: [llm.chat, tools]
-    can_contact: []
-    credentials: [deploy_token]   # 子智能体的 credential.get 允许列表
-    extras:                       # 在子智能体中通过 agent.config() 只读访问
-      workflow: release-train
-      goal: { type: autonomous, max_turns: 12 }
-    ephemeral:
-      max_lifetime: 2h
-      idle_ttl: 15m
-      max_turns: 200
-    budget:
-      tokens_per_day: 100000
-      window: 168h            # 可选的滚动窗口；省略则每日重置
+  agent:
+    coder:
+      model: default
+      loop: ./loop.ts
+      skills: [mcp:github/search_code]
+      capabilities: [llm.chat, tools]
+      can_contact: []
+      credentials: [deploy_token]   # 子智能体的 credential.get 允许列表
+      extras:                       # 在子智能体中通过 agent.config() 只读访问
+        workflow: release-train
+        goal: { type: autonomous, max_turns: 12 }
+      budget:
+        tokens_per_day: 100000
+        window: 168h            # 可选的滚动窗口；省略则每日重置
 ```
 
 声明了 `budget.tokens_per_day` 的派生方案会得到一个**由它派生出的每个子会话共享**的计量 LLM 池，所以一个项目类型（经理 + 工人）从同一个预算里花。设了 `window` 时，用量随提交逐步超过窗口而持续释放，而不是在日界处清零。
@@ -655,6 +669,11 @@ profiles:
 | --- | --- | --- | --- |
 | `gateway.listen` | string | :8080 | 所有 HTTP 渠道共用的那一个 HTTP 监听器 |
 | `gateway.public_url` | string | — | 外部基础 URL；telegram 的 `webhook`/`auto` 模式需要 |
+| `gateway.route` | string | `plugin:per_chat` | 控制消息如何投递到会话的路由循环脚本或插件 |
+| `gateway.trusted_proxies` | list | \[\] | 允许提供 `X-Forwarded-For` / `X-Real-IP` 的 CIDR 网段或 IP |
+| `gateway.router_workers` | int | 4 | 并行路由 QuickJS-NG VM 分片数 |
+| `gateway.router_mailbox_size` | int | 2048 | 所有路由分片共享的入站队列总容量 |
+| `gateway.route_state_cache_ttl` | duration | 5s | `router.state.get` 缓存 TTL（`"0"` / `"off"` 禁用缓存） |
 | `gateway.channels` | list | — | 渠道定义（见下） |
 
 #### 渠道类型
@@ -669,6 +688,11 @@ profiles:
 | `telegram`（`mode: auto`） | 启动时探测 `<public_url>/health`：可达就注册 `setWebhook`，否则 `deleteWebhook` + 长轮询。`setWebhook` 失败时也会先清 webhook 再轮询。需要 `gateway.public_url` |
 | `qq`（`mode: websocket`） | 默认。腾讯官方 QQ 机器人 API v2（QQ 开放平台）。运行时带着应用访问令牌主动连到 QQ 网关（令牌由 `app_id` + `secret` 换取，到期前刷新），订阅 `scenes` 所需的 intents，发送心跳，掉线后恢复会话；无需对公网开放任何入口。因 intents 不被允许或机器人被封而断开时，渠道会带错误停止 |
 | `qq`（`mode: webhook`） | 平台把事件 POST 到 `path`（默认 `/webhook/qq/<name>/`）；在控制台把 `<公网 https 地址><路径>` 设为回调地址（端口 80、443、8080 或 8443）。每个请求（包括 URL 校验握手）都必须带由 `secret` 派生密钥签出的有效 Ed25519 签名（否则 401/403，在解析之前检查） |
+| `feishu` | 飞书 / Lark 机器人（`app_id`、`app_secret`，支持 WebSocket 长连接或带 `encrypt_key`/`verification_token` 的 `webhook`） |
+| `wecom` | 企业微信机器人/应用（`path` 上配置 `corp_id`、`agent_id`、`secret`、`token`、`encoding_aes_key`） |
+| `discord` | Discord 机器人（`token`，Gateway WebSocket 或 `path` 上的 Interactions webhook `public_key`） |
+| `slack` | Slack 应用（`bot_token`，`app_token` Socket 模式或 `path` 上的 `signing_secret` Events API） |
+| `email` | IMAP 轮询 + SMTP 回复渠道（`imap_host`/`port`、`smtp_host`/`port`、凭据、`poll_interval`） |
 | `openai` | 在 `<path>chat/completions` 提供 OpenAI Chat Completions API，在 `<path>models` 提供模型列表。`model` 是暴露的 `agents` 之一，每个跑自己的 `loop:`；把智能体指向一个调用 `llm.forward()` 的透传循环，就能把客户端的消息、工具和采样参数原样转发给它的模型。`auth` 可以是 `user_token`（按用户 Bearer，需要 `runtime.identity.enabled`）、`key`（来自 `keys` 的共享密钥）或 `none`（仅回环监听器）。此类型的 `journal` 默认是 `metadata`，对话文本因此永不进入审计日志。见 [OpenAI 兼容 API](openai-api.md) |
 
 每个 HTTP 渠道的 `path` 必须以 `/` 结尾（子树挂载）。UUID 风格的路径片段是推荐的不可猜密钥前缀。两个渠道挂同一个路径是启动错误，`openai` 渠道的端点与另一个渠道的子树重叠也是。Telegram 的 `token` 和 `secret_token`、ghhook 的 `secret`、qq 的 `secret`、bridge 的 `secret` 和 `token`、`openai` 渠道的 `keys` 都是密钥（见注册表）：单文件路径上做环境变量插值，configdir 路径上是惰性引用 —— 解析不出来的会跳过该渠道并给出警告，绝不导致启动失败。
@@ -751,15 +775,18 @@ gateway:
 ```
 mcp:
   servers:
-    filesystem:                  # stdio：由运行时启动服务器
+    filesystem:                  # stdio：需要 sandbox: 或显式 unsafe_host: true
       command: npx
       args: ["-y", "@mcp/server-filesystem", "/data"]
+      sandbox:
+        env: node
+        network: none
     affiliate:                   # Streamable HTTP：运行时连接一个正在运行的服务器
       url: https://mcp.internal.example/mcp
       token: ${MCP_AFFILIATE_TOKEN}   # 以 Authorization: Bearer 发送
 ```
 
-服务器声明 `command`（作为子进程派生，经 stdio 通信）**或** `url`（一个 Streamable HTTP 端点，直接拨号）二选一。两者都在启动时连接一次，连不上的服务器会被跳过并给出警告，而不是让运行停下来。HTTP 传输正是让集成能完全住在本仓库之外的原因 —— 一个独立部署、独立版本化的服务，运行时借此支持自有或授权的连接器而无须随附它们。`token` 只作用于 HTTP 传输，并且仅向已配置的来源发送 Bearer 凭据（跨源重定向会被拒绝）；不需要的端点留空即可。在 `runtime.mode: hosted` 下，会在校验和启动时拒绝由宿主拉起的 stdio `command:` 服务器。
+服务器声明 `command`（经 stdio 通信）**或** `url`（一个 Streamable HTTP 端点，直接拨号）二选一。两者都在启动时连接一次，连不上的服务器会被跳过并给出警告，而不是让运行停下来。在 `self_hosted` 模式下，stdio `command:` 服务器必须配置 `sandbox:`（`env`/`image`/`rootfs`、`network`、`net`、`env_vars`、`mounts`，在 gVisor 或 Microsandbox 内运行）或显式设置 `unsafe_host: true` 才允许在宿主直接运行；在 `runtime.mode: hosted` 下，会在校验和启动时拒绝由宿主拉起的 stdio `command:` 服务器。HTTP 传输正是让集成能完全住在本仓库之外的原因 —— 一个独立部署、独立版本化的服务，运行时借此支持自有或授权的连接器而无须随附它们。`token` 只作用于 HTTP 传输，并且仅向已配置的来源发送 Bearer 凭据（跨源重定向会被拒绝）；不需要的端点留空即可。
 
 连接时发现的工具以 `mcp:<server>/<tool>` 进入注册表。服务器断开后，调用返回结构化的 `unavailable`。
 
@@ -871,7 +898,7 @@ files:
 
 支撑 `files.*` 脚本操作（能力 `files`）：带引擎原生快照版本管理的用户范围项目树，外加按会话的临时文件。默认情况下，`files` 没有显式设置 `backend`、`dir` 或 `s3` 段时，它会共用 `media` 的 blob 存储，一个统一的每小时标记清扫 GC 会保护 `files_meta` 引用与活跃媒体授权的并集，超过 `gc_grace` 才回收；设置了 `files.backend`、`files.dir` 或 `files.s3` 则保留一个专用的独立 blob 存储，同时仍让 `media` 作为回退从它读句柄。
 
-文件字节和媒体一样在 blob 存储里内容寻址；快照元数据在运行时存储的 `files_meta` 表里（原生 sqlite，可直接查看）。S3 兼容端点需要真正的 SigV4 密钥对 —— Bearer 令牌说不了 S3。解析不出来的凭据对会在启动时停用存储并给出警告（之后操作如实失败），绝不导致启动失败。
+文件字节和媒体一样在 blob 存储里内容寻址；快照元数据在运行时存储的 `files_meta` 表里（SQLite 或 PostgreSQL，可直接查看）。写入时会强制检查存储上限（`max_tenant_bytes`、`max_total_bytes`）并上报给 Studio。S3 兼容端点需要真正的 SigV4 密钥对 —— Bearer 令牌说不了 S3。解析不出来的凭据对会在启动时停用存储并给出警告（之后操作如实失败），绝不导致启动失败。
 
 ### `audit` —— 消息日志
 
@@ -881,7 +908,7 @@ audit:
   retention_days: 90          # 清理期限；0 = 永久保留
 ```
 
-核心把每条消息记进运行时 SQLite 存储的 `message_journal` 表：入站在路由器处（盖上稳定的消息 ID 和 `routed`/`dropped_queue` 状态），出站在每个会话的出站处（`delivered` / `failed` / `blocked_safety`，并关联到它所回复的入站 ID）。行里带渠道、聊天、发送者、智能体、会话、文本、附件描述符、文本与附件大小，以及来源信息。渠道的 `journal:` 设置会收窄它：`metadata` 保留行和大小但不含文本和附件，`off` 对该渠道不写任何行。这是一项信任边界特性：循环和渠道既绕不过也伪造不了它 —— 媒体只按句柄记录，审计链因此保持精简。清理在启动时和每天按 `retention_days` 执行。
+核心把每条消息记进运行时存储（SQLite 或 PostgreSQL）的 `message_journal` 表：入站在路由器处（盖上稳定的消息 ID 和 `routed`/`dropped_queue` 状态），出站在每个会话的出站处（`delivered` / `failed` / `blocked_safety`，并关联到它所回复的入站 ID）。行里带渠道、聊天、发送者、智能体、会话、文本、附件描述符、文本与附件大小，以及来源信息。渠道的 `journal:` 设置会收窄它：`metadata` 保留行和大小但不含文本和附件，`off` 对该渠道不写任何行。这是一项信任边界特性：循环和渠道既绕不过也伪造不了它 —— 媒体只按句柄记录，审计链因此保持精简。清理在启动时和每天按 `retention_days` 执行。
 
 ### `usage` —— Token 台账
 
@@ -894,7 +921,40 @@ usage:
 
 每日汇总（`usage_daily`）同时追踪 Token 数量与微美元成本（按模型通过顶层 `pricing.models` 及 `pricing.worker_cpu_sec_usd` 配置），喂养每一次配额和智能体预算决策，并留在运行时存储里。配置了日志平面时，逐次调用事件写入日志平面。`GET /admin/api/usage` 和 Studio 的用量页面读的是这份汇总。
 
-### `tools.policy`
+### `pricing` —— 计费单价
+
+```yaml
+pricing:
+  models:
+    default: { input_usd: 3.0, cached_input_usd: 0.3, output_usd: 15.0 } # per 1M tokens
+  worker_cpu_sec_usd: 0.00002
+  worker_memory_mb_min_usd: 0.000001
+  sandbox_bandwidth_gb_usd: 0.09
+```
+
+### `observability.tracing` —— OTLP 与 Langfuse 导出
+
+```yaml
+observability:
+  tracing:
+    enabled: true
+    provider: otlp             # otlp (default) | langfuse
+    endpoint: https://otel.example.com
+    service_name: sandclave
+    sample_rate: 1.0
+    include_payloads: false
+```
+
+通过 OTLP/HTTP JSON 异步导出轮次、操作、回复与安全 span（支持 `headers`、Langfuse 的 `public_key`/`secret_key`、`batch_size`、`flush_interval`、`timeout`）。
+
+### `packages` —— 具名脚本包
+
+```yaml
+packages:
+  my_agent: ./loops/my-agent   # referenced by agents as loop: package:my_agent
+```
+
+### `tools.policy` 与 `tools.http`
 
 ```
 tools:
@@ -911,11 +971,16 @@ tools:
           query: { description: "What to look up, in the user's words" }
         needs_confirm: false               # 策略字段：kind、needs_confirm、permission
         kind: read                         # read | write | destructive
-        autonomous: true                   #   （cost_level / user_visible / autonomous 会被
-                                           #    解析但无人读取——启动时警告）
+  http:
+    - name: crm_lookup
+      description: "Look up a customer record"
+      method: GET
+      url: https://crm.example.com/v1/customers
+      query: { email: "{email}" }
+      auth: { service: crm_api }
 ```
 
-覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`cost_level`、`user_visible` 和 `autonomous` 会被接受、复制到工具上，然后没有任何地方读取它们；`tools.policy.write` 同样只解析不使用。设置了其中任何一个时，引擎会在启动时警告。
+覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`tools.http` 声明的 REST 端点会以 `http:<name>` 注册，由运行时负责凭据注入与 `net` ACL 校验。
 
 **触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def` 声明的工具 —— 见下文。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
 
@@ -925,6 +990,7 @@ tools:
 agents:
   bot:
     loop: ./loop.ts
+    project: workspace                  # 可选的默认文件/Shell 项目
     model: default
     instructions: ./prompts/bot.md     # 或 {prompt: assistant_system}——见 prompts:
     capabilities: [llm.chat, memory, tools, agent.send, net.search, shell.exec, net.mail]
@@ -938,7 +1004,6 @@ agents:
     budget:
       tokens_per_day: 500000
       window: 24h                       # 可选的滚动窗口；省略则每日重置
-    channels: [webhook]
     persistent: true                    # 可选——常驻智能体（见下文）
     credentials: [deploy_token]         # 可选——credential.get 允许列表
     inherit_user: false                 # 可选——即使被委托也以无租户身份运行
@@ -962,7 +1027,7 @@ agents:
 
 **方案 extras 与凭据**：`extras` 是部署特有的、只读的方案数据，由 `agent.config()` 呈现给循环（`goal` 块会提升为顶层 `goal` 键，其余落在 `extras` 下）。*恰好*是密钥引用的值 —— `${VAR}`、`${VAR:-default}` 或 `cred:<service>` —— 在这个面上永远不会被解析：configdir 路径下它们保持原样，渲染成不透明标记（`{env="VAR"}` / `{cred="service"}`），所以解析后的密钥到不了循环（也到不了派生的子会话）；只是嵌入引用的字符串（`prefix-${VAR}`）是普通字面值，照常展开。`credentials` 是 `credential.get()` 的白名单：智能体只能取它在这里点名的已存储密钥；空或缺失 = 无权限。两个字段对派生方案同样生效，并到达每个子会话。
 
-**常驻智能体**：会话通常按需在第一条消息时派生。`persistent: true` 的智能体在运行时启动后（渠道注册之后）会收到一条合成的 `{ type = "boot", from = "system:supervisor" }` 消息，所以 cron 调度器和队列消费者无需外部流量就能起来。
+**常驻智能体**：会话通常按需在第一条消息时派生。`persistent: true` 的智能体在运行时启动后（渠道注册之后）会收到一条合成的 `{ type: "boot", from: "system:supervisor" }` 消息，所以 cron 调度器和队列消费者无需外部流量就能起来。
 
 **租户范围跟随委派**：智能体跳转（`agent.send` / `agent.request` / `agent.reply`）会把发送轮次的租户带在消息由核心盖章的来源信息上，接收方以该租户身份行事 —— 所以为一群人服务的智能体集群会在每一跳写这个人的文件、记忆和 Shell 范围，而不是一个全集群共享的范围。这个戳取自发送方由引擎赋予的身份，绝不取自 payload，所以循环无法点名另一个租户（`payload.user_uuid` 无论谁写的都被忽略）。链条只能衰减：智能体拿到的是给它的那个租户，或者没有。`inherit_user: false` 让智能体退出跨跳继承 —— 它在共享的 `service` 层里无租户运行 —— 而一个人直接跟它说话时，仍会在自己的范围下触达它。派生方案上同样可用。
 
@@ -993,11 +1058,15 @@ plugins:
     - llm.chat
     - memory
     - tools
-    - scheduler
     - shell.exec
     - net.ssh
     - net.http
+    - net.search
+    - net.browser
     - net.mail
+    - files
+    - session.state
+    - users
     - channel.push
     - agent.spawn
     - agent.send
@@ -1023,8 +1092,8 @@ triggers:                       # 顶层，或配置目录中的 triggers/*.yaml
 **`every:` 和 `cron:` 触发器由引擎执行**，不是由智能体执行：到期时运行时会把一条普通消息入队到目标邮箱 ——
 
 ```
-{ id = "cron:<trigger-name>:<unix>", type = "cron", from = "system:scheduler",
-  payload = { ... }, ts = ..., provenance = { kind = "scheduler", principal = "trigger:<name>" } }
+{ id: "cron:<trigger-name>:<unix>", type: "cron", from: "system:scheduler",
+  payload: { ... }, ts: ..., provenance: { kind: "scheduler", principal: "trigger:<name>" } }
 ```
 
 —— 进入会话 `<target>|<trigger-name>`。没有任何智能体为此持有能力，也没有循环需要计时器：排期是引擎基础设施，所以部署可以删掉它以前养着的用户态调度智能体。投递总会计入日志并计数（`sandclave_trigger_fires`），并以 `info` 级别触发（`debug` 带下一次计算的触发时刻）。

@@ -90,7 +90,7 @@ session.state.list()                  // 本会话的 { [key]: value }
 
 渠道吃进媒体时，消息会带一个 `attachments` 数组，元素是媒体片段描述符（`{ type, mime, handle, name }`）。原样转进 `llm.chat` 或 `session.send` 即可；运行时会在一侧（提供商或渠道）把 blob 句柄（`"media:<sha256>"`）解析成字节 —— 原始媒体永远不进 JS VM。
 
-`session.reply(t)` 是结构化回复：`tool_calls`（`{ id, name, args, arguments }`）、`finish_reason`（`stop`、`tool_calls`、`length`、`content_filter`）、`usage` 和 `reasoning` 会送到能表达它们的渠道，文本则走和 `session.send` 相同的安全与日志路径。`llm.forward` 或 `llm.chat` 的结果可以直接传进去：其中的 `thinking` 会被当作回复的推理内容，只有配置了对外暴露的渠道才会发送它。工具调用的 `arguments`（模型自己的原始 JSON 文本）优先于 `args` 对象发送，以保留提供商的精确格式；如果你改过某个调用的 `args`，就把它的 `arguments` 设为 `null` 或 `undefined`。每轮最多一条回复；在无法表达工具调用的渠道上，带工具调用的回复会报错，而不是悄悄丢掉。文本被出站安全拦截的回复以 `finish_reason = "content_filter"` 投递，不带工具调用也不带推理内容；其内容是方案的兜底文案（如果配了），否则为空。
+`session.reply(t)` 是结构化回复：`tool_calls`（`{ id, name, args, arguments }`）、`finish_reason`（`stop`、`tool_calls`、`length`、`content_filter`）、`usage` 和 `reasoning` 会送到能表达它们的渠道，文本则走和 `session.send` 相同的安全与日志路径。`llm.forward` 或 `llm.chat` 的结果可以直接传进去：其中的 `thinking` 会被当作回复的推理内容，只有配置了对外暴露的渠道才会发送它。工具调用的 `arguments`（模型自己的原始 JSON 文本）优先于 `args` 对象发送，以保留提供商的精确格式；如果你改过某个调用的 `args`，就把它的 `arguments` 设为 `null` 或 `undefined`。每轮最多一条回复；在无法表达工具调用的渠道上，带工具调用的回复会报错，而不是悄悄丢掉。文本被出站安全拦截的回复以 `finish_reason = "content_filter"` 投递，不带工具调用、不带推理内容且 `text` 为空（若方案配置了兜底文案，会单独发送该兜底文本）。
 
 `session.send_delta(text)` 用于流式回答。只有安全方案无法丢弃出站时，引擎才实时转发片段；否则先扣住，本轮结束时把检查过的完整内容一次放出。既流式又调 `session.reply` 的循环，应让回复带上完整文本：不管客户端有没有要求流式，回复只会补上片段尚未携带的部分。
 
@@ -99,9 +99,10 @@ session.state.list()                  // 本会话的 { [key]: value }
 #### `llm` —— 能力：`llm.chat`
 
 ```ts
-llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, usage, tool_calls }
+llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
 llm.stream(messages, opts?) -> Iterable<string>
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks }
+llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }     // 字符串和 / 或部件对象
 llm.rerank(query, documents, opts?) -> { results } // results：[{ index, score }]，从 0 开始
 
@@ -137,7 +138,7 @@ llm.rerank(query, documents, opts?) -> { results } // results：[{ index, score 
 
 对 gemini，每个媒体片段都会上传到 **Gemini Files API**（可续传上传），再以 URI 引用 —— 绝不用内联 base64。`data`（base64）、`url` 和 blob 存储的 `handle` 三种来源都行（url 会先下载）；相同字节的重复上传在文件 48 小时生命周期内会按内容哈希去重，之后 Google 自动删除。Anthropic/openai 也直接接受 `url` 来源。`llm.stream` 返回标准的 ES6 可迭代对象（`[Symbol.iterator]`、`next()`、`close()`、`return()`）。用 `for (const delta of llm.stream(messages, opts))` 迭代；提前 break 会触发 `return()`，干净地关闭底层流（也可以手动调 `iter.next()` 和 `iter.close()`）。它只产出文本增量字符串 —— 要拿用量和工具调用请用 `llm.chat`。
 
-**多模态嵌入**遵循 Jina 约定：`llm.embed` 接受字符串和片段对象混合的数组，带媒体的批次会把每项序列化成带类型的 doc（`{"text"}`、`{"image"|"video"|"audio"|"pdf": url|base64}`）—— 这正是 `jina-embeddings-v5-omni-small`（文本、图像、视频、音频和 PDF 在同一向量空间）和 `jina-clip-v2` 使用的形状。纯文本批次仍是普通字符串，所以任何 OpenAI 兼容的 `/embeddings` 端点（OpenAI、Ollama、vLLM、TEI、OpenRouter）看到的都是历史上那个一模一样的请求。选项：`task`（`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`）、`dimensions`（Matryoshka 截断）、`merged: true`（把所有输入折成一个嵌入 —— 一个 Jina 内容组；PDF 只支持单输入）。Anthropic 和 Gemini 提供商在这里没有嵌入 API，会明确失败。`llm.rerank` 需要一个 `provider: rerank` 的模型条目，说 `POST {base_url}/rerank`（TEI、vLLM、Jina、Cohere）。智能体声明了预算时，`llm.embed` 按 Token 计费。`gemini` 提供商（Interactions API）是非流式的：对它调 `llm.stream` 会把完整回复作为单个增量产出。
+**多模态嵌入**遵循 Jina 约定：`llm.embed` 接受字符串和片段对象混合的数组，带媒体的批次会把每项序列化成带类型的 doc（`{"text"}`、`{"image"|"video"|"audio"|"pdf": url|base64}`）—— 这正是 `jina-embeddings-v5-omni-small`（文本、图像、视频、音频和 PDF 在同一向量空间）和 `jina-clip-v2` 使用的形状。纯文本批次仍是普通字符串，所以任何 OpenAI 兼容的 `/embeddings` 端点（OpenAI、Ollama、vLLM、TEI、OpenRouter）看到的都是历史上那个一模一样的请求。选项：`task`（`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`）、`dimensions`（Matryoshka 截断）、`merged: true`（把所有输入折成一个嵌入 —— 一个 Jina 内容组；PDF 只支持单输入）。Anthropic 和 Gemini 提供商在这里没有嵌入 API，会明确失败。`llm.rerank` 需要一个 `provider: rerank` 的模型条目，说 `POST {base_url}/rerank`（TEI、vLLM、Jina、Cohere）。`provider: sandclave` 也支持通过 `embeddings_url` 调用 `llm.embed`。智能体声明了预算时，`llm.embed` 按 Token 计费。`gemini` 提供商（Interactions API）是非流式的：对它调 `llm.stream` 会把完整回复作为单个增量产出。
 
 **推理内容（响应侧）。** 提供商发来的推理内容会被动地暴露在回复上 —— `reply.thinking` 是给人读的文本（没有时为空字符串），`reply.thinking_blocks` 是提供商的原始块（Anthropic 的 `{type: "thinking", thinking, signature}` / `redacted_thinking`、Responses 的 reasoning 项、Gemini 的 `thought` 片段；Chat Completions 上为 null/undefined，那里推理只是一个纯字符串），而 `usage.reasoning` 在提供商单独上报时统计思考 Token。推理内容的有无是各提供商、各模型别名的运行时属性，不是契约：某个服务配置可以既按推理 Token 计费又从流里完全隐去推理内容，所以 `usage.reasoning` 才是可靠的审计信号，`reply.thinking` 为空本身并不说明出故障。引擎从不索取超出思考档位已经要求的推理内容，也从不存储它 —— 要不要持久化是循环的决定。Anthropic 开启 thinking 的多轮工具调用，要在 assistant 轮把块原样传回去：`thinking_blocks: reply.thinking_blocks`（否则 Messages API 会拒绝续接；其他提供商忽略该字段）。
 
@@ -156,8 +157,9 @@ const r2 = llm.embed(["trip to the beach", imgPart], { model: "omni", merged: tr
 #### `agent` —— 能力：`agent.send`、`agent.request`、`agent.spawn`
 
 ```ts
-agent.info() -> { name, session_id, address, model, instructions,
-                  history_budget, memory, shell, skills, capabilities,
+agent.info() -> { name, session_id, address, model, agent_model, instructions,
+                  instructions_append, history_budget, memory, shell, ssh,
+                  skills, capabilities,
                   memory.stores: { [name]: { backend, table, features, locality }, ... } }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
@@ -208,15 +210,15 @@ credential.get(name) -> { ok, name, value }           // 仅限允许列表中�
 #### `scheduler` —— 不受能力门控
 
 ```ts
-scheduler.every(interval) -> timer_id    // 单位为秒；随会话结束而失效
-scheduler.after(delay) -> timer_id
-scheduler.cron(expr) -> timer_id          // cron 子集（见下文）
+scheduler.every(interval) -> { id }      // 单位为秒
+scheduler.after(delay) -> { id }
+scheduler.cron(expr) -> { id }           // cron 子集（见下文）
 scheduler.cancel(timer_id)
 ```
 
 计时器会把 `Message{ type: "timer" }` 放进所属会话的收件箱 —— 带上 `msg.payload.timer_id`，这样一个会话就能分辨自己的多个计时器。它们从不在计时器 goroutine 里调用脚本，所以每个会话 VM 始终保持单线程。`scheduler.cron` 只支持 5 字段 cron 的**子集**：`*/N * * * *`（每 N 分钟）和 `30 9 * * *` 这类固定分/时形式；日、月、星期字段必须是 `*`，`*/N` 分钟也不能和固定小时搭配（步长没法锚定到某个小时，所以会被悄悄丢掉）。其他写法一律拒绝而不是重新解释 —— 更复杂的排期请用 `every`/`after`（或自我重排）。
 
-这些是*会话级*计时器：它们随会话一起消亡。**没有 `scheduler` 能力** —— 这些操作在 actor 自己的分发里处理，从不经过能力门控，所以任何循环都能注册计时器，无论它声明了什么。门控只管通过处理器映射能到达的操作（`llm.*`、`memory`/`store.*`、`tools.*`、`api.*`、`shell.*`、`http.request`、`mail.*`、`agent.*` 的地址）；计时器是引擎投递的消息，不是一项权限。在 YAML 里声明的部署级排期（`every:`/`cron:` 触发器）则属于引擎基础设施 —— 由引擎触发，不涉及任何能力，以 `Message{ type: "cron" }` 投递，所以循环不必自己跑一个计时循环才能被排期。循环需要自己判断时钟时，用 `os.time()`/`os.date()`（UTC）。另外注意计时器状态在内存里：重启会忘掉所有计时器，直到循环重新注册。
+**没有 `scheduler` 能力** —— 这些操作在 actor 自己的分发里处理，从不经过能力门控，所以任何循环都能注册计时器，无论它声明了什么。门控只管通过处理器映射能到达的操作（`llm.*`、`memory`/`store.*`、`tools.*`、`shell.*`、`http.request`、`search.*`、`browser.*`、`files.*`、`mail.*`、`agent.*` 的地址）；计时器是引擎投递的消息，不是一项权限。在 YAML 里声明的部署级排期（`every:`/`cron:` 触发器）则属于引擎基础设施 —— 由引擎触发，不涉及任何能力，以 `Message{ type: "cron" }` 投递，所以循环不必自己跑一个计时循环才能被排期。循环需要自己判断时钟时，用 `os.time()`/`os.date()`（UTC）。当配置了 `runtime.persistence`（或 `topology: regional`）时，计时器持久化在 `scheduled_timers` SQL 表中，可熬过进程重启与空闲卸载；否则仅存于内存中。
 
 #### `memory` 与 `store` —— 能力：`memory`
 
@@ -228,6 +230,7 @@ store.put(table, key, value, opts?)                     // opts: { ttl: seconds,
 store.get(table, key) -> { value, found }
 store.query(table, query) -> { records }
 store.delete(table, key)
+store.scopes(table) -> string[]                         // 仅限维护
 ```
 
 存储查询接受 `{ kind: "all" | "prefix" | "text" | "vector" | "time_range", ... }`；向量查询用 `{ kind: "vector", vector: [...], k: n }`。给不支持 `vector` 特性的后端传 `vector` 是明确报错，绝不悄悄丢弃。智能体记忆优先用 `memory.write`/`memory.recall`；只有需要原始表访问时才用 `store.*`。
@@ -268,17 +271,18 @@ tool.def({
 #### `shell` —— 能力：`shell.exec`
 
 ```ts
-shell.run(cmd, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
-                             project, environment, changed, deleted, conflicts, skipped }
-shell.start(cmd, opts?) -> { id, state: "running", ... }     // 结果会送到收件箱
-shell.status(job_id)    -> job
-shell.cancel(job_id)    -> job
+shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
+                              project, environment, changed, deleted, conflicts, skipped }
+shell.start(cmd, opts?)  -> { id, state: "running", ... }     // 结果会送到收件箱
+shell.status(job_id)     -> job
+shell.cancel(job_id)     -> job
+shell.packages(opts?)    -> { ok, provider, cached, entries }
 
-// opts: { project: "site", environment: "python", workdir: "app",
-//         env: { KEY: "val" }, timeout: 120 }                 // timeout 单位为秒
+// opts: { project: "site", environment: "python", packages: ["jq"],
+//         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout 单位为秒
 ```
 
-**沙箱 Shell 并不是一个持续存在的东西。** `shell.run` 是在一次性沙箱（[gVisor](https://gvisor.dev) `runsc` 或 [microsandbox](https://github.com/superradcompany/microsandbox) `msb`）里跑一条命令，为这条命令启动、跑完销毁。沙箱拿到两样东西：一个声明的**环境**作为工具链根，以及从文件存储挂到 `/workspace`（命令的起始目录）的一个**项目**，可读写。`/workspace` 之外的临时状态会被丢弃。没有网络。命令结束后，引擎对比项目目录和它放进去的内容，把差异写回项目的工作树 —— 也就是 `files.*` 读写的那棵树。什么时候 `files.commit` 由循环决定。
+**沙箱 Shell 并不是一个持续存在的东西。** `shell.run` 是在一次性沙箱（[gVisor](https://gvisor.dev) `runsc`、[microsandbox](https://github.com/superradcompany/microsandbox) `msb`，或通过 `runtime.sandbox.provider: remote` 连接远程 `sandclave worker`）里跑一条命令，为这条命令启动、跑完销毁。沙箱拿到一个声明的**环境**（配置后还可加 Nix/`nova-nix` 声明式 `packages`）作为工具链根，以及从文件存储挂到 `/workspace`（命令的起始目录）的一个**项目**，可读写。`/workspace` 之外的临时状态会被丢弃。网络默认 `none`（启用 `network: public` 时，出站流量受统一 `net` ACL 和每日带宽上限约束）。命令结束后，引擎对比项目目录和它放进去的内容，把差异写回项目的工作树 —— 也就是 `files.*` 读写的那棵树（远程执行时，取消会抑制回写）。什么时候 `files.commit` 由循环决定。
 
 所以循环的规则很短：
 
@@ -288,11 +292,12 @@ shell.cancel(job_id)    -> job
 - **回写永不覆盖更新的文件。** 作业改过、但期间被别人改过的路径保留存储里的版本，并列在 `conflicts` 中。存不进去的路径（超过单文件上限、超过作业回写上限、符号链接）带原因列在 `skipped` 中，并从目录里移除，免得目录里留着存储中没有的东西。
 - **任何实例都能跑下一条命令。** 实例上的项目目录只是文件存储的缓存。
 
-设置分层：调用的 `opts` 覆盖项目的 `.sandclave/shell.yaml`，后者覆盖智能体的 Shell 方案。环境必须是部署声明过的；时限受 `runtime.sandbox.max_timeout` 限制。项目清单可以设 `environment`、`env`、`workdir`、`timeout` 和 `ignore`，别的都不行：
+设置分层：调用的 `opts` 覆盖项目的 `.sandclave/shell.yaml`，后者覆盖智能体的 Shell 方案。环境必须是部署声明过的；时限受 `runtime.sandbox.max_timeout` 限制。项目清单可以设 `environment`、`packages`、`env`、`workdir`、`timeout` 和 `ignore`，别的都不行：
 
 ```yaml
 # .sandclave/shell.yaml，位于项目的工作树中
 environment: node
+packages: ["jq"]
 env: { NODE_ENV: test }
 workdir: app
 timeout: 120s
@@ -319,19 +324,40 @@ ssh.close(id)                -> true
 
 希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
 
+#### `search` —— 能力：`net.search`
+
+```ts
+search.engines() -> [{ id, name, provider, enabled }]
+search.web(query, opts?) -> { ok, engine, query, results }
+// opts: { engine?, count?, time_range?, categories?, language? }
+```
+
+#### `browser` —— 能力：`net.browser`
+
+```ts
+browser.open(opts?) -> { id, url }
+browser.goto(id, url, opts?) -> { url, title, status }
+browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.press(id, key) / browser.wait_for(id, selector, opts?)
+browser.content(id, opts?) -> { html, text, url, title }
+browser.screenshot(id, opts?) -> { handle, mime, bytes, saved? } // save_to -> 会话临时文件
+browser.eval(id, js) -> value
+browser.close(id) -> true
+```
+
 #### `http` 与 `os` —— 能力：`net.http`
 
 ```ts
-http.request(opts) -> { ok, status, headers, body, truncated? }
+http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
 http.get(url, opts?)
 http.post(url, body, opts?)
 
 // opts: { method, url, headers, body, json, query, timeout, auth,
-//         save_to: "name" }  // 响应体还会保存到本会话的文件临时空间
+//         save_to: "name", idempotency_key: "..." }
 // auth: { service: "..." } 会在请求时解析已存储的凭据。
 
-os.env(name) -> string | null | undefined
-os.time() -> number                        // Unix 秒数（UTC）
+os.env(name) -> string                    // 未设置时返回 ""；托管/cell 模式会报错
+os.time() -> number                       // Unix 秒数（UTC）
 os.date([format,] time?) -> DateFields | string // UTC；除非给出格式，否则返回对象
 ```
 
@@ -341,18 +367,24 @@ os.date([format,] time?) -> DateFields | string // UTC；除非给出格式，�
 
 ```ts
 files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
-files.read(project, path) -> { ok, entry }        // entry: { path, handle, size, mime, ts, revision }
+files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
+files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.patch(project, path, opts) -> { ok, entry }
 files.list(project, prefix?) -> { ok, entries }
-files.projects() -> { ok, projects }              // 本轮次范围内的项目
+files.projects() -> string[]                       // 本轮次范围内的项目
 files.delete(project, path) -> { ok: true }
 files.commit(project, { ref: "main", message }?) -> { ok, commit } // 快照；父链即历史
 files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: [{ path, handle, size }] }
-files.scratch.put(name, content | { data, mime? }) -> { ok, entry }
-files.scratch.read(name) -> { ok, entry }
+files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
+files.scratch.meta(name) -> { ok, entry }
+files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.patch(name, opts) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
-一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：一次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。原始字节不过脚本桥 —— `put` 接受 utf-8 内容或 base64 `data`，`read` 返回句柄加元数据，实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `tools.http` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
+一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：一次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。`files.meta` / `files.scratch.meta` 只返回句柄加元数据，`files.read` / `files.scratch.read` 返回有界 UTF-8 文本（可通过 `opts` 指定行范围），二进制实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `tools.http` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
 
 #### `mail` —— 能力：`net.mail`
 
@@ -364,8 +396,8 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 // 通过隐式 TLS 连接；邮件正文上限 256 KiB（超出部分截断并加标记）
 
 mail.smtp_send(opts) -> { ok, sent }
-// opts: { host, port: 465, user, from, to: [...], subject, text_body, auth }
-// 端口 465 = 隐式 TLS；587/25 = STARTTLS
+// opts: { host, port: 465, user, from, to: [...], subject, text_body (or body), auth }
+// 端口 465 = 隐式 TLS；587/25 = STARTTLS；sent 为收件人数量
 ```
 
 和 `http.request` 一样，`auth: { service: "..." }` 指向一个由 Go 在调用时解析的已存储凭据 —— 密码永远不过脚本桥。主机、端口和用户名来自循环（通常经 `os.env`），脚本源码里因此不存任何密钥。`net.mail` 不在默认能力集里；智能体必须声明它。
@@ -383,10 +415,11 @@ time.sleep(seconds)        // 让出到 Go 计时器；从不阻塞操作系统�
 支持片段在循环插件之前求值进会话状态。它们可以定义循环或其他支持片段要读的全局。例如，要换掉默认的召回策略，就在 `plugins/recency.ts` 里覆写 `plugin:recency`，定义一个 `memory_recall_handler(query, opts)`。
 
 ```ts
+// af-prelude-version: 2
 // plugins/recency.ts（覆盖插件示例）
 function memory_recall_handler(query: Record<string, unknown>, opts?: Record<string, unknown>) {
   const info = agent.info();
-  const storeName = (info.memory && info.memory.stores.dialogue) || "dialogue";
+  const storeName = (info.memory && info.memory.stores && info.memory.stores.dialogue) ? "dialogue" : "dialogue";
   const res = store.query(storeName, { kind: "all" });
   return res.records || [];
 }
@@ -410,7 +443,7 @@ try {
 
 ### 确认与权限
 
-工具与 Shell 内置项可以声明 `needs_confirm`。需要确认时，运行时会创建一条绑定会话、工作区、合资格审批人、动作修订版本、归一化参数和目标地址的单次审批记录，向用户询问（或向 Studio 推送脱敏审批提示），并在单次执行时原子消耗该审批；脚本不能传入 `confirmed: true`。在有副作用的调用上使用 `opts.idempotency_key` 以便在不确定结果时对账或重播。你的循环只看最终结果，所以多数情况下不必手工处理确认。
+工具可以声明 `needs_confirm`。需要确认时，运行时会创建一条绑定会话、工作区、合资格审批人、动作修订版本、归一化参数和目标地址的单次审批记录，向用户询问（或向 Studio 推送脱敏审批提示），并在单次执行时原子消耗该审批；脚本不能传入 `confirmed: true`。在有副作用的调用上使用 `opts.idempotency_key` 以便在不确定结果时对账或重播。你的循环只看最终结果，所以多数情况下不必手工处理确认。
 
 ### 限制与注意事项
 
@@ -418,7 +451,7 @@ try {
 - 标准库是 QuickJS-NG 的 ES2023+ ECMAScript 运行时（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、没有事件循环的 `Promise`，以及类型化数组）。Node/浏览器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也没有宿主 `os` 库：prelude 只提供 `os.env`、`os.time` 和 `os.date`（全部 UTC —— 沙箱里没有本地时区）。
 - 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell 与 SSH 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址）；`mail.*` 仍会拨向循环指定的任何主机。
 - 过桥的所有值都做 JSON 编码。对象和数组必须可序列化；函数和 symbol 过不去。
-- 插件可热重载：重载监听器总会运行（`runtime.reload.watch` 无效）。改循环文件或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
+- 插件可热重载：改循环文件（包括 `./loops/my-agent` 这类多文件循环包及相对/ES `import`）或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
 
 ### 实用示例
 

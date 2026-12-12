@@ -48,7 +48,7 @@ sandclave tools import-openapi openapi.yaml -out tools.yaml \
 
 ## 2. MCP 服务器
 
-任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，并与 `http.request`、`tools.http` 受同一套地址防护约束。
+任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。在 `self_hosted` 模式下，stdio（`command:`）服务器必须配置 `sandbox:`（`env`、`image` 或 `rootfs`）或显式设置 `unsafe_host: true`，否则校验会拒绝；在 `runtime.mode: hosted` 下 stdio MCP 完全禁用，仅允许 Streamable HTTP（`url:`）。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，要求智能体拥有 `net.http` 能力，并与 `http.request`、`tools.http` 受同一套地址防护约束。
 
 ## 3. 渠道桥接
 
@@ -75,10 +75,10 @@ X-Sandclave-Signature: sha256=<hex HMAC-SHA256 of the raw body>
 {"from":"U123","chat_id":"C456","text":"hello","attachments":[]}
 ```
 
-出站（运行时 → 适配器）：
+出站（运行时 → 适配器，`media:` 句柄会被具象化为预签名 `url` 或内联 base64 `data`）：
 
 ```json
-{"to":"C456","text":"...","attachments":[{"type":"image","mime":"image/png","handle":"media:..."}]}
+{"to":"C456","text":"...","attachments":[{"type":"image","mime":"image/png","url":"https://..."}]}
 ```
 
 HMAC 是必需的。适配器被信任可以转达平台侧的发送者身份，但桥接拿到的账号只记为「声称」，要拿到资料范围仍需走正常的渠道内 `/link` 校验。
@@ -104,7 +104,7 @@ function loop() {
 }
 ```
 
-包里可以带 `manifest.yaml`：
+包里可以带 `manifest.yaml`（或 `manifest.yml`）：
 
 ```yaml
 name: greeting
@@ -113,7 +113,7 @@ prelude_api: 2
 files: [greeting.ts]
 ```
 
-没有 manifest 时，`*.ts` 和 `*.js` 按字典序加载。包是源码组合，不是隔离模块：它们共用会话的 QuickJS-NG VM 状态和能力集（这些仍由智能体控制）。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。
+没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，自动推断 `entry`）共用同一套加载器，也支持相对导入（`// af-import: ./helper`）和 ES import 语法糖（`import { a } from './helper'`、`import type ...`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。
 
 ## 5. 哪些还得靠 Go
 
@@ -141,7 +141,7 @@ runtime:
       alice: "${ALICE_ADMIN_TOKEN}"
 ```
 
-租户生命周期端点有 `GET /admin/api/usage`、`GET /admin/api/users/{id}/export` 和 `DELETE /admin/api/users/{id}?confirm=<id>`。删除会清掉资料、账号、令牌、凭据、用量、日志和文件元数据；记忆记录按各自存储的保留期处理，内容寻址的 blob 由文件 GC 回收。管理 API 仍然只有一个权限层级：操作员名字用于归属操作，但读和写并不分级。
+租户生命周期端点有 `GET /admin/api/usage`、`GET /admin/api/users/{id}/export`、`GET /admin/api/users/{id}/bundle`、`POST /admin/api/users/import` 和 `DELETE /admin/api/users/{id}?confirm=<id>`（或 `?confirm=true`）。删除会清掉资料、账号、令牌、凭据、媒体授权、用量、日志和文件元数据；记忆记录按各自存储的保留期处理，内容寻址的 blob 由文件 GC 回收。管理 API 仍然只有一个权限层级：操作员名字用于归属操作，但读和写并不分级。
 
 ## 7. 部署前先测
 
@@ -177,9 +177,9 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 
 | 位置 | 类型 | 实现方 | 说明 |
 | --- | --- | --- | --- |
-| `safety.ingress` | 过滤器 | Go，核心掌管 | 在循环看到消息之前运行；可以丢弃消息、跳过本轮，或改写文本。基线过滤器里只有 `affect-guard` 会丢弃，而 `classifier:<name>` 与 `script:<name>` 过滤器可以拦截或重定向。 |
+| `safety.ingress` | 过滤器 | Go，核心掌管 | 在循环看到消息之前运行；可以丢弃消息、跳过本轮，或改写文本。基线过滤器在入站均不丢弃（`affect-guard` 仅作用于出站），而 `classifier:<name>` 与 `script:<name>` 过滤器可以拦截、跳过或重定向。 |
 | `safety.egress` | 过滤器 | Go，核心掌管 | 在回复送达渠道之前运行；可以丢弃回复（可附带由核心撰写的兜底文案）。 |
-| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 每个进程一个 QuickJS-NG VM 状态。读取消息并返回会话地址。路由处理器只能调用 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 和 `log`，其他一律按名称拒绝。 |
+| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 分片并行的 QuickJS-NG VM（`gateway.router_workers`，默认 4）。读取消息并返回会话地址。路由处理器只能调用 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 和 `log`，其他一律按名称拒绝。 |
 
 ### 脚本按约定调用的名字
 
@@ -191,6 +191,6 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 | 记忆方案 `recall: plugin:recency` | `memory_recall_handler(query, opts)` | prelude 的 `memory.recall` |
 | 记忆方案 `recall: plugin:semantic` | `memory_semantic_recall_handler(query, opts)` | prelude 的 `memory.recall` |
 | 支持片段 `plugin:token_budget` | `token_budget(messages, budget)` | 循环，需要裁剪提示词时 |
-| 循环插件 `plugin:per_chat` | `loop()` | 无人调用 —— 它本身就是循环，不是辅助函数 |
+| `gateway.route` `plugin:per_chat` | `route(msg)` / `loop()` | 路由器（`gateway.route` 处理器，而非智能体会话循环） |
 
 > **本节以前写的是什么**：它列了 26 个钩子 —— `gateway.ingress`、`loop.before_turn`、`session.migrate`、`shell.before_exec`、`agent.start`、`core.on_reload` 等 —— 还写了类型、签名和默认值，并声称由核心分发。并不存在这样的分发器，定义这些名字的插件从未被调用过。其中两个还点到了内置实现（`shell.before_exec` 对应 `plugin:exec_policy`，`shell.teardown` 对应 `plugin:ttl`），它们被加载进每个会话状态却没有任何调用方；这两个现在都已删除。**本地 Shell 命令只受 `shell.exec` 能力约束，远程 SSH 会话只受 `net.ssh` 能力约束 —— 不存在命令策略过滤器。** 循环崩溃会重启，文件变更会热重载，这才是 `session.resume` 和 `core.on_reload` 当初想要的；需要在两者之间保留状态的循环，请用 `session.state.*`。

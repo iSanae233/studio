@@ -4,7 +4,7 @@
 
 # Sandclave Studio
 
-Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Configure models, channels, memory, and safety rules, edit TypeScript loops with diagnostics, hot-reload running sessions, and inspect turn-by-turn traces and Event Center outcomes.
+Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Manage multi-file TypeScript loops and live Project/Loop topologies in the Projects Workbench, interact with agents alongside a live auto-following Loop Flow CFG, Trace, Replay & Eval, and Compare in Playground, configure models, channels, memory, safety, limits, and access, and inspect Event Center outcomes and storage usage.
 
 ## Repository Layout
 
@@ -12,9 +12,9 @@ Web and desktop UI, offline documentation, and runnable examples for the [Sandcl
 | --- | --- |
 | [`web/`](web/README.md) | React 19, TypeScript, Vite, Tailwind CSS 4, CodeMirror 6 frontend and loopback HTTP proxy |
 | [`desktop/`](desktop/README.md) | Wails v2 desktop shell embedding `web/`, OS keychain integration, and auto-updater |
-| [`docs/`](docs/getting-started.md) | Configuration, loop authoring, and architecture guides (English, 简体中文, 繁體中文) |
+| [`docs/`](docs/getting-started.md) | Configuration, loop authoring, and architecture guides (English, 简体中文) |
 | [`examples/`](examples/README.md) | Runnable QQ and Telegram bot deployments (FTS5 and vector memory) |
-| [`i18n/`](i18n/README.md) | Shared translation catalogues (`en`, `zh-Hans`, `zh-Hant`) |
+| [`i18n/`](i18n/README.md) | Shared translation catalogues (`en`, `zh-Hans`) |
 
 ## Development & Builds
 
@@ -38,7 +38,7 @@ npm start       # Serves http://127.0.0.1:4173 (override via PORT)
 
 ### Desktop App
 
-Requires **Go 1.27+** and **Node.js 22+** (Linux also requires `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; macOS requires Xcode Command Line Tools; Windows requires Go only):
+Requires **Go 1.27+** and **Node.js 22+** (Linux also requires `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; macOS requires Xcode Command Line Tools; Windows requires no extra C toolchain):
 
 ```bash
 make desktop    # installs web dependencies, builds web/, compiles desktop/sandclave-studio

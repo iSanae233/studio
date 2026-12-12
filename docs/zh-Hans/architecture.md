@@ -15,7 +15,7 @@
 │  handle → user:<uuid> · /link codes consumed here · unregistered allow|reject │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             ▼
-┌─ Router (one QuickJS-NG service VM per process) ────────────────────────────┐
+┌─ Router (sharded QuickJS-NG VMs: gateway.router_workers, default 4) ───────┐
 │  audit journal (inbound) ──► gateway.route handler (default plugin:per_chat)  │
 │  computes the session key, may propose a group; router.state.* is durable     │
 └───────────┬──────────────────────────────────────────────────────────────────┘
@@ -36,10 +36,10 @@
             │ op handlers, gated per agent by `capabilities`
             ▼
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
-│  llm:    sandclave · anthropic · openai · openai-responses · gemini · rerank  │
+│  llm:    sandclave · anthropic · openai · openai-responses · gemini · decide  │
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
-│  tools:  tool.def (script) · tools.http · MCP (stdio | Streamable HTTP)     │
-│  shell:  sandbox (gVisor · microsandbox · remote worker+netstack) · ssh      │
+│  tools:  tool.def (script) · tools.http · MCP (sandboxed stdio | HTTP)      │
+│  shell:  sandbox (gVisor · microsandbox · remote worker+Nix/nova-nix) · ssh │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.send / session.push / session.push_user
             ▼
@@ -109,11 +109,11 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | 层 | 负责 | 说明 |
 | --- | --- | --- |
 | channels | 传输 | 把平台原始字节转成共享的 `session.Message`，再把回复送回去。`studio` 是为演练场注册的合成渠道。 |
-| identity | 身份 | 可选。把渠道账号解析成 `user:<uuid>`，消费 `/link` 码；当 `runtime.users.unregistered: reject` 时拒绝未注册的发送者。 |
-| router | 路由 | 先记录入站，再在每个进程一个 QuickJS-NG 服务 VM 里运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
-| supervisor | 权威 | 会话查找与派生、来源标记、群组成员校验、按租户的会话上限、智能体跳转时的 `can_contact`、派生/请求/回复，以及通过会话中枢完成的集群交接。 |
+| identity | 身份 | 可选。把渠道账号解析成 `user:<uuid>`，消费 `/link` 码；当 `runtime.identity.unregistered: reject` 时拒绝未注册的发送者。 |
+| router | 路由 | 先记录入站，再在分片并行的 QuickJS-NG VM（`gateway.router_workers` 默认 4，`router_mailbox_size` 2048，`route_state_cache_ttl` 5s）中运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
+| supervisor | 权威 | 会话查找与派生、来源标记、群组成员校验、按租户的会话上限、智能体跳转时的 `can_contact`、派生/请求/回复，以及通过会话中枢与跨节点 `replyrelay` / `chatreq` 完成的集群交接。 |
 | actor | 执行 | 每个会话一个 goroutine 加一个 QuickJS-NG VM。驱动循环，在 `__af_op` 上挂起、拿到结果后恢复，在 `session.inbox()` 处跑安全入站，在每次发送时跑安全出站。 |
-| capabilities | 操作 | 面向脚本的 API（`llm`、`memory`、`store`、`tools`、`search`、`browser`、`shell`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`user`、`credential`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
+| capabilities | 操作 | 面向脚本的 API（`llm` 含 `llm.decide`、`openai.request`、`memory`、`store`、`tools`、`search`、`browser`、`shell`、`ssh`、`http`、`mail`、`files`、`agent`、`scheduler`、`session.state`、`session.reply`/`send_delta`、`user`、`credential`、`runtime`），都架在同一个异步桥原语上。每个智能体只拿到 `capabilities` 授予的处理器。 |
 | drivers | I/O | 够到真实系统：LLM 提供商、存储与向量后端、Shell 提供方、MCP 服务器、搜索引擎、浏览器、邮件、S3。 |
 | safety | 防护 | 由核心掌管的过滤链（`profiles.safety`、基于模型的 `safety.classifiers`、`safety.script_filters`），在 actor 内部的入站和出站处运行，与循环怎么写无关。循环脚本卸不掉它。 |
 | admin plane | 运维 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和/或本地套接字、命名管道。 |
@@ -157,7 +157,7 @@ files: { backend: s3, s3: { bucket: sandclave-files, region: eu-west-1 } }
 | `runtime.persistence` | PostgreSQL | 需要一个所有实例都看得见的存储。 |
 | `runtime.identity.persistence`、`runtime.credentials.persistence`、`runtime.cells.persistence` | 不设置（跟随运行时存储），或使用 PostgreSQL。SQLite 会被拒绝 | 共享的身份注册表、凭据存储和虚拟单元状态；所有实例必须给出一致的解析结果。 |
 | `memory.backends` | 不能用 `sqlite` 提供商 | 否则每个实例都会留一份自己的对话历史。请用 `postgres`、`pgvector`、`qdrant`、`redis` 或 `redisvector`。 |
-| `media.backend`、`files.backend` | `s3` | 否则每个实例都会在本地目录留一份自己的 blob。 |
+| `media.backend`、`files.backend` | `media.backend: s3`；`files` 设为 `s3` 或省略以继承 `media` 的 S3 存储 | 否则每个实例都会在本地目录留一份自己的 blob。 |
 | `runtime.log_plane.persistence` | 不设置 | 日志平面目录只属于一个进程，单元的审计日志必须共享。 |
 | `ADMIN_TOKEN` 或 `runtime.admin.operators` | 至少设置一个 | 每次启动生成的令牌对等实例一无所知，所以启动会拒绝生成。具名操作员可以完全取代共享令牌。 |
 
@@ -187,18 +187,18 @@ files: { backend: s3, s3: { bucket: sandclave-files, region: eu-west-1 } }
 | 常驻智能体能熬过实例故障 | 每半个会话 TTL 跑一次故障转移检查，向租约表询问每个常驻智能体的 `boot` 会话归谁所有；无人拥有时，由某个实例认领并拉起 | 启动轮只在新所有者上跑一次。常驻智能体的对话存在共享记忆后端里，所以是接着聊而不是从空白开始 |
 | 会话在故障转移后仍保有它的 Shell | 没什么要保的：Shell 命令是共享文件存储里某个项目上的一次性沙箱作业，下一条命令在哪台实例上跑都行 | 在故障实例上运行的作业会丢，连同尚未写回的内容；后台作业随后会报为失败而不是重跑。SSH 句柄不会迁移：循环需要重新派生一个 |
 | 定时触发器只触发一次 | 一个 `trigger:<name>` 租约，按触发器自身的间隔认领 | 被杀的持有者会让触发器卡住，直到认领过期（一个间隔再加点余量） |
-| 清理任务每个单元只跑一次 | `files-gc`、`files-scratch`、`journal-prune`、`usage-prune`、`rows-sweep` 各自的租约，持有时间为作业自身间隔加余量 | 跑超时的清扫仍可能和另一个实例重叠 |
+| 清理任务每个单元只跑一次 | `files-gc`、`files-scratch`、`media-gc`、`journal-prune`、`usage-prune`、`rows-sweep`、`worker-queue-sweep` 各自的租约，持有时间为作业自身间隔加余量 | 跑超时的清扫仍可能和另一个实例重叠 |
 | 正常关机会排空 | 就绪探针先转 false，再过 `runtime.shutdown_grace`（区域 5s，单实例 0）才关闭监听器；会话中枢退出时释放会话 | 崩溃不排空；对等实例改在租约 TTL 时接管 |
 | 预算在总体上成立 | 每日智能体预算读台账而不是自己的计数器（最多每 15s 刷新一次） | 超支幅度取决于整个集群在一个刷新间隔内的花费，与实例数无关。滚动窗口预算仍是按实例的 |
 | 按用户配额成立 | 共享台账，加上在途预占 —— 区域单元中共享，`single` 中进程本地 | 区域部署里每次模型调用要一次事务做预占；真正让两个实例的预留变成同一个决策的，是按用户建议锁 |
 
 ### 部署必须守住的几条不变量
 
-- **路由处理器的状态放存储里，别放脚本全局。** 路由器是每进程一个 QuickJS-NG 服务 VM，哪个实例收到入站就由它运行 —— 所以在模块全局里记东西的处理器，会让每个实例给出各自的答案，重启还会忘光。该放 `router.state.*`：持久、全部署一致、每个实例同一个值，而且熬得过故障转移。
-- **要么显式设置 `ADMIN_TOKEN`，要么给每个实例都取操作员名。** 区域单元里会拒绝生成每次启动的令牌，因为各控制台都会拒绝别人的令牌。
+- **路由处理器的状态放存储里，别放脚本全局。** 路由器在每个进程中运行分片并行的 QuickJS-NG 服务 VM（`gateway.router_workers`，默认 4），哪个实例收到入站就由它运行 —— 所以在模块全局里记东西的处理器，会让每个分片或实例给出各自的答案，重启还会忘光。该放 `router.state.*`：持久、全部署一致、每个实例同一个值，而且熬得过故障转移。
+- **要么显式设置 `ADMIN_TOKEN`，要么给每个实例都取操作员名。** 区域单元里会拒绝生成每次启动的令牌，因为各对等实例会拒绝彼此的令牌。
 - **消息 ID 按实例唯一，不是按集群唯一。** 渠道驱动常给自己的消息编号（`wh-1`）。收件箱会用接收它的实例来限定，所以不会丢东西 —— 但只按 ID 在消息日志里做审计查询，可能匹配到两个实例的行。查询时把 ID 当作按实例的键。
 - **比一比配置世代。** `/admin/api/state` 会报告 `config_epoch` —— 按写入原样算出的配置片段短哈希 —— 并标记世代不一致的活跃实例。两个实例不一致，说明有一个跑的是别的部署；轮换密钥不会改变它（哈希的是写下的内容，不是解析后的值）。
-- **控制台的配置修改只会到达一个实例。** 模型标签页热应用到服务该控制台的进程；重载监听器只覆盖循环、指令和提示词文件，不覆盖模型注册表。要保存到配置文件，再滚动更新整个集群。
+- **使用 `runtime.config_store: database` 或跨集群滚动配置文件。** 在 `runtime.config_store: file` 下，Studio 的配置修改只会热应用到所连接的单个实例（或持久化到其本地文件）；在 `runtime.config_store: database` 下，配置变更会通过共享 PostgreSQL 存储同步到区域内所有实例。
 - **租约和收件箱都在运行时存储里。** 它们必须共用一个目标：租约在一处、收件箱在另一处，会把会话路由给一个永远看不到消息的所有者，因此不再单独提供集群存储配置项。
-- **Shell 执行可选本地沙箱或远程 Worker。** 使用本地 `gvisor`/`microsandbox` 时，每个实例使用配置好的沙箱运行时（`runsc` 或 `msb`）及其环境镜像来运行命令；使用 `runtime.sandbox.provider: remote` 时，核心节点将作业入队到 PostgreSQL，外部 `sandclave worker` 节点通过 NVMe blob 缓存和按作业隔离的 `netns` + 用户态 netstack 来执行它们。项目和后台作业记录在共享存储里；实例上的工作目录只是它们的缓存。
-- **每个项目在每个实例上同时只跑一个作业，不是每个单元一个。** 同一用户的两个会话落在不同实例时，两个实例可能同时在同一个项目上跑命令。两边不会互相覆盖：两边都改过的路径保留先存的版本，后完成的作业会把它报为冲突。
+- **Shell 执行可选本地沙箱或远程 Worker。** 使用本地 `gvisor`/`microsandbox` 时，每个实例使用配置好的沙箱运行时（`runsc` 或 `msb`）及其环境镜像来运行命令；使用 `runtime.sandbox.provider: remote` 时，核心节点将作业入队到 PostgreSQL，外部 `sandclave worker` 节点通过内容寻址 blob 缓存、声明式 Nix/`nova-nix` 包（`shell.packages()`）、Linux `netns` + 用户态 netstack 或 macOS/Windows `msb --net-rule` 来执行它们。项目和后台作业记录在共享存储里；实例上的工作目录只是它们的缓存。
+- **本地与远程执行的项目串行化不同。** 本地执行时，同一用户的两个会话落在不同实例上可能同时在同一项目上跑命令（冲突检测保留先存版本）。使用 `runtime.sandbox.provider: remote` 时，`Store.Poll` 会在共享 `shell_jobs` 表上按 `(scope, project)` 尽力串行化活跃作业。

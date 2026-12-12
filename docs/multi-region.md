@@ -32,11 +32,15 @@ memory:
     vec: { provider: qdrant, config: { url: http://qdrant.eu-west.internal:6333 } }
 ```
 
-Every instance in the cell runs this config with the same `runtime.region`.
-Instances differ only in their listen addresses and their zone label. The
-validator refuses a local blob directory, a SQLite memory backend, a log-plane
-directory, a cluster store other than the runtime store, and a cell with no
-shared admin token or named operators.
+Every instance in the cell runs this config with the same `runtime.region`
+(or shares it via `runtime.config_store: database`, with `gateway.trusted_proxies`
+configured when behind an L7 load balancer). Instances differ only in their listen
+addresses and their zone label. The validator refuses a local blob directory
+(note `files:` may be omitted to inherit `media`'s S3 store), a SQLite memory
+backend or SQLite `runtime.cells.persistence`, a log-plane directory, a cell
+with no shared admin token or named operators, a `remote` sandbox without
+`runtime.sandbox.signing_key`, `media.temp_url.enabled` without `secret`, and
+Telegram channels or `telegram_manager` in webhook mode without a webhook secret.
 
 The cell's Redis is one region-wide cluster: sessions move between AZs within
 the cell, so Redis locality is `region`. A durable conversation store must not
@@ -55,8 +59,12 @@ The front door owns the user → region mapping. It should:
   the home cell, never to a random one behind a load balancer.
 
 `GET /v1/users/config` reports `"region"`, and `/admin/api/state` reports
-`region`, `zone` and every live instance, so the front door (and an operator)
-can tell which cell answered. A load balancer that spreads one user's requests
+`topology`, `region`, `zone`, `storage`, `config_epoch_differs`, optional
+`cell`, and every live instance, so the front door (and an operator)
+can tell which cell answered. Within a `regional` cell, `replyrelay` and the
+shared `chat_requests` table (`chatreq`) relay cross-pod synchronous HTTP,
+OpenAI, and Studio playground replies back to the ingress instance holding the
+client connection. A load balancer that spreads one user's requests
 across cells will split their profile, memory and files; pin at the edge, not
 by luck.
 
@@ -81,11 +89,12 @@ receiver (Telegram, most chat SDKs) go through the front door.
 
 ## Admin and billing
 
-Admin APIs are per cell. The console and Studio connect to one cell at a time;
+Admin APIs are per cell. Studio connects to one cell at a time;
 Studio's connection profiles keep one entry per cell, so switching regions is
-the account switcher in the rail footer rather than re-entering a token.
+the account switcher in the command bar rather than re-entering a token.
 
-Billing fans out: call `/admin/api/usage` on every cell and sum the results.
+Billing fans out: call `/admin/api/usage` on every cell (which includes tokens,
+sandbox CPU/memory/bandwidth, storage, and micro-USD costs) and sum the results.
 Usage is deliberately not replicated across cells — a cross-region aggregation
 would have to reconcile two ledgers, and the ledger is the thing quota
 decisions are made from.

@@ -4,7 +4,7 @@ A practical guide to writing Sandclave session loops in TypeScript / JavaScript:
 the execution model, the whole script API, worked patterns, and the mistakes that
 are easy to make.
 
-Runnable starter bots live in [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples).
+Runnable starter bots live in [`examples/`](https://github.com/sandclave/studio/tree/main/examples).
 
 The bundled TypeScript declarations are at [ts/af.d.ts](ts/af.d.ts); open them from this page to inspect the API surface in an editor.
 
@@ -125,10 +125,10 @@ What happens around `loop()`:
 | Event | Result |
 |---|---|
 | `session.inbox()` | parks until a message arrives |
-| `session.send` / `push` / `llm.chat` / `tools.run` / `api.*` / `store.*` / `shell.*` / `http.*` / `mail.*` / `agent.*` | yields across the Go bridge; resumes with the result |
-| `log.*`, `agent.info`, `agent.config`, `json.*` | fast host calls; no pool offload needed |
+| `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | yields across the Go bridge; resumes with the result |
+| `log.*`, `agent.info`, `agent.config`, `tools.list`, `os.env`, `search.engines`, `openai.request`, `json.*` | fast host calls; no pool offload needed |
 | `loop()` returns | the loop is **restarted** immediately (a finished loop is not an exited session) |
-| an unhandled JS error escapes `loop()` | the loop crashes and is restarted after ~1s, forever |
+| an unhandled JS error escapes `loop()` | the loop crashes and restarts with exponential backoff (`1s` to `60s`), halting if 5 crashes occur within 60s |
 | `session.exit()` | the session ends; the VM is torn down; timers/requests are reaped |
 | `session.skip(reason?)` | skips replying without ending the session; records an `ignored` entry (`turn.skip` trace) visible in Event Center |
 
@@ -149,8 +149,7 @@ message.
 
 ### Hot reload
 
-An edit to the loop file restarts the session's VM from a fresh state at its
-next park point. Instructions and file-backed prompts reload in place; a route
+An edit to the loop file (or any file inside a multi-file loop bundle such as `./loops/my-agent/` using relative or ES `import`s) restarts the session's VM from a fresh state at its next park point. Instructions and file-backed prompts reload in place; a route
 handler rebuilds between messages; a shadowed support chunk restarts every live
 session. A new version that does not compile leaves the running version in
 place. Each session is one conversation: a single edit can restart every
@@ -174,7 +173,7 @@ when finished.
 ```ts
 {
   id: "msg-...",                 // stable message id (audit joins on it)
-  type: "user",                  // user | agent | timer | cron | boot | system
+  type: "user",                  // user | agent | timer | shell.result | cron | boot | system
   from: "webhook:alice",         // core-stamped sender
   text: "hello",                 // channel text; may be empty
   channel: "webhook",            // origin channel (absent on timer/cron/boot)
@@ -183,7 +182,7 @@ when finished.
   payload: { ... },              // op-specific data (see below)
   attachments: [ ... ],          // media part descriptors, when present
   provenance: {                  // CORE-STAMPED; never loop-controlled
-    kind: "channel",             // channel | agent | timer | scheduler | system | studio
+    kind: "channel",             // channel | agent | timer | shell | scheduler | system | studio
                                  // timer = a session.scheduler.* fire, scoped to the
                                  // tenant that scheduled it; scheduler = an engine
                                  // trigger and the only maintenance timer provenance
@@ -347,7 +346,7 @@ empty result.
 
 The user-scoped file store (`files` capability) holds project trees with
 engine-native snapshot versioning. Bytes stay engine-side; `put` takes text or
-base64, `read` returns metadata and a handle.
+base64, `meta` returns metadata and a handle, and `read` returns bounded UTF-8 text (with `grep` and `patch` for search and surgical edits).
 
 ```ts
 files.put("notes", "inbox/1.md", msg.text);
@@ -374,13 +373,15 @@ into an undefined-property error.
 
 | Capability | Gates |
 |---|---|
-| `llm.chat` | `llm.chat`, `llm.stream`, `llm.forward`, `llm.embed`, `llm.rerank`, `openai.request` |
+| `llm.chat` | `llm.chat`, `llm.stream`, `llm.forward`, `llm.decide`, `llm.embed`, `llm.rerank`, `openai.request` |
 | `memory` | `memory.*`, `store.*` |
 | `tools` | `tools.list`, `tools.run` (declared tools follow visibility rules) |
 | `agent.send` | `agent.send` (`agent.reply` is authorized by request ownership, `agent.list` is contact-scoped and ungated) |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
 | `net.http` | `http.request`, `http.get`, `http.post`, `os.env` |
+| `net.search` | `search.engines`, `search.web` |
+| `net.browser` | `browser.*` |
 | `net.mail` | `mail.*` |
 | `shell.exec` | `shell.*` |
 | `net.ssh` | `ssh.*` |
@@ -390,7 +391,7 @@ into an undefined-property error.
 | `channel.push` | `session.push`, `session.push_user` |
 
 Defaults when an agent omits `capabilities`: `llm.chat`, `memory`, `tools`,
-`agent.send`, `net.http`, `users`. Declare `net.mail`, `shell.exec`,
+`agent.send`, `net.http`, `users`. Declare `net.search`, `net.browser`, `net.mail`, `shell.exec`,
 `net.ssh`, `files`, `session.state` and `channel.push` explicitly.
 
 Not gated by this table:
@@ -502,9 +503,7 @@ scheduler.cancel(id)
 ```
 
 Timers deliver `Message{ type: "timer", payload: { timer_id: id } }` into the
-same session. They are in memory and session-scoped: a restart forgets them, and
-a hot reload restarts the loop **without** clearing timers, so re-registering
-blindly duplicates them. Cancel the remembered id first (see [Timers and periodic work](#76-timers-and-periodic-work)).
+same session. When `runtime.persistence` is configured (or `topology: regional`), timers are backed by SQL (`scheduled_timers`) and survive restarts and idle unloads; otherwise they live in memory only. A hot reload restarts the loop **without** clearing timers, so re-registering blindly duplicates them. Cancel the remembered id first (see [Timers and periodic work](#76-timers-and-periodic-work)).
 
 `scheduler.cron` is a subset: `*/N * * * *` and fixed forms like `30 9 * * *`;
 day-of-month, month and weekday must be `*`, and a `*/N` minute cannot be paired
@@ -514,9 +513,11 @@ with a fixed hour. Use `every`/`after` (or engine triggers) for richer schedules
 
 ```ts
 llm.chat(messages, opts?) -> {
-  text, thinking, thinking_blocks, usage, tool_calls
+  text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media?
 }
 llm.stream(messages, opts?) -> Iterable<string>
+llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }
 llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
 ```
@@ -620,8 +621,9 @@ shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, tim
                                  truncated, changed, deleted, conflicts, skipped }
 shell.start(command, opts?) -> { id, state: "running" }   // result arrives in the inbox
 shell.status(job_id) / shell.cancel(job_id)
+shell.packages(opts?)       -> { ok, provider, cached, entries }
 
-// opts: { project, environment, workdir, env, timeout }   // timeout in seconds
+// opts: { project, environment, packages, workdir, env, timeout } // timeout in seconds
 ```
 
 Each call is one command in one sandbox on one project from the files store.
@@ -653,6 +655,7 @@ http.post(url, body, opts?)
 //   method, url, headers, body, json, query, timeout,
 //   auth: { service: "..." },      // stored credential, resolved by Go
 //   save_to: "name",               // body also lands in files scratch
+//   idempotency_key: "...",        // optional durable idempotency key
 // }
 ```
 
@@ -661,9 +664,9 @@ completed; `status` says what the server said). The body is capped at 10 MiB
 (`truncated` is set when it was cut); `save_to` keeps a large body out of JS
 and returns `saved: { name, handle, size }`. Private, loopback, link-local and
 reserved destinations are refused in the dialer. Needs `net.http` (which also
-gates `os.env`).
+gates `os.env`; `os.env` returns `""` when unset and errors in hosted/cell mode).
 
-Declarative `tools.http` entries also register as model-visible tools under their own names, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
+Declarative `tools.http` entries also register as model-visible tools under `http:<name>`, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
 
 ### 6.10 `mail`
 
@@ -686,15 +689,21 @@ Needs `net.mail`.
 
 ```ts
 files.put(project, path, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
-files.read(project, path) -> { ok, entry }
+files.meta(project, path) -> { ok, entry }
+files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.patch(project, path, opts) -> { ok, entry }
 files.list(project, prefix?) -> { ok, entries }
 files.delete(project, path) -> { ok: true }
-files.projects() -> { ok, projects }
+files.projects() -> string[]
 files.commit(project, { ref: "main", message: "..." }?) -> { ok, commit }
 files.checkout(project, ref | commit_id) -> { ok, manifest }
 
-files.scratch.put(name, text | { data: base64, mime: "..." }) -> { ok, entry }
-files.scratch.read(name) -> { ok, entry }
+files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.scratch.meta(name) -> { ok, entry }
+files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.patch(name, opts) -> { ok, entry }
 files.scratch.list() -> { ok, entries }
 ```
 
@@ -705,10 +714,10 @@ named ref — versioning is engine-native, not a git server. Needs `files`.
 ### 6.12 `user`
 
 ```ts
-user.current() -> { ok, registered, id, display_name, identities }
-user.usage() -> { ok, input, output, cached, reasoning, calls, failed,
+user.current() -> { registered, id, display_name, identities }
+user.usage() -> { input, output, cached, reasoning, calls, failed,
                   billable, used, limit, remaining, unlimited, in_flight }
-user.has_credential(service) -> { ok, service, present }
+user.has_credential(service) -> { service, present }
 user.get(id) -> profile          // maintenance provenance only
 user.list() -> [ profile ]       // maintenance provenance only
 ```
@@ -757,7 +766,7 @@ Everything crossing the bridge is JSON-encoded. Consequences:
 
 ## 7. Patterns
 
-Each pattern below shows the core loop code. For whole deployments that combine them — QQ and Telegram group chatbots with FTS5 or vector memory — see the scenarios in [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples).
+Each pattern below shows the core loop code. For whole deployments that combine them — QQ and Telegram group chatbots with FTS5 or vector memory — see the scenarios in [`examples/`](https://github.com/sandclave/studio/tree/main/examples).
 
 ### 7.1 Request/response
 
@@ -932,7 +941,7 @@ try {
 }
 ```
 
-An uncaught error crashes the loop and it restarts every second; a user-facing
+An uncaught error crashes the loop and it restarts with exponential backoff (`1s` to `60s`, halting after 5 crashes in 60s); a user-facing
 error is almost always better than a crash loop.
 
 ### Retry with backoff
@@ -988,7 +997,7 @@ const reply = llm.chat(messages, { model: info.model });
   estimate covers a message's text, replayed thinking blocks and the arguments
   of the tool calls it made.
 - **A tool exchange is never split.** An assistant turn with `tool_calls` and
-  the `role = "tool"` messages after it are kept or dropped together. Between
+  the `role: "tool"` messages after it are kept or dropped together. Between
   the rounds of a tool loop the newest message is a tool result, so the whole
   current exchange is kept even when it alone is over the budget.
 - **A large tool result costs what it weighs.** It is counted like any other
@@ -1050,13 +1059,14 @@ Every starter under `examples/` uses the current prelude version and passes `san
 - **`session.send` needs an active inbound message.** On `timer`, `cron` and
   `boot` turns it fails; use `push`/`push_user` or keep state.
 - **Timers duplicate across hot reloads.** Cancel the remembered id before
-  registering again; timers are in memory and lost on restart.
+  registering again; timers persist in SQL (`scheduled_timers`) when `runtime.persistence` is set or `topology: regional`, and are in-memory only otherwise.
 - **`llm.stream` yields text deltas only.** Iterate with
   `for (const delta of llm.stream(...))`; breaking early triggers `return()` to
   close the stream automatically (or call `iter.close()` manually).
 - **The tool loop needs the second round.** Append the assistant tool-call turn
-  and each tool result; then ask again. `token_budget` does not count tool
-  results.
+  and each tool result; then ask again. `token_budget` counts tool results
+  alongside text and thinking blocks, but never truncates them — bound or
+  summarize large tool outputs in the loop.
 - **`agent.spawn(profile, spec)` ignores `spec`.** Configure the spawn template.
 - **`agent.request` timeout is seconds**, and `agent.reply` needs
   `msg.provenance.request_id`, not a payload field.
@@ -1091,6 +1101,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
 |---|---|---|---|
 | `session.inbox` | — | parks | the mail loop |
 | `session.send` | — | yes | reply to the active message; safety + journal |
+| `session.reply` / `send_delta` | — | yes/inline | structured reply / streaming delta |
 | `session.push` / `push_user` | `channel.push` | yes | proactive egress |
 | `session.exit` | — | no | ends the session |
 | `session.skip` | — | inline | skips reply and logs reason |
@@ -1103,12 +1114,15 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `agent.request` | `agent.request` | yes | seconds |
 | `agent.spawn` | `agent.spawn` | yes | spawn template |
 | `scheduler.*` | — | yes | session timers |
-| `llm.chat` / `stream` / `embed` / `rerank` | `llm.chat` | yes | metered/budgeted |
+| `llm.chat` / `stream` / `forward` / `decide` / `embed` / `rerank` | `llm.chat` | yes | metered/budgeted |
+| `openai.request` | `llm.chat` | inline | raw OpenAI channel payload |
 | `memory.*` / `store.*` | `memory` | yes | scoped |
-| `tools.list` / `run` | `tools` | yes | confirm interception |
-| `shell.*` | `shell.exec` | yes | one-off sandbox jobs |
+| `tools.list` / `run` | `tools` | inline/yes | confirm interception |
+| `shell.*` | `shell.exec` | yes | one-off sandbox jobs & `shell.packages` |
 | `ssh.*` | `net.ssh` | yes | persistent remote SSH connections |
-| `http.*` / `os.env` | `net.http` | yes | address guard |
+| `http.*` / `os.env` | `net.http` | yes/inline | address guard |
+| `search.*` | `net.search` | inline/yes | web search engines & queries |
+| `browser.*` | `net.browser` | yes | Playwright browser automation |
 | `mail.*` | `net.mail` | yes | no address guard |
 | `files.*` | `files` | yes | user-scoped |
 | `user.*` | `users` | yes | maintenance-only get/list |
@@ -1140,8 +1154,7 @@ effect without a process restart. A shadow is still version-gated.
 
 ### Route handlers
 
-`gateway.route` (default `plugin:per_chat`) is a different surface: one QuickJS-NG VM
-state per process, outside any session. Its `loop()` receives
+`gateway.route` (default `plugin:per_chat`) is a different surface: a sharded pool of QuickJS-NG router worker VMs (`gateway.router_workers`, default 4) outside any session. Its `loop()` receives
 `{ message: Message, agent: "..." }` items and decides where a message goes:
 
 ```ts
@@ -1209,7 +1222,7 @@ different policy, but the engine-side validation is not optional.
   agents, memory, capabilities, triggers, MCP, channels.
 - [Script plugin development](loops-reference.md) — the
   embedded docs' API tables and multimodal matrix.
-- [`examples/`](https://github.com/sandclave/sandclave-studio/tree/main/examples) — complete starter bot deployments.
+- [`examples/`](https://github.com/sandclave/studio/tree/main/examples) — complete starter bot deployments.
 - [`sandclave.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.yaml) — the example deployment (the repo
   gitignores this file because it is the local instance config; the tracked
   example pieces live under `examples/`).

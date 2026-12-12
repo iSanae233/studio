@@ -1,6 +1,6 @@
 # Studio message catalogues
 
-Every piece of text either Studio app shows comes from here. There is one
+Every piece of text Studio shows comes from here. There is one
 directory per language and one JSON file per namespace:
 
     en/        English: the source, and the fallback for a missing key
@@ -59,106 +59,113 @@ The Chinese catalogue
 - is short and plain, the way a Chinese-speaking operator would say it,
   never a word-for-word rendering of the English.
 
-Simplified uses “ ” for quotation.
+Chinese uses “ ” for quotation.
 
 ## Glossary
 
 Use these terms on every screen.
 
-| English | 简体 | 繁體 |
-| --- | --- | --- |
-| agent | 智能体 | 代理 |
-| runtime | 运行时 | 執行環境 |
-| loop (the TypeScript/JS loop of an agent) | 循环 | 迴圈 |
-| script | 脚本 | 指令碼 |
-| model | 模型 | 模型 |
-| channel | 渠道 | 頻道 |
-| memory | 记忆 | 記憶 |
-| memory backend | 记忆后端 | 記憶後端 |
-| memory pool | 记忆池 | 記憶池 |
-| profile (safety, memory) | 方案 | 設定檔 |
-| user profile | 用户资料 | 使用者資料 |
-| connection (a saved runtime address) | 连接 | 連線 |
-| credential | 凭据 | 憑證 |
-| secret | 密钥 | 密鑰 |
-| API key | API 密钥 | API 金鑰 |
-| admin token | 管理令牌 | 管理權杖 |
-| token (the sign-in secret) | 令牌 | 權杖 |
-| tokens (model usage) | Token | Token |
-| safety | 安全 | 安全 |
-| classifier | 分类器 | 分類器 |
-| user | 用户 | 使用者 |
-| tenancy / tenant | 租户 | 租戶 |
-| group | 群组 | 群組 |
-| member | 成员 | 成員 |
-| grant | 授权 | 授權 |
-| quota | 配额 | 配額 |
-| invite | 邀请 | 邀請 |
-| handle (a linked account) | 关联账号 | 連結帳號 |
-| usage | 用量 | 用量 |
-| log | 日志 | 日誌 |
-| config (the runtime's) | 配置 | 組態 |
-| settings (Studio's) | 设置 | 設定 |
-| documentation | 文档 | 文件 |
-| file | 文件 | 檔案 |
-| folder | 文件夹 | 資料夾 |
-| playground | 演练场 | 遊樂場 |
-| builder | 构建器 | 建構器 |
-| overview | 概览 | 總覽 |
-| session | 会话 | 工作階段 |
-| thread (a conversation) | 对话 | 對話 |
-| message | 消息 | 訊息 |
-| trace | 追踪 | 追蹤 |
-| event | 事件 | 事件 |
-| tool | 工具 | 工具 |
-| capability | 能力 | 能力 |
-| template | 模板 | 範本 |
-| instance | 实例 | 執行個體 |
-| region | 区域 | 區域 |
-| endpoint | 端点 | 端點 |
-| provider | 提供商 | 供應商 |
-| operator (the person using Studio) | 操作员 | 操作人員 |
-| apply | 应用 | 套用 |
-| save | 保存 | 儲存 |
-| persist (write to the config file) | 持久化 | 永久儲存 |
-| revert | 还原 | 還原 |
-| discard | 放弃 | 捨棄 |
-| delete | 删除 | 刪除 |
-| remove | 移除 | 移除 |
-| create | 创建 | 建立 |
-| add | 添加 | 新增 |
-| edit | 编辑 | 編輯 |
-| copy | 复制 | 複製 |
-| refresh / reload | 刷新 / 重新加载 | 重新整理 / 重新載入 |
-| restart | 重启 | 重新啟動 |
-| validate | 校验 | 驗證 |
-| test | 测试 | 測試 |
-| send | 发送 | 傳送 |
-| search | 搜索 | 搜尋 |
-| filter | 筛选 | 篩選 |
-| default | 默认 | 預設 |
-| enabled / disabled | 已启用 / 已停用 | 已啟用 / 已停用 |
-| connected / offline | 已连接 / 离线 | 已連線 / 離線 |
-| loading | 正在加载 | 載入中 |
-| error | 错误 | 錯誤 |
-| warning | 警告 | 警告 |
-| required | 必填 | 必填 |
-| optional | 可选 | 選填 |
-| unsaved | 未保存 | 未儲存 |
-| drift (runtime differs from the file) | 偏差 | 偏差 |
-| live (running now) | 运行中 | 執行中 |
-| keyboard shortcut | 快捷键 | 快速鍵 |
-| light / dark | 浅色 / 深色 | 淺色 / 深色 |
-| theme | 主题 | 主題 |
-| language | 语言 | 語言 |
-| window | 窗口 | 視窗 |
-| network | 网络 | 網路 |
-| server | 服务器 | 伺服器 |
-| database | 数据库 | 資料庫 |
-| data | 数据 | 資料 |
-| information | 信息 | 資訊 |
-| support | 支持 | 支援 |
-| program / app | 程序 / 应用 | 程式 / 應用程式 |
-| video / image / audio | 视频 / 图片 / 音频 | 影片 / 圖片 / 音訊 |
-| link (noun) | 链接 | 連結 |
-| line / column | 行 / 列 | 行 / 欄 |
+| English | 简体中文 |
+| --- | --- |
+| agent | 智能体 |
+| runtime | 运行时 |
+| loop (the TypeScript/JS loop of an agent) | 循环 |
+| flow (Loop Flow CFG) | 流程图 |
+| script | 脚本 |
+| project | 项目 |
+| model | 模型 |
+| channel | 渠道 |
+| memory | 记忆 |
+| memory backend | 记忆后端 |
+| memory pool | 记忆池 |
+| profile (safety, memory) | 方案 |
+| user profile | 用户资料 |
+| connection (a saved runtime address) | 连接 |
+| credential | 凭据 |
+| secret | 密钥 |
+| API key | API 密钥 |
+| admin token | 管理令牌 |
+| token (the sign-in secret) | 令牌 |
+| tokens (model usage) | Token |
+| safety | 安全 |
+| classifier | 分类器 |
+| user | 用户 |
+| tenancy / tenant | 租户 |
+| group | 群组 |
+| member | 成员 |
+| grant | 授权 |
+| quota | 配额 |
+| limits & presets | 限额与预设 |
+| invite | 邀请 |
+| handle (a linked account) | 关联账号 |
+| usage | 用量 |
+| worker | 工作节点 |
+| log | 日志 |
+| config (the runtime's) | 配置 |
+| configuration (Studio hub) | 配置中心 |
+| access & tenancy (Studio hub) | 访问与租户 |
+| settings (Studio's) | 设置 |
+| documentation | 文档 |
+| file | 文件 |
+| folder | 文件夹 |
+| playground | 演练场 |
+| builder | 构建器 |
+| overview | 概览 |
+| session | 会话 |
+| thread (a conversation) | 对话 |
+| message | 消息 |
+| trace | 追踪 |
+| event | 事件 |
+| event center | 事件中心 |
+| tool | 工具 |
+| capability | 能力 |
+| template | 模板 |
+| instance | 实例 |
+| region | 区域 |
+| endpoint | 端点 |
+| provider | 提供商 |
+| operator (the person using Studio) | 操作员 |
+| apply | 应用 |
+| save | 保存 |
+| persist (write to the config file) | 持久化 |
+| revert | 还原 |
+| discard | 放弃 |
+| delete | 删除 |
+| remove | 移除 |
+| create | 创建 |
+| add | 添加 |
+| edit | 编辑 |
+| copy | 复制 |
+| refresh / reload | 刷新 / 重新加载 |
+| restart | 重启 |
+| validate | 校验 |
+| test | 测试 |
+| send | 发送 |
+| search | 搜索 |
+| filter | 筛选 |
+| default | 默认 |
+| enabled / disabled | 已启用 / 已停用 |
+| connected / offline | 已连接 / 离线 |
+| loading | 正在加载 |
+| error | 错误 |
+| warning | 警告 |
+| required | 必填 |
+| optional | 可选 |
+| unsaved | 未保存 |
+| drift (runtime differs from the file) | 偏差 |
+| live (running now) | 运行中 |
+| keyboard shortcut | 快捷键 |
+| light / dark | 浅色 / 深色 |
+| theme | 主题 |
+| language | 语言 |
+| window | 窗口 |
+| network | 网络 |
+| server | 服务器 |
+| database | 数据库 |
+| data | 数据 |
+| information | 信息 |
+| support | 支持 |
+| program / app | 程序 / 应用 |
+| video / image / audio | 视频 / 图片 / 音频 |
+| link (noun) | 链接 |
+| line / column | 行 / 列 |

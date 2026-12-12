@@ -2,7 +2,7 @@
 
 The desktop app is the Studio web app (`../web`) shown in the system's
 webview by [Wails v2](https://wails.io). Every screen is the web app's; this
-directory adds only what a browser tab cannot do, in about 600 lines of Go.
+directory adds only the thin Go shell for what a browser tab cannot do.
 
 ## What the Go side does
 
@@ -16,8 +16,8 @@ directory adds only what a browser tab cannot do, in about 600 lines of Go.
 - **The desktop bridge (`desktop.go`).** Answers under `/__af/__desktop/`. The
   web side is `../web/src/lib/desktop.ts`, used only when `/__af/__ping`
   reports `"shell": "wails"`:
-  - `save`: exports (user data, usage CSV, docs files) open the native save
-    dialog;
+  - `save`: exports (user data, encrypted migration bundles via `content_base64`,
+    usage CSV, docs files) open the native save dialog;
   - `open-folder`: the Channels screen's "Open config folder" button, when the
     runtime's config is on this machine;
   - `fyne-config`: on the first run, the old Fyne app's saved connections, and
@@ -41,6 +41,9 @@ directory adds only what a browser tab cannot do, in about 600 lines of Go.
   reconnecting screens get a thin strip with the same buttons. Linux and macOS
   keep the title bar their desktop draws. `SANDCLAVE_STUDIO_FRAMELESS=1` or `0`
   overrides either way.
+- **Linux WebKitGTK rendering guard (`webkit_linux.go`).** Defaults to software
+  rendering (`WebviewGpuPolicyNever` + Skia/DMABUF CPU env vars) on Linux to
+  avoid Mesa EGL/Gallium teardown crashes; override via `SANDCLAVE_STUDIO_GPU`.
 - **The window (`window.go`)** remembers its size, position and maximised
   state in `<config dir>/sandclave-studio/desktop/window.json`. A second launch
   brings the running window forward.
@@ -69,11 +72,11 @@ that runs JavaScript in the window and resizes it, for scripted screen checks.
 No Wails CLI is needed: a Wails v2 app builds with plain `go build` and the
 `desktop,production` tags.
 
-| OS | To build | To run |
+| OS | To build (requires Go 1.27+ & Node.js 22+) | To run |
 |---|---|---|
-| Linux | Go, a C toolchain, `libwebkit2gtk-4.1-dev` (Debian/Ubuntu) | `libwebkit2gtk-4.1-0` |
-| Windows | Go only (or cross-compile with `make windows`) | the WebView2 runtime, part of Windows 11 and current Windows 10 |
-| macOS | Go and Xcode's clang, on a Mac | nothing extra |
+| Linux | Go, Node.js, a C toolchain, `libwebkit2gtk-4.1-dev` (Debian/Ubuntu) | `libwebkit2gtk-4.1-0` |
+| Windows | Go and Node.js only (or cross-compile with `make windows`) | the WebView2 runtime, part of Windows 11 and current Windows 10 |
+| macOS | Go, Node.js, and Xcode's clang, on a Mac | nothing extra |
 
 ## Where it has been run
 
@@ -90,7 +93,7 @@ No Wails CLI is needed: a Wails v2 app builds with plain `go build` and the
 
 | | This app | The Fyne app it replaced |
 |---|---|---|
-| Binary | 13 MB (plus the system webview) | 34 MB |
+| Binary | ~14 MB (plus the system webview) | 34 MB |
 | Memory, all processes | about 333 MB connected | about 125 MB at the login screen |
 | Resizing | the browser's layout | custom layouts with known bugs |
 | UI code | the web app's screens | 21,500 lines of Go, a second copy of every screen |

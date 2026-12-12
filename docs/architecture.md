@@ -15,7 +15,7 @@ A request moves down through a short stack. A channel driver turns platform byte
 │  handle → user:<uuid> · /link codes consumed here · unregistered allow|reject │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             ▼
-┌─ Router (one QuickJS-NG service VM per process) ────────────────────────────┐
+┌─ Router (sharded QuickJS-NG VMs: gateway.router_workers, default 4) ───────┐
 │  audit journal (inbound) ──► gateway.route handler (default plugin:per_chat)  │
 │  computes the session key, may propose a group; router.state.* is durable     │
 └───────────┬──────────────────────────────────────────────────────────────────┘
@@ -36,10 +36,10 @@ A request moves down through a short stack. A channel driver turns platform byte
             │ op handlers, gated per agent by `capabilities`
             ▼
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
-│  llm:    sandclave · anthropic · openai · openai-responses · gemini · rerank  │
+│  llm:    sandclave · anthropic · openai · openai-responses · gemini · decide  │
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
-│  tools:  tool.def (script) · tools.http · MCP (stdio | Streamable HTTP)     │
-│  shell:  sandbox (gVisor · microsandbox · remote worker+netstack) · ssh      │
+│  tools:  tool.def (script) · tools.http · MCP (sandboxed stdio | HTTP)      │
+│  shell:  sandbox (gVisor · microsandbox · remote worker+Nix/nova-nix) · ssh │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.send / session.push / session.push_user
             ▼
@@ -109,11 +109,11 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | Layer | Owns | Description |
 | --- | --- | --- |
 | channels | Transport | Normalize raw platform bytes into the shared `session.Message` and deliver replies back out. `studio` is a synthetic channel registered for the playground. |
-| identity | Who | Optional. Resolves a channel handle to `user:<uuid>`, consumes `/link` codes, and refuses unregistered senders when `runtime.users.unregistered: reject`. |
-| router | Routing | Journals the inbound, then runs the `gateway.route` script handler in one QuickJS-NG service VM per process to compute a session key (and, optionally, propose a group identity). Hot-reloadable. |
-| supervisor | Authority | Session lookup and spawn, provenance stamping, group-membership validation, per-tenant session caps, `can_contact` on agent hops, spawn/request/reply, fleet hand-off through the session hub. |
+| identity | Who | Optional. Resolves a channel handle to `user:<uuid>`, consumes `/link` codes, and refuses unregistered senders when `runtime.identity.unregistered: reject`. |
+| router | Routing | Journals the inbound, then runs the `gateway.route` script handler in sharded QuickJS-NG VMs (`gateway.router_workers`, default 4, `router_mailbox_size` 2048, `route_state_cache_ttl` 5s) to compute a session key (and, optionally, propose a group identity). Hot-reloadable. |
+| supervisor | Authority | Session lookup and spawn, provenance stamping, group-membership validation, per-tenant session caps, `can_contact` on agent hops, spawn/request/reply, fleet hand-off through the session hub and cross-pod `replyrelay` / `chatreq`. |
 | actor | Execution | One goroutine + one QuickJS-NG VM per session. Drives the loop, parks on `__af_op`, resumes on results, runs safety ingress at `session.inbox()` and safety egress on every send. |
-| capabilities | Ops | Script-facing APIs (`llm`, `memory`, `store`, `tools`, `search`, `browser`, `shell`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `user`, `credential`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
+| capabilities | Ops | Script-facing APIs (`llm` incl. `llm.decide`, `openai.request`, `memory`, `store`, `tools`, `search`, `browser`, `shell`, `ssh`, `http`, `mail`, `files`, `agent`, `scheduler`, `session.state`, `session.reply`/`send_delta`, `user`, `credential`, `runtime`) over the single async-bridge primitive. Each agent gets only the handlers its `capabilities` grant. |
 | drivers | I/O | Reach real systems: LLM providers, storage and vector backends, shell providers, MCP servers, search engines, the browser, mail, S3. |
 | safety | Guard | Core-owned filter chain (`profiles.safety`, model-backed `safety.classifiers`, `safety.script_filters`) that runs inside the actor on ingress and egress regardless of the loop. Cannot be uninstalled from a loop script. |
 | admin plane | Operators | `/healthz`, `/readyz`, `/metrics`, and the `/admin/api/*` JSON API used by Studio, over TCP and/or a local socket or pipe. |
@@ -178,7 +178,7 @@ refuses the same misconfiguration at the same point:
 | `runtime.persistence` | PostgreSQL | One store every instance can see. |
 | `runtime.identity.persistence`, `runtime.credentials.persistence`, `runtime.cells.persistence` | Unset (follow the runtime store), or PostgreSQL. SQLite is refused | A shared identity, credential, and virtual-cell store; every instance must resolve handles and cell definitions identically. |
 | `memory.backends` | No `sqlite` provider | Every instance would keep its own conversation history. Use `postgres`, `pgvector`, `qdrant`, `redis` or `redisvector`. |
-| `media.backend`, `files.backend` | `s3` | Every instance would keep its own blobs on a local directory. |
+| `media.backend`, `files.backend` | `media.backend: s3`; `files` either `s3` or omitted to inherit `media`'s S3 store | Every instance would keep its own blobs on a local directory. |
 | `runtime.log_plane.persistence` | Unset | A log-plane directory belongs to one process; the cell's journal must be shared. |
 | `ADMIN_TOKEN` or `runtime.admin.operators` | At least one set | A per-boot admin token is unknown to every peer, so the boot refuses to mint one. Named operators may replace the shared token entirely. |
 
@@ -248,22 +248,22 @@ validator refuses a log-plane directory there. Retention stays per plane:
 | A daemon survives its instance | A failover pass every half session TTL asks the lease table whether each persistent agent's `boot` session is owned; when nobody owns it, an instance claims and boots it | The boot turn runs once on the new owner. A daemon's conversation lives in the shared memory backend, so it resumes rather than starting empty |
 | A session keeps its shell across a failover | There is nothing to keep: a shell command is a one-off sandbox job on a project in the shared files store, so the next command runs on whichever instance owns the session | A job running on an instance that dies is lost, with whatever it had not yet written back; a background job is then reported as failed rather than run again. An SSH handle does not move: the loop spawns a new one |
 | A scheduled trigger fires once | A `trigger:<name>` lease, claimed for the trigger's own interval | A killed holder stalls its trigger until the claim expires (one interval plus a margin) |
-| Housekeeping runs once per cell | `files-gc`, `files-scratch`, `journal-prune`, `usage-prune`, `rows-sweep` leases, each held for the job's own interval plus slack | A sweep that outlives its lease can still overlap another instance's |
+| Housekeeping runs once per cell | `files-gc`, `files-scratch`, `media-gc`, `journal-prune`, `usage-prune`, `rows-sweep`, `worker-queue-sweep` leases, each held for the job's own interval plus slack | A sweep that outlives its lease can still overlap another instance's |
 | A graceful shutdown drains | Readiness turns false, then `runtime.shutdown_grace` (5s regional, 0 single) passes before listeners close; the hub releases its sessions as it exits | A crash skips the drain; peers recover at the lease TTL instead |
 | Budgets hold in aggregate | A daily agent budget reads the ledger rather than its own counter (refreshed at most every 15s) | Overshoot is bounded by what the fleet spends in one refresh interval, not by the instance count. Rolling-window budgets stay per-instance |
 | Per-user quotas hold | The shared ledger, plus in-flight holds that are shared in a regional cell and process-local in `single` | A regional hold costs one transaction per model call; the per-user advisory lock is what makes two instances' reservations one decision |
 
 ### Invariants a deployment has to keep
 
-- **Route handlers keep their state in the store, not in script globals.** The router is
-  one QuickJS-NG service VM per process, and whichever instance receives an inbound runs it
-  — so a handler that remembers anything in a module global gives each instance its
-  own answer, and a restart forgets. `router.state.*` is the place for it
-  instead: durable, deployment-wide, the same value on every instance, and it
-  survives a failover.
+- **Route handlers keep their state in the store, not in script globals.** The router runs
+  sharded QuickJS-NG VMs per process (`gateway.router_workers`, default 4), and whichever
+  instance receives an inbound runs it — so a handler that remembers anything in a module
+  global gives each shard/instance its own answer, and a restart forgets. `router.state.*`
+  is the place for it instead: durable, deployment-wide, the same value on every instance,
+  and it survives a failover.
 - **`ADMIN_TOKEN` is set explicitly, or every instance is named as an
   operator.** In a regional cell a per-boot token is refused rather than minted,
-  because each console would reject the others'.
+  because each peer would reject the others' tokens.
 - **Message ids are unique per instance, not per fleet.** Channel drivers often
   number their own messages (`wh-1`). The inbox qualifies them by the instance
   that accepted them, so nothing is lost — but an audit lookup on the journal by
@@ -274,16 +274,18 @@ validator refuses a log-plane directory there. Retention stays per plane:
   epoch differs. Two instances disagreeing means one is running a different
   deployment, and a rotated secret does not move it (it hashes what was written,
   not what was resolved).
-- **A console config edit reaches one instance.** The Models tab hot-applies to
-  the process serving the console; the reload watcher covers loop, instruction
-  and prompt files, not the models registry. Persist to the config file, then
-  roll the fleet.
+- **Use `runtime.config_store: database` or roll config files across the fleet.**
+  With `runtime.config_store: file`, a Studio edit applies live to the connected
+  instance (or persists to its local file); with `runtime.config_store: database`,
+  configuration changes sync across regional instances via the shared PostgreSQL store.
 - **Leases and the inbox live in the runtime store.** They share one target
   because they have to: a lease in one place with the inbox in another routes a
   session to an owner that never sees its messages. There is no separate cluster
   persistence setting.
-- **Shell execution uses either local sandboxes or remote workers.** With local `gvisor`/`microsandbox`, each instance runs commands with its configured sandbox runtime (`runsc` or `msb`) and images; with `runtime.sandbox.provider: remote`, core nodes enqueue jobs to PostgreSQL and external `sandclave worker` nodes execute them with NVMe blob caches and per-job isolated `netns` + userspace netstack. Projects and background-job records live in the shared stores; instance workspace directories are only caches.
-- **One job per project per instance, not per cell.** Two instances can run
-  commands on the same project at once when two sessions of one user land on
-  different instances. Neither overwrites the other: a path both changed keeps
-  the version stored first, and the later job reports it as a conflict.
+- **Shell execution uses either local sandboxes or remote workers.** With local `gvisor`/`microsandbox`, each instance runs commands with its configured sandbox runtime (`runsc` or `msb`) and images; with `runtime.sandbox.provider: remote`, core nodes enqueue jobs to PostgreSQL and external `sandclave worker` nodes execute them with content-addressed blob caches, declarative Nix/`nova-nix` packages (`shell.packages()`), Linux `netns` + userspace netstack, or macOS/Windows `msb --net-rule`. Projects and background-job records live in the shared stores; instance workspace directories are only caches.
+- **Project serialization differs between local and remote execution.** Locally,
+  two instances can run commands on the same project at once when two sessions of
+  one user land on different instances (conflict detection preserves the first
+  stored version). With `runtime.sandbox.provider: remote`, `Store.Poll` serializes
+  active jobs per `(scope, project)` across the shared `shell_jobs` table on a
+  best-effort basis.
