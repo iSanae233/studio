@@ -7,9 +7,9 @@ import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'r
 import { t } from '@/i18n'
 import { useStored } from '@/lib/hooks'
 
-const LEFT = { min: 200, max: 420, initial: 240 }
-const RIGHT = { min: 260, max: 960, initial: 360 }
-const CENTER_MIN = 340
+const LEFT = { min: 200, max: 380, initial: 230 }
+const RIGHT = { min: 280, max: 640, initial: 380 }
+const CENTER_MIN = 420
 const HANDLE = 12
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -56,7 +56,7 @@ function Handle({ onDrag, onNudge, onReset }: { onDrag: (clientX: number) => voi
 export function Panes({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
   // Same key space and encoding as the kit's Split, so the sizes survive reloads.
   const [l, setL] = useStored<number>('sandclave-studio:split:playground.left', LEFT.initial)
-  const [r, setR] = useStored<number>('sandclave-studio:split:playground.trace', RIGHT.initial)
+  const [r, setR] = useStored<number>('sandclave-studio:split:playground.chat', RIGHT.initial)
   const root = useRef<HTMLDivElement>(null)
   const leftEl = useRef<HTMLDivElement>(null)
   const rightEl = useRef<HTMLDivElement>(null)

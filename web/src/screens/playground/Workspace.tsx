@@ -1,6 +1,5 @@
-// The live Playground: one agent, one thread, one turn at a time — plus
-// step-by-step time-travel, deterministic Replay & Eval scenarios, and
-// side-by-side run comparison in the right pane.
+// The live Playground: step-by-step Trace, Flow, Replay & Eval, and Compare
+// in the main pane beside a compact chat panel on the right.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
@@ -26,7 +25,7 @@ import { useChatSession } from './useChatSession'
 export const TITLE_KEY = 'playground.title'
 export const SUBTITLE_KEY = 'playground.subtitle'
 
-type RightTab = 'trace' | 'flow' | 'replay' | 'compare'
+type MainTab = 'trace' | 'flow' | 'replay' | 'compare'
 
 export function Workspace({ client, agents, reloadAgents }: { client: Client; agents: string[]; reloadAgents: () => void }) {
   const navigate = useNavigate()
@@ -41,7 +40,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const [actAs, setActAs] = useState('')
   const [draft, setDraft] = useState('')
   const [attachments, setAttachments] = useState<MediaPart[]>([])
-  const [rightTab, setRightTab] = useState<RightTab>('trace')
+  const [mainTab, setMainTab] = useState<MainTab>('trace')
   const [replayVisited, setReplayVisited] = useState(false)
   const [scenarioYAML, setScenarioYAML] = useState('')
   const [yamlTouched, setYamlTouched] = useState(false)
@@ -128,13 +127,13 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
       const next = s.events && s.events.length > 0 ? traceToScenarioYAML(agent, s.messages, s.events) : starterScenarioYAML(agent)
       setScenarioYAML(next)
     }
-    setRightTab('replay')
+    setMainTab('replay')
   }
 
   const exportThreadToReplay = () => {
     setReplayVisited(true)
     seedScenarioFromThread()
-    setRightTab('replay')
+    setMainTab('replay')
   }
 
   useScreenActions({
@@ -202,6 +201,73 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
           />
         }
         center={
+          <Panel flush className="flex h-full min-h-0 flex-col">
+            <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+              <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
+                {t('playground.tabTrace')}
+              </button>
+              <button type="button" role="tab" aria-selected={mainTab === 'flow'} onClick={() => setMainTab('flow')} className={tabClass(mainTab === 'flow')}>
+                {t('playground.tabFlow')}
+              </button>
+              <button type="button" role="tab" aria-selected={mainTab === 'replay'} onClick={openReplayTab} className={tabClass(mainTab === 'replay')}>
+                {t('playground.tabReplay')}
+              </button>
+              <button type="button" role="tab" aria-selected={mainTab === 'compare'} onClick={() => setMainTab('compare')} className={tabClass(mainTab === 'compare')}>
+                {t('playground.tabCompare', { n: runs.length })}
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">
+              {mainTab === 'trace' && (
+                <TracePane
+                  embedded
+                  showMap={false}
+                  events={s.events}
+                  scope={agent + '\n' + s.thread}
+                  filter={filter}
+                  onFilter={setFilter}
+                  onRefresh={() => void s.refreshTrace()}
+                  refreshing={s.tracing}
+                  onPinRun={pinLiveRun}
+                  onExportScenario={exportThreadToReplay}
+                />
+              )}
+              {mainTab === 'flow' && (
+                <FlowPane
+                  agent={agent}
+                  detail={agentDetail ?? null}
+                  loadingDetail={loadingDetail}
+                  events={s.events}
+                  scope={agent + '\n' + s.thread}
+                  defaultCapabilities={catalog.default_capabilities ?? undefined}
+                  onRefresh={() => void s.refreshTrace()}
+                  refreshing={s.tracing}
+                  onOpenTarget={handleOpenTarget}
+                />
+              )}
+              {(replayVisited || mainTab === 'replay') && (
+                <div className={mainTab === 'replay' ? 'h-full min-h-0' : 'hidden'}>
+                  <ReplayPane
+                    client={client}
+                    agent={agent}
+                    agentDetail={agentDetail}
+                    yaml={yamlTouched ? scenarioYAML : scenarioYAML || starterScenarioYAML(agent)}
+                    onYaml={(v) => {
+                      setYamlTouched(true)
+                      setScenarioYAML(v)
+                    }}
+                    hasThreadEvents={(s.events?.length ?? 0) > 0}
+                    onSeedFromThread={seedScenarioFromThread}
+                    onRunRecorded={recordRun}
+                  />
+                </div>
+              )}
+              {mainTab === 'compare' && (
+                <ComparePane runs={runs} baseId={compareA} candId={compareB} onSelectBase={setCompareA} onSelectCand={setCompareB} />
+              )}
+            </div>
+          </Panel>
+        }
+        right={
           <ChatPane
             ref={chat}
             agent={agent}
@@ -219,73 +285,6 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             onDecideApproval={(id, approve) => void s.decideApproval(id, approve)}
             loadMedia={(h, sig) => client.mediaBlob(h, sig)}
           />
-        }
-        right={
-          <Panel flush className="flex h-full min-h-0 flex-col">
-            <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
-              <button type="button" role="tab" aria-selected={rightTab === 'trace'} onClick={() => setRightTab('trace')} className={tabClass(rightTab === 'trace')}>
-                {t('playground.tabTrace')}
-              </button>
-              <button type="button" role="tab" aria-selected={rightTab === 'flow'} onClick={() => setRightTab('flow')} className={tabClass(rightTab === 'flow')}>
-                {t('playground.tabFlow')}
-              </button>
-              <button type="button" role="tab" aria-selected={rightTab === 'replay'} onClick={openReplayTab} className={tabClass(rightTab === 'replay')}>
-                {t('playground.tabReplay')}
-              </button>
-              <button type="button" role="tab" aria-selected={rightTab === 'compare'} onClick={() => setRightTab('compare')} className={tabClass(rightTab === 'compare')}>
-                {t('playground.tabCompare', { n: runs.length })}
-              </button>
-            </div>
-            <div className="min-h-0 flex-1">
-              {rightTab === 'trace' && (
-                <TracePane
-                  embedded
-                  showMap={false}
-                  events={s.events}
-                  scope={agent + '\n' + s.thread}
-                  filter={filter}
-                  onFilter={setFilter}
-                  onRefresh={() => void s.refreshTrace()}
-                  refreshing={s.tracing}
-                  onPinRun={pinLiveRun}
-                  onExportScenario={exportThreadToReplay}
-                />
-              )}
-              {rightTab === 'flow' && (
-                <FlowPane
-                  agent={agent}
-                  detail={agentDetail ?? null}
-                  loadingDetail={loadingDetail}
-                  events={s.events}
-                  scope={agent + '\n' + s.thread}
-                  defaultCapabilities={catalog.default_capabilities ?? undefined}
-                  onRefresh={() => void s.refreshTrace()}
-                  refreshing={s.tracing}
-                  onOpenTarget={handleOpenTarget}
-                />
-              )}
-              {(replayVisited || rightTab === 'replay') && (
-                <div className={rightTab === 'replay' ? 'h-full min-h-0' : 'hidden'}>
-                  <ReplayPane
-                    client={client}
-                    agent={agent}
-                    agentDetail={agentDetail}
-                    yaml={yamlTouched ? scenarioYAML : scenarioYAML || starterScenarioYAML(agent)}
-                    onYaml={(v) => {
-                      setYamlTouched(true)
-                      setScenarioYAML(v)
-                    }}
-                    hasThreadEvents={(s.events?.length ?? 0) > 0}
-                    onSeedFromThread={seedScenarioFromThread}
-                    onRunRecorded={recordRun}
-                  />
-                </div>
-              )}
-              {rightTab === 'compare' && (
-                <ComparePane runs={runs} baseId={compareA} candId={compareB} onSelectBase={setCompareA} onSelectCand={setCompareB} />
-              )}
-            </div>
-          </Panel>
         }
       />
     </Page>
