@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AgentRow, Catalog, Channel, ScriptPackage, TraceEvent } from '@/api/types'
 import { initialForm } from '@/screens/builder/model'
 import type { AgentDraft } from '@/screens/projects/model'
-import { applyTraceToTopology, buildLoopTopology, buildProjectTopology, filterTopology, layoutTopology } from './topology'
+import { applyTraceToTopology, buildLoopFlowTopology, buildLoopTopology, buildProjectTopology, filterTopology, layoutTopology } from './topology'
 
 const TEST_CATALOG: Catalog = {
   models: ['gpt-4o', 'gpt-4o-mini'],
@@ -208,6 +208,83 @@ describe('topology model and layout', () => {
       }
     }
     // 2. Zero edge-label overlaps with any node, and zero label-to-label overlaps.
+    const labelBoxes = layout.edges
+      .filter((e) => (e.label ?? '') !== '')
+      .map((e) => ({
+        x: e.labelX - e.labelW / 2,
+        y: e.labelY - e.labelH / 2,
+        w: e.labelW,
+        h: e.labelH,
+      }))
+    for (const lb of labelBoxes) {
+      for (const n of layout.nodes) {
+        expect(overlaps(lb, n)).toBe(false)
+      }
+    }
+    for (let i = 0; i < labelBoxes.length; i++) {
+      for (let j = i + 1; j < labelBoxes.length; j++) {
+        expect(overlaps(labelBoxes[i], labelBoxes[j])).toBe(false)
+      }
+    }
+  })
+
+  it('builds Loop Flow CFG, correlates live trace events, and lays out without overlaps', () => {
+    const loopSrc = [
+      '// af-prelude-version: 2',
+      'function loop() {',
+      '  while (true) {',
+      '    const m = session.inbox();',
+      '    if (!m) continue;',
+      '    if (m.text.startsWith("/skip")) {',
+      '      session.skip();',
+      '      continue;',
+      '    }',
+      '    try {',
+      '      for (let i = 0; i < 3; i++) {',
+      '        const res = llm.chat({ messages: [] });',
+      '        if (!res.tool_calls?.length) {',
+      '          session.send(res.content);',
+      '          break;',
+      '        }',
+      '        tools.run("weather", {});',
+      '      }',
+      '    } catch (err) {',
+      '      log.error(String(err));',
+      '      session.send("error");',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n')
+
+    const base = buildLoopFlowTopology({
+      agentName: 'lead',
+      spawn: false,
+      draft: makeDraft('lead', { loop: loopSrc }),
+      channels,
+    })
+
+    expect(base.mode).toBe('flow')
+    expect(base.nodes.some((n) => n.kind === 'channel')).toBe(true)
+    expect(base.nodes.some((n) => n.kind === 'entry' && n.op === 'session.inbox')).toBe(true)
+    expect(base.nodes.some((n) => n.kind === 'decision')).toBe(true)
+    expect(base.nodes.some((n) => n.kind === 'catch')).toBe(true)
+
+    const overlaid = applyTraceToTopology(base, [
+      { seq: 1, ts: '2026-12-12T00:00:01Z', agent: 'lead', session: 'lead|studio:1', kind: 'turn.start', ok: true },
+      { seq: 2, ts: '2026-12-12T00:00:02Z', agent: 'lead', session: 'lead|studio:1', kind: 'op.end', op: 'llm.chat', model: 'gpt-4o', ok: true, duration_ms: 120, tokens_in: 10, tokens_out: 5 },
+      { seq: 3, ts: '2026-12-12T00:00:03Z', agent: 'lead', session: 'lead|studio:1', kind: 'op.start', op: 'tools.run', tool: 'weather', target: 'weather', ok: true },
+    ])
+    // Flow mode correlates onto existing flow nodes rather than injecting col-3 resource nodes.
+    expect(overlaid.nodes.every((n) => n.source !== 'runtime')).toBe(true)
+    expect(overlaid.nodes.find((n) => n.op === 'llm.chat')?.live.calls).toBe(1)
+    expect(overlaid.nodes.find((n) => n.op === 'tools.run')?.live.inFlightOps).toBe(1)
+
+    const layout = layoutTopology(overlaid)
+    for (let i = 0; i < layout.nodes.length; i++) {
+      for (let j = i + 1; j < layout.nodes.length; j++) {
+        expect(overlaps(layout.nodes[i], layout.nodes[j])).toBe(false)
+      }
+    }
     const labelBoxes = layout.edges
       .filter((e) => (e.label ?? '') !== '')
       .map((e) => ({

@@ -5,13 +5,12 @@ directory per language and one JSON file per namespace:
 
     en/        English: the source, and the fallback for a missing key
     zh-Hans/   Simplified Chinese (简体中文)
-    zh-Hant/   Traditional Chinese (繁體中文)
 
 A key is `<namespace>.<name>` and lives in `<namespace>.json`, so
-`channels.saveFailed` is in `en/channels.json`, `zh-Hans/channels.json` and
-`zh-Hant/channels.json`. Each file is one flat JSON object of key to message.
+`channels.saveFailed` is in `en/channels.json` and `zh-Hans/channels.json`.
+Each file is one flat JSON object of key to message.
 The web app bundles these files (`web/src/i18n`), and the desktop app shows
-the web app; a test fails when the three languages do not hold the same keys
+the web app; a test fails when the two languages do not hold the same keys
 and the same parameters.
 
 ## Reading a message
@@ -51,18 +50,16 @@ differs. Write one message with parameters instead.
 
 ## Style
 
-Both Chinese catalogues
+The Chinese catalogue
 
-- put a space between Chinese and Latin letters or digits: `已保存 3 个模型`;
-- use full-width punctuation (，。：；？！（）) in Chinese sentences, and the
+- puts a space between Chinese and Latin letters or digits: `已保存 3 个模型`;
+- uses full-width punctuation (，。：；？！（）) in Chinese sentences, and the
   single character `…` for an ellipsis;
-- keep `·` separators, arrows, and anything in backticks or code as it is;
-- are short and plain, the way a Chinese-speaking operator would say it,
+- keeps `·` separators, arrows, and anything in backticks or code as it is;
+- is short and plain, the way a Chinese-speaking operator would say it,
   never a word-for-word rendering of the English.
 
-Simplified uses “ ” for quotation; Traditional uses 「 」. Traditional is
-written as Traditional (Taiwan / Hong Kong vocabulary), not converted from
-the Simplified text character by character.
+Simplified uses “ ” for quotation.
 
 ## Glossary
 

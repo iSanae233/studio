@@ -1,21 +1,28 @@
 import { useMemo, useRef, useState } from 'react'
 import {
+  AlertTriangle,
+  ArrowUpRight,
   Bot,
+  ChevronDown,
+  ChevronRight,
+  CornerDownLeft,
   Cpu,
   Database,
   FileCode2,
   FolderOpen,
+  GitBranch,
   Globe,
+  Inbox,
   Maximize2,
   Package,
   Radio,
   Shield,
   Terminal,
+  Workflow,
   Wrench,
   X,
   ZoomIn,
   ZoomOut,
-  ArrowUpRight,
 } from 'lucide-react'
 import { Button, Chip, IconButton, cx } from '@/components/ui'
 import { t } from '@/i18n'
@@ -56,6 +63,16 @@ function NodeIcon({ kind, className }: { kind: TopologyNodeKind; className?: str
       return <Globe className={className} />
     case 'op':
       return <Wrench className={className} />
+    case 'entry':
+      return <Inbox className={className} />
+    case 'decision':
+      return <GitBranch className={className} />
+    case 'helper':
+      return <Workflow className={className} />
+    case 'catch':
+      return <AlertTriangle className={className} />
+    case 'exit':
+      return <CornerDownLeft className={className} />
   }
 }
 
@@ -63,10 +80,12 @@ export function TopologyCanvas({
   graph,
   compact = false,
   onJump,
+  onToggleHelper,
 }: {
   graph: TopologyGraph
   compact?: boolean
   onJump?: (target: TopologyJumpTarget) => void
+  onToggleHelper?: (helperName: string) => void
 }) {
   const layout = useMemo(() => layoutTopology(graph), [graph])
   const [zoom, setZoom] = useState(1)
@@ -105,15 +124,16 @@ export function TopologyCanvas({
 
   const selectedOps = useMemo(() => {
     if (!selectedNode) return [] as string[]
-    const set = new Set<string>()
+    const set = new Set<string>(selectedNode.ops ?? [])
     for (const e of layout.edges) {
       if (e.from !== selectedNode.id && e.to !== selectedNode.id) continue
+      if (graph.mode === 'flow') continue
       for (const op of e.ops ?? (e.label ? [e.label] : [])) set.add(op)
     }
     return [...set]
-  }, [layout.edges, selectedNode])
+  }, [layout.edges, selectedNode, graph.mode])
 
-  const showAllPills = layout.edges.length <= 10
+  const showAllPills = graph.mode === 'flow' || layout.edges.length <= 10
 
   const isEdgeHighlighted = (e: (typeof layout.edges)[number]) =>
     hoveredId === e.from ||
@@ -242,9 +262,11 @@ export function TopologyCanvas({
                 : 'url(#topo-arrow)'
             const dash = e.live.inFlight > 0
               ? '6 4'
-              : e.source === 'static'
-                ? '3 3'
-                : undefined
+              : e.kind === 'loop' || e.kind === 'catch'
+                ? '4 3'
+                : graph.mode !== 'flow' && e.source === 'static'
+                  ? '3 3'
+                  : undefined
             const fullOps = e.ops?.join(', ') || e.label || ''
 
             return (
@@ -276,11 +298,22 @@ export function TopologyCanvas({
 
             const borderColor = isErr
               ? 'var(--af-danger)'
-              : isSelected || isActive
+              : isSelected || isActive || hasActivity
                 ? 'var(--af-accent)'
-                : hasActivity
-                  ? 'var(--af-accent)'
-                  : 'var(--af-line)'
+                : n.kind === 'decision'
+                  ? 'color-mix(in srgb, var(--af-warning) 55%, var(--af-line))'
+                  : n.kind === 'catch'
+                    ? 'color-mix(in srgb, var(--af-danger) 45%, var(--af-line))'
+                    : n.kind === 'entry'
+                      ? 'color-mix(in srgb, var(--af-accent) 45%, var(--af-line))'
+                      : 'var(--af-line)'
+
+            const fillColor =
+              n.kind === 'decision'
+                ? 'color-mix(in srgb, var(--af-warning) 8%, var(--af-surface))'
+                : n.kind === 'catch'
+                  ? 'color-mix(in srgb, var(--af-danger) 6%, var(--af-surface))'
+                  : 'var(--af-surface)'
 
             return (
               <g
@@ -292,14 +325,17 @@ export function TopologyCanvas({
                 onMouseEnter={() => setHoveredId(n.id)}
                 onMouseLeave={() => setHoveredId((cur) => (cur === n.id ? null : cur))}
                 onClick={() => setSelectedId((cur) => (cur === n.id ? null : n.id))}
+                onDoubleClick={() => {
+                  if (n.helperName && onToggleHelper) onToggleHelper(n.helperName)
+                }}
               >
                 <rect
                   x={0}
                   y={0}
                   width={n.w}
                   height={n.h}
-                  rx={9}
-                  fill="var(--af-surface)"
+                  rx={n.kind === 'decision' ? 14 : 9}
+                  fill={fillColor}
                   stroke={borderColor}
                   strokeWidth={isSelected || isActive ? 2 : 1.25}
                   strokeDasharray={n.source === 'runtime' ? '4 2' : undefined}
@@ -311,12 +347,27 @@ export function TopologyCanvas({
                         kind={n.kind}
                         className={cx(
                           'size-3.5 shrink-0',
-                          isErr ? 'text-danger' : isActive ? 'text-accent' : 'text-muted',
+                          isErr
+                            ? 'text-danger'
+                            : isActive
+                              ? 'text-accent'
+                              : n.kind === 'decision'
+                                ? 'text-warning'
+                                : n.kind === 'catch'
+                                  ? 'text-danger'
+                                  : n.kind === 'entry'
+                                    ? 'text-accent'
+                                    : 'text-muted',
                         )}
                       />
                       <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-text">
                         {n.label}
                       </span>
+                      {n.helperName && onToggleHelper && (
+                        n.expanded
+                          ? <ChevronDown className="size-3 shrink-0 text-muted" />
+                          : <ChevronRight className="size-3 shrink-0 text-muted" />
+                      )}
                       {(n.live.inFlightOps > 0 || n.live.busySessions > 0) && (
                         <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
                       )}
@@ -394,6 +445,11 @@ export function TopologyCanvas({
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <span className="font-mono font-semibold text-text">{selectedNode.label}</span>
               <Chip>{selectedNode.subtitle || selectedNode.kind}</Chip>
+              {selectedNode.detail && selectedNode.detail !== selectedNode.label && (
+                <code className="max-w-[320px] truncate rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                  {selectedNode.detail}
+                </code>
+              )}
               {selectedNode.live.calls > 0 && (
                 <Chip tone="accent">
                   {t('topology.inspectorCalls', { n: selectedNode.live.calls })}
@@ -411,6 +467,11 @@ export function TopologyCanvas({
                   {w}
                 </Chip>
               ))}
+              {selectedNode.helperName && onToggleHelper && (
+                <Button size="sm" onClick={() => onToggleHelper(selectedNode.helperName!)}>
+                  {t(selectedNode.expanded ? 'topology.collapseHelper' : 'topology.expandHelper')}
+                </Button>
+              )}
               {selectedNode.jump && onJump && (
                 <Button size="sm" icon={ArrowUpRight} onClick={() => onJump(selectedNode.jump!)}>
                   {t('topology.openTarget')}

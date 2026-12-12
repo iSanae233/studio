@@ -2,8 +2,8 @@
 // in as it is, so there is no copy to keep in step. Pages are
 // compiled into the app, so the viewer works offline and on every transport.
 //
-// Each guide may have a Simplified and a Traditional Chinese translation at
-// docs/zh-Hans/<file> and docs/zh-Hant/<file>. A page is read in the current
+// Each guide may have a Simplified Chinese translation at docs/zh-Hans/<file>.
+// A page is read in the current
 // UI language and falls back to English where no translation exists. A
 // translation keeps the English headings one for one (a test checks it), and
 // each translated heading takes the id of the English heading in the same
@@ -11,7 +11,7 @@
 import { currentLang, t, type Lang } from '@/i18n'
 
 const pages = import.meta.glob('../../../docs/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
-const translations = import.meta.glob('../../../docs/zh-{Hans,Hant}/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const translations = import.meta.glob('../../../docs/zh-Hans/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const assets = import.meta.glob('../../../docs/**/*.{yaml,yml,ts,js,json}', {
   query: '?raw',
   import: 'default',

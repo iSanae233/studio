@@ -68,7 +68,7 @@ const codeLines = (code: string[]) => code.map((l) => stripComment(l).trim()).fi
 describe('translated guides', () => {
   const files = bundledDocFiles()
 
-  for (const lang of ['zh-Hans', 'zh-Hant'] as const) {
+  for (const lang of ['zh-Hans'] as const) {
     it(`every guide has a ${lang} translation and nothing else is there`, () => {
       const missing = files.filter((f) => translatedSource(lang, f) === undefined)
       const extra = bundledTranslations().filter((f) => f.startsWith(lang + '/') && !files.includes(f.slice(lang.length + 1)))
@@ -101,7 +101,7 @@ describe('translated guides', () => {
   it('gives a translated page the English heading ids, so anchors resolve', () => {
     const slug = 'configuration'
     const en = docOutline(readDoc(slug, 'en') ?? '')
-    for (const lang of ['zh-Hans', 'zh-Hant'] as const) {
+    for (const lang of ['zh-Hans'] as const) {
       const ids = docHeadingIDs(slug, lang)
       if (!ids) continue
       const zh = docOutline(readDoc(slug, lang) ?? '', ids)

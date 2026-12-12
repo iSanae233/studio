@@ -16,7 +16,6 @@ import { ShortcutsModal } from '@/components/shell/ShortcutsModal'
 import { useSession } from '@/state/session'
 import { useAppearance, useResolvedMode } from '@/state/appearance'
 import { t, useLang } from '@/i18n'
-import { LanguageToggle } from '@/components/shell/LanguageToggle'
 import { LoginTitleBar, WindowControls, useWindowDrag } from '@/components/shell/WindowControls'
 import { useFramelessWindow } from '@/lib/desktop'
 import Login from '@/screens/Login'
@@ -69,7 +68,6 @@ function OfflineDocsShell({ children }: { children: ReactNode }) {
           <Button size="sm" variant="primary" icon={ArrowLeft} onClick={() => navigate('/')}>
             {t('login.backToConnect')}
           </Button>
-          <LanguageToggle />
           <IconButton icon={mode === 'light' ? Moon : Sun} label={t('shell.toggleTheme')} onClick={toggleTheme} />
           <WindowControls />
         </div>
@@ -120,8 +118,6 @@ export default function App() {
   // Subscribing re-renders the whole tree when the language changes; t() reads
   // the store directly, so no screen has to subscribe on its own.
   useLang()
-  // The desktop window without a native title bar (Windows): see LoginTitleBar.
-  const frameless = useFramelessWindow()
 
   // Connect via control-plane hash handoff (#connect=...&token=...&tour=1),
   // or reconnect automatically when a URL and token were remembered.
@@ -253,11 +249,8 @@ export default function App() {
                 element={
                   <>
                     <Login />
-                    {/* Before a connection there is no command bar to hold the switch.
-                        In the frameless desktop window it sits in the title strip. */}
-                    <LoginTitleBar>
-                      <LanguageToggle className={frameless ? undefined : 'fixed right-4 top-4 z-30'} />
-                    </LoginTitleBar>
+                    {/* In the frameless desktop window the title strip stays draggable. */}
+                    <LoginTitleBar>{null}</LoginTitleBar>
                   </>
                 }
               />

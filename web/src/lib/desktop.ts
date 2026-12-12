@@ -166,7 +166,7 @@ const IMPORTED_KEY = 'sandclave-studio:desktop-imported'
 // Where this app keeps its own choices (src/i18n, src/state/appearance).
 const LANGUAGE_KEY = 'sandclave-studio:language'
 const APPEARANCE_KEY = 'sandclave-studio:appearance'
-const LANGS: readonly string[] = ['en', 'zh-Hans', 'zh-Hant']
+const LANGS: readonly string[] = ['en', 'zh-Hans']
 const isLang = (v: unknown): v is Lang => typeof v === 'string' && LANGS.includes(v)
 
 function stored(key: string): string | null {
@@ -199,7 +199,10 @@ async function importOldDesktopApp(): Promise<void> {
   if (importProfiles(cfg.profiles, cfg.active) > 0) {
     await hydrateDesktopTokens()
   }
-  if (!stored(LANGUAGE_KEY) && isLang(cfg.language)) useI18n.getState().setLang(cfg.language)
+  if (!stored(LANGUAGE_KEY)) {
+    if (cfg.language === 'zh-Hant') useI18n.getState().setLang('zh-Hans')
+    else if (isLang(cfg.language)) useI18n.getState().setLang(cfg.language)
+  }
   if (!stored(APPEARANCE_KEY)) {
     if (cfg.theme === 'light' || cfg.theme === 'dark') useAppearance.getState().setMode(cfg.theme)
     if (cfg.palette === 'trans') useAppearance.getState().setPalette('trans')

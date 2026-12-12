@@ -109,11 +109,11 @@ func TestDesktopReadsTheFyneConfig(t *testing.T) {
 		t.Fatalf("no Fyne config = %+v", got)
 	}
 
-	os.WriteFile(path, []byte(`{"url":"http://a:8080","token":"t","language":"zh-Hant","active":"a:8080",
+	os.WriteFile(path, []byte(`{"url":"http://a:8080","token":"t","language":"zh-Hans","active":"a:8080",
 		"profiles":[{"name":"a:8080","url":"http://a:8080","token":"t"},{"name":"b","url":"unix:///run/b.sock","token":"secret","forget_token":true}]}`), 0o600)
 	got = decodeBody(t, call(t, p, "GET", "/__af/__desktop/fyne-config", "", "", nil).Body.Bytes())
 	profiles, _ := got["profiles"].([]any)
-	if got["found"] != true || len(profiles) != 2 || got["language"] != "zh-Hant" || got["active"] != "a:8080" {
+	if got["found"] != true || len(profiles) != 2 || got["language"] != "zh-Hans" || got["active"] != "a:8080" {
 		t.Fatalf("fyne config = %+v", got)
 	}
 	if b := profiles[1].(map[string]any); b["token"] != nil && b["token"] != "" {

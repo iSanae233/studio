@@ -25,7 +25,7 @@ describe('NewAgentDialog template filtering and i18n', () => {
     expect(visibleTemplates(null)).toEqual([])
   })
 
-  it('translates template titles and descriptions in en, zh-Hans, and zh-Hant', () => {
+  it('translates template titles and descriptions in en and zh-Hans', () => {
     const names = [
       'qq-group-bot-fts',
       'qq-group-bot-vec',
@@ -50,19 +50,11 @@ describe('NewAgentDialog template filtering and i18n', () => {
       expect(hansTitle).not.toBe(enTitle)
       expect(hansDesc).not.toBe('RAW DESCRIPTION')
       expect(hansDesc).not.toBe(enDesc)
-
-      useI18n.getState().setLang('zh-Hant')
-      const hantTitle = templateTitle(tpl)
-      const hantDesc = templateDescription(tpl)
-      expect(hantTitle).not.toBe('RAW TITLE')
-      expect(hantTitle).not.toBe(enTitle)
-      expect(hantDesc).not.toBe('RAW DESCRIPTION')
-      expect(hantDesc).not.toBe(enDesc)
     }
   })
 
   it('falls back to runtime title and description for unknown template names', () => {
-    useI18n.getState().setLang('zh-Hant')
+    useI18n.getState().setLang('zh-Hans')
     const unknown = tplOf('custom-starter', 'Custom Starter', 'Custom starter description')
     expect(templateTitle(unknown)).toBe('Custom Starter')
     expect(templateDescription(unknown)).toBe('Custom starter description')

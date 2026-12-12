@@ -13,7 +13,6 @@ import { confirmDiscardIfDirty, useUI } from '@/state/ui'
 import { useUpdater } from '@/state/updater'
 import { humanDuration, shortID } from '@/lib/format'
 import { t } from '@/i18n'
-import { LanguageToggle } from './LanguageToggle'
 import { WindowControls, useWindowDrag } from './WindowControls'
 import { useDesktopShell, useDesktopVersion, useFramelessWindow } from '@/lib/desktop'
 import { cloudLogout } from '@/lib/cloudBridge'
@@ -275,7 +274,6 @@ function TopBar() {
             )}
           </div>
         )}
-        <LanguageToggle />
         <div className="flex items-center">
           <IconButton icon={BookOpen} label={t('shell.withShortcut', { label: t('nav.docs'), key: 'F1' })} onClick={() => navigate('/docs')} />
           <IconButton icon={Keyboard} label={t('shell.withShortcut', { label: t('shell.shortcuts'), key: '?' })} onClick={() => setShortcuts(true)} />

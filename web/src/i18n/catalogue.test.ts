@@ -1,10 +1,10 @@
-// Keeps the three catalogues in step, and the code in step with them.
+// Keeps the two catalogues in step, and the code in step with them.
 import { describe, expect, it } from 'vitest'
 import { CATALOGUES, LANGS, catalogueFiles, detectLang, translate, type Lang } from './index'
 import { formatMessage, messageParams } from './format'
 import { preludeEntries } from '../script/api'
 
-const OTHERS: Lang[] = ['zh-Hans', 'zh-Hant']
+const OTHERS: Lang[] = ['zh-Hans']
 
 describe('catalogues', () => {
   it('has every language', () => {
@@ -48,12 +48,11 @@ describe('catalogues', () => {
     expect(empty).toEqual([])
   })
 
-  it('keeps Simplified and Traditional in their own scripts', () => {
-    // A few characters that exist in one script only: enough to catch a file
-    // pasted into the wrong directory.
+  it('keeps Simplified Chinese in its own script', () => {
+    // A few characters that exist in Traditional script only: enough to catch
+    // a file pasted from the wrong script.
     const hans = Object.entries(CATALOGUES['zh-Hans']).filter(([, m]) => /[這個為們時說沒設擊關閉刪讀啟動錄帳應連線碼檔]/.test(m)).map(([k]) => k)
-    const hant = Object.entries(CATALOGUES['zh-Hant']).filter(([, m]) => /[这为们时说没设击关闭删读启动录账应连线码档]/.test(m)).map(([k]) => k)
-    expect({ hans, hant }).toEqual({ hans: [], hant: [] })
+    expect(hans).toEqual([])
   })
 })
 
@@ -124,17 +123,17 @@ describe('messages', () => {
   })
 
   it('falls back to English, then to the key', () => {
-    expect(translate('zh-Hant', 'common.save')).toBe('儲存')
+    expect(translate('zh-Hans', 'common.save')).toBe('保存')
     expect(translate('zh-Hans', 'no.such.key')).toBe('no.such.key')
   })
 
   it('detects the language from the browser', () => {
-    expect(detectLang(['fr-FR', 'zh-HK', 'en'])).toBe('zh-Hant')
+    expect(detectLang(['fr-FR', 'zh-HK', 'en'])).toBe('zh-Hans')
     expect(detectLang(['zh-CN'])).toBe('zh-Hans')
     expect(detectLang(['zh'])).toBe('zh-Hans')
-    expect(detectLang(['zh-Hant-CN'])).toBe('zh-Hant')
+    expect(detectLang(['zh-Hant-CN'])).toBe('zh-Hans')
     expect(detectLang(['zh-Hans-HK'])).toBe('zh-Hans')
-    expect(detectLang(['zh-TW'])).toBe('zh-Hant')
+    expect(detectLang(['zh-TW'])).toBe('zh-Hans')
     expect(detectLang(['en-GB'])).toBe('en')
     expect(detectLang(['ja', 'de'])).toBe('en')
   })

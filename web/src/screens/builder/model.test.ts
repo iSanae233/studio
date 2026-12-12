@@ -429,7 +429,7 @@ describe('starter setting i18n helpers', () => {
     'timezone_offset_hours',
   ]
 
-  it('translates all starter setting labels and descriptions across en, zh-Hans, and zh-Hant', () => {
+  it('translates all starter setting labels and descriptions across en and zh-Hans', () => {
     for (const key of allSettingKeys) {
       const sample = { key, label: 'raw-label', description: 'raw-desc' }
       useI18n.getState().setLang('en')
@@ -443,12 +443,6 @@ describe('starter setting i18n helpers', () => {
       const hansDesc = settingDescription(sample)
       expect(hansLabel).not.toBe(enLabel)
       expect(hansDesc).not.toBe(enDesc)
-
-      useI18n.getState().setLang('zh-Hant')
-      const hantLabel = settingLabel(sample)
-      const hantDesc = settingDescription(sample)
-      expect(hantLabel).not.toBe(enLabel)
-      expect(hantDesc).not.toBe(enDesc)
     }
   })
 

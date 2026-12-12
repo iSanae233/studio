@@ -124,8 +124,10 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('script:pii_mask').first()).toBeVisible()
 
-    // Verify i18n language switch renders localized Safety UI labels.
-    await page.getByRole('radio', { name: '简体' }).click()
+    // Verify i18n language switch in Settings renders localized Safety UI labels.
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('radio', { name: '简体中文' }).click()
+    await page.goto(`${base}/configuration/safety`)
     await expect(page.getByRole('heading', { name: '自定义脚本过滤器' })).toBeVisible()
     await expect(page.getByText('入站, 出站', { exact: true })).toBeVisible()
     await expect(page.getByText('放行').first()).toBeVisible()

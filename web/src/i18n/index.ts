@@ -1,4 +1,4 @@
-// The web app's i18n layer: three message catalogues, the current language,
+// The web app's i18n layer: two message catalogues, the current language,
 // and t() to read a message.
 //
 // The catalogues are the shared files in ../../../i18n (one JSON file per
@@ -16,13 +16,12 @@
 import { create } from 'zustand'
 import { formatMessage, type Params } from './format'
 
-export type Lang = 'en' | 'zh-Hans' | 'zh-Hant'
+export type Lang = 'en' | 'zh-Hans'
 
 /** The languages in toggle order, with the label each shows for itself. */
 export const LANGS: { id: Lang; label: string; name: string }[] = [
   { id: 'en', label: 'EN', name: 'English' },
   { id: 'zh-Hans', label: '简体', name: '简体中文' },
-  { id: 'zh-Hant', label: '繁體', name: '繁體中文' },
 ]
 
 export type Catalogue = Record<string, string>
@@ -30,7 +29,7 @@ export type Catalogue = Record<string, string>
 const files = import.meta.glob('../../../i18n/*/*.json', { import: 'default', eager: true }) as Record<string, Catalogue>
 
 function load(): Record<Lang, Catalogue> {
-  const out: Record<Lang, Catalogue> = { en: {}, 'zh-Hans': {}, 'zh-Hant': {} }
+  const out: Record<Lang, Catalogue> = { en: {}, 'zh-Hans': {} }
   for (const [path, messages] of Object.entries(files)) {
     const m = /\/i18n\/([^/]+)\/[^/]+\.json$/.exec(path)
     if (m && m[1] in out) Object.assign(out[m[1] as Lang], messages)
@@ -53,21 +52,18 @@ export function catalogueFiles(): Record<string, Catalogue> {
 const KEY = 'sandclave-studio:language'
 
 function isLang(v: unknown): v is Lang {
-  return v === 'en' || v === 'zh-Hans' || v === 'zh-Hant'
+  return v === 'en' || v === 'zh-Hans'
 }
 
 /**
  * The language for a BCP 47 tag, or null when Studio has none for it.
- * Traditional Chinese is the script tag Hant or, without a script, the regions
- * that write it (Taiwan, Hong Kong, Macau); any other Chinese is Simplified.
+ * Any Chinese tag maps to Simplified Chinese.
  */
 export function matchLang(tag: string): Lang | null {
   const parts = tag.toLowerCase().replace(/_/g, '-').split('-')
   if (parts[0] === 'en') return 'en'
   if (parts[0] !== 'zh') return null
-  if (parts.includes('hant')) return 'zh-Hant'
-  if (parts.includes('hans')) return 'zh-Hans'
-  return parts.some((p) => p === 'tw' || p === 'hk' || p === 'mo') ? 'zh-Hant' : 'zh-Hans'
+  return 'zh-Hans'
 }
 
 /** The first of the browser's preferred languages Studio speaks, else English. */
@@ -82,6 +78,7 @@ export function detectLang(preferred: readonly string[]): Lang {
 function initialLang(): Lang {
   try {
     const saved = localStorage.getItem(KEY)
+    if (saved === 'zh-Hant') return 'zh-Hans'
     if (isLang(saved)) return saved
   } catch {
     /* storage is unavailable: follow the browser */

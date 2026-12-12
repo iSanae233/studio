@@ -126,6 +126,20 @@ export default function Projects() {
 
   const runPanel = useRef<RunPanelHandle>(null)
   const editorViewRef = useRef<EditorView | null>(null)
+  const pendingJumpLineRef = useRef<number | null>(null)
+
+  const applyPendingLineJump = useCallback((view: EditorView | null) => {
+    const lineNum = pendingJumpLineRef.current
+    if (!view || !lineNum || lineNum < 1) return
+    pendingJumpLineRef.current = null
+    const clamped = Math.min(Math.max(1, lineNum), view.state.doc.lines)
+    const line = view.state.doc.line(clamped)
+    view.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+    })
+    view.focus()
+  }, [])
 
   const dirtyCount = useMemo(() => {
     const a = Object.values(drafts).filter((d) => d.dirty).length
@@ -833,6 +847,7 @@ export default function Projects() {
           extensions={editorExtensions}
           onReady={(v) => {
             editorViewRef.current = v
+            applyPendingLineJump(v)
           }}
           className="min-h-0 flex-1"
         />
@@ -847,12 +862,19 @@ export default function Projects() {
     [ensureAgentDraft],
   )
 
+  useEffect(() => {
+    if (viewMode === 'editor' && pendingJumpLineRef.current !== null && editorViewRef.current) {
+      applyPendingLineJump(editorViewRef.current)
+    }
+  }, [viewMode, activeTabId, applyPendingLineJump])
+
   const handleTopologyJump = useCallback(
     (target: TopologyJumpTarget) => {
       if (target.kind === 'route') {
         navigate(target.path)
         return
       }
+      pendingJumpLineRef.current = target.kind === 'agent-loop' ? (target.line ?? null) : null
       setViewMode('editor')
       if (target.kind === 'package-file') {
         void handleSelectTab({ kind: 'package-file', pkg: target.pkg, file: target.file })

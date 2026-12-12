@@ -1,4 +1,4 @@
-// Language: the three languages Studio speaks, each written in its own script
+// Language: the two languages Studio speaks, each written in its own script
 // so it can be found whatever language Studio is in now. The choice applies
 // in place and is saved in this browser.
 import { Check } from 'lucide-react'

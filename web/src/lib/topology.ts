@@ -1,7 +1,9 @@
 import type { AgentRow, Channel, ScriptPackage, StateSession, TraceEvent } from '@/api/types'
 import { splitList } from '@/lib/format'
 import type { AgentDraft } from '@/screens/projects/model'
+import { extractLoopFlow } from '@/script/loopFlow'
 import { extractLoopModules } from '@/script/topology'
+import { lookup } from '@/script/api'
 import { aggregateTraceEvents } from './trace'
 
 export type TopologyNodeKind =
@@ -18,6 +20,11 @@ export type TopologyNodeKind =
   | 'files'
   | 'http'
   | 'op'
+  | 'entry'
+  | 'decision'
+  | 'helper'
+  | 'catch'
+  | 'exit'
 
 export type TopologySource = 'config' | 'static' | 'runtime'
 
@@ -53,6 +60,11 @@ export interface TopologyNode {
   kind: TopologyNodeKind
   label: string
   subtitle?: string
+  detail?: string
+  op?: string
+  ops?: string[]
+  helperName?: string
+  expanded?: boolean
   column: number
   source: TopologySource
   persistent?: boolean
@@ -64,7 +76,7 @@ export interface TopologyEdge {
   id: string
   from: string
   to: string
-  kind: 'ingress' | 'contact' | 'spawn' | 'import' | 'capability' | 'op'
+  kind: 'ingress' | 'contact' | 'spawn' | 'import' | 'capability' | 'op' | 'flow' | 'true' | 'false' | 'case' | 'loop' | 'catch'
   label?: string
   ops?: string[]
   source: TopologySource
@@ -74,6 +86,7 @@ export interface TopologyEdge {
 
 export interface TopologyGraph {
   scope: 'project' | 'loop'
+  mode?: 'modules' | 'flow'
   title: string
   nodes: TopologyNode[]
   edges: TopologyEdge[]
@@ -782,9 +795,140 @@ export function buildLoopTopology(input: {
 
   return {
     scope: 'loop',
+    mode: 'modules',
     title: input.agentName,
     nodes: [...nodes.values()],
     edges: [...edges.values()],
+  }
+}
+
+/**
+ * Builds a dynamic control-flow graph (CFG) for a single agent's entry loop,
+ * showing conditions, branches, inner tool loops, catch handlers, and
+ * cross-file effectful helpers.
+ */
+export function buildLoopFlowTopology(input: {
+  agentName: string
+  spawn: boolean
+  draft?: AgentDraft
+  channels: Channel[]
+  expandedHelpers?: ReadonlySet<string>
+  defaultCapabilities?: readonly string[]
+}): TopologyGraph {
+  const nodes = new Map<string, TopologyNode>()
+  const edges: TopologyEdge[] = []
+
+  const draft = input.draft
+  const entryFile = draft?.loopEntry || 'loop.ts'
+  const files = draft
+    ? (draft.loopFiles && Object.keys(draft.loopFiles).length > 0 ? draft.loopFiles : { [entryFile]: draft.loop })
+    : { [entryFile]: '' }
+
+  const flow = extractLoopFlow(files, entryFile, { expandedHelpers: input.expandedHelpers })
+  const rawCaps = draft?.form.capabilities ?? []
+  const caps = new Set(rawCaps.length > 0 ? rawCaps : (input.defaultCapabilities ?? []))
+
+  const matchingChannels = input.channels.filter(
+    (ch) => ch.agent === input.agentName || (ch.agents ?? []).includes(input.agentName),
+  )
+  const hasChannels = matchingChannels.length > 0 && flow.nodes.length > 0
+  const baseCol = hasChannels ? 1 : 0
+
+  // Compute longest-path DAG column ranks ignoring 'loop' back-edges.
+  const rank = new Map<string, number>()
+  for (const fn of flow.nodes) rank.set(fn.id, 0)
+  const forwardEdges = flow.edges.filter((e) => e.kind !== 'loop')
+  for (let pass = 0; pass < flow.nodes.length; pass++) {
+    let changed = false
+    for (const e of forwardEdges) {
+      const rFrom = rank.get(e.from)
+      const rTo = rank.get(e.to)
+      if (rFrom !== undefined && rTo !== undefined && rTo < rFrom + 1) {
+        rank.set(e.to, rFrom + 1)
+        changed = true
+      }
+    }
+    if (!changed) break
+  }
+
+  const missingCapByNode = new Map<string, string>()
+  for (const fn of flow.nodes) {
+    const cap = fn.capability ?? (fn.op ? lookup(fn.op)?.capability : undefined)
+    if (caps.size > 0 && cap && !caps.has(cap)) {
+      missingCapByNode.set(fn.id, `missing capability: ${cap}`)
+    }
+    const targetFile = fn.helperFile && !fn.expanded ? fn.helperFile : fn.file
+    const targetLine = fn.helperLine && !fn.expanded ? fn.helperLine : fn.line
+    addNode(nodes, {
+      id: fn.id,
+      kind: fn.kind,
+      label: fn.label,
+      subtitle: fn.subtitle,
+      detail: fn.detail,
+      op: fn.op,
+      ops: fn.ops,
+      helperName: fn.helperName,
+      expanded: fn.expanded,
+      column: baseCol + (rank.get(fn.id) ?? 0),
+      source: 'static',
+      jump: {
+        kind: 'agent-loop',
+        name: input.agentName,
+        spawn: input.spawn,
+        file: targetFile,
+        line: targetLine,
+      },
+    })
+  }
+
+  if (hasChannels && flow.nodes.length > 0) {
+    const firstFlowId = flow.nodes[0].id
+    for (const ch of matchingChannels) {
+      const cid = `channel:${ch.index}:${ch.name}`
+      addNode(nodes, {
+        id: cid,
+        kind: 'channel',
+        label: ch.name || ch.type,
+        subtitle: ch.type,
+        column: 0,
+        source: 'config',
+        jump: { kind: 'route', path: '/channels' },
+      })
+      edges.push({
+        id: `${cid}->${firstFlowId}|ingress`,
+        from: cid,
+        to: firstFlowId,
+        kind: 'ingress',
+        label: ch.type,
+        ops: [ch.type],
+        source: 'config',
+        live: emptyEdgeLive(),
+      })
+    }
+  }
+
+  for (const e of flow.edges) {
+    const edgeKind: TopologyEdge['kind'] = e.kind === 'next' ? 'flow' : e.kind
+    const warn = missingCapByNode.get(e.to)
+    edges.push({
+      id: `${e.from}->${e.to}|${edgeKind}|${e.label ?? ''}`,
+      from: e.from,
+      to: e.to,
+      kind: edgeKind,
+      label: e.label,
+      ops: e.label ? [e.label] : [],
+      source: 'static',
+      warning: warn,
+      live: emptyEdgeLive(),
+    })
+  }
+
+  return {
+    scope: 'loop',
+    mode: 'flow',
+    title: input.agentName,
+    nodes: [...nodes.values()],
+    edges,
   }
 }
 
@@ -808,6 +952,73 @@ export function applyTraceToTopology(
 
   const aggregated = aggregateTraceEvents(events)
   const activeSeq = opts?.activeSeq
+
+  if (graph.mode === 'flow') {
+    const bumpNode = (n: TopologyNode, ev: TraceEvent, isActive: boolean, running: boolean, durationMs?: number) => {
+      n.live.calls++
+      if (running) n.live.inFlightOps++
+      if (!ev.ok || ev.err) n.live.errors++
+      if (durationMs !== undefined) {
+        n.live.lastMs = durationMs
+        n.live.totalMs += durationMs
+      }
+      n.live.tokensIn += ev.tokens_in || 0
+      n.live.tokensOut += ev.tokens_out || 0
+      if (isActive) n.live.active = true
+      for (const e of edges.values()) {
+        if (e.to === n.id && e.kind !== 'loop') {
+          e.live.count++
+          if (running) e.live.inFlight++
+          if (!ev.ok || ev.err) e.live.errors++
+          if (durationMs !== undefined) e.live.lastMs = durationMs
+          if (isActive) e.live.active = true
+        }
+      }
+    }
+
+    const entryNode =
+      [...nodes.values()].find((n) => n.kind === 'entry') ??
+      [...nodes.values()].find((n) => n.kind !== 'channel') ??
+      null
+
+    for (const item of aggregated) {
+      const ev = item.event
+      const isActive = activeSeq !== undefined && (ev.seq === activeSeq || item.startEvent?.seq === activeSeq || item.endEvent?.seq === activeSeq)
+
+      if (item.isOp && ev.op) {
+        const direct = [...nodes.values()].filter((n) => n.op === ev.op || n.ops?.includes(ev.op!))
+        const targetStr = ev.tool || ev.target
+        const narrowed = targetStr
+          ? direct.filter((n) => n.label.includes(targetStr) || n.detail?.includes(targetStr))
+          : []
+        const matched = narrowed.length > 0 ? narrowed : direct
+        for (const n of matched) {
+          bumpNode(n, ev, isActive, item.running, item.durationMs)
+        }
+        continue
+      }
+
+      if (ev.kind === 'turn.start' && entryNode) {
+        bumpNode(entryNode, ev, isActive, false)
+      } else if (ev.kind === 'turn.skip') {
+        const skipNodes = [...nodes.values()].filter((n) => n.op === 'session.skip')
+        for (const n of skipNodes) bumpNode(n, ev, isActive, false)
+      } else if (ev.kind === 'reply') {
+        const sendNodes = [...nodes.values()].filter((n) => n.op === 'session.send')
+        for (const n of sendNodes) bumpNode(n, ev, isActive, false)
+      } else if (ev.kind === 'error') {
+        const catchNodes = [...nodes.values()].filter((n) => n.kind === 'catch')
+        const targets = catchNodes.length > 0 ? catchNodes : entryNode ? [entryNode] : []
+        for (const n of targets) bumpNode(n, ev, isActive, false)
+      }
+    }
+
+    return {
+      ...graph,
+      nodes: [...nodes.values()],
+      edges: [...edges.values()],
+    }
+  }
 
   const findEntryNodeId = (agentName: string): string => {
     if (graph.scope === 'loop') {
@@ -1009,43 +1220,47 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     if (k === 'spawn') return 1
     return 2
   }
-  for (const c of cols) {
-    colMap.get(c)!.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
-  }
-
-  const indexOf = new Map<string, number>()
-  const refreshIndices = () => {
+  if (graph.mode !== 'flow') {
     for (const c of cols) {
-      colMap.get(c)!.forEach((n, idx) => indexOf.set(n.id, idx))
+      colMap.get(c)!.sort((a, b) => kindOrder(a.kind) - kindOrder(b.kind) || a.kind.localeCompare(b.kind) || a.label.localeCompare(b.label))
     }
-  }
-  refreshIndices()
-  for (let pass = 0; pass < 2; pass++) {
-    for (let ci = 1; ci < cols.length; ci++) {
-      const list = colMap.get(cols[ci])!
-      list.sort((a, b) => {
-        const avg = (nid: string) => {
-          const preds = graph.edges
-            .filter((e) => e.to === nid && e.from !== nid && (colRank.get(graph.nodes.find((x) => x.id === e.from)?.column ?? -1) ?? -1) < ci)
-            .map((e) => indexOf.get(e.from))
-          const valid = preds.filter((x): x is number => x !== undefined)
-          return valid.length ? valid.reduce((s, x) => s + x, 0) / valid.length : (indexOf.get(nid) ?? 0)
-        }
-        return avg(a.id) - avg(b.id)
-      })
+
+    const indexOf = new Map<string, number>()
+    const refreshIndices = () => {
+      for (const c of cols) {
+        colMap.get(c)!.forEach((n, idx) => indexOf.set(n.id, idx))
+      }
     }
     refreshIndices()
+    for (let pass = 0; pass < 2; pass++) {
+      for (let ci = 1; ci < cols.length; ci++) {
+        const list = colMap.get(cols[ci])!
+        list.sort((a, b) => {
+          const avg = (nid: string) => {
+            const preds = graph.edges
+              .filter((e) => e.to === nid && e.from !== nid && (colRank.get(graph.nodes.find((x) => x.id === e.from)?.column ?? -1) ?? -1) < ci)
+              .map((e) => indexOf.get(e.from))
+            const valid = preds.filter((x): x is number => x !== undefined)
+            return valid.length ? valid.reduce((s, x) => s + x, 0) / valid.length : (indexOf.get(nid) ?? 0)
+          }
+          return avg(a.id) - avg(b.id)
+        })
+      }
+      refreshIndices()
+    }
   }
 
-  // Reserve extra top/bottom space if skip-column edges exist.
-  const hasSkipEdges = graph.edges.some((e) => {
+  // Reserve extra top/bottom space if skip-column or backward loop edges exist.
+  const hasSkipOrBackEdges = graph.edges.some((e) => {
     const s = graph.nodes.find((n) => n.id === e.from)
     const d = graph.nodes.find((n) => n.id === e.to)
     if (!s || !d) return false
-    return Math.abs((colRank.get(d.column) ?? 0) - (colRank.get(s.column) ?? 0)) >= 2
+    const sRank = colRank.get(s.column) ?? 0
+    const dRank = colRank.get(d.column) ?? 0
+    return dRank < sRank || Math.abs(dRank - sRank) >= 2
   })
-  const topPad = hasSkipEdges ? PAD_Y + 32 : PAD_Y
-  const botPad = hasSkipEdges ? PAD_Y + 32 : PAD_Y
+  const topPad = hasSkipOrBackEdges ? PAD_Y + 44 : PAD_Y
+  const botPad = hasSkipOrBackEdges ? PAD_Y + 48 : PAD_Y
 
   const maxRows = Math.max(...cols.map((c) => colMap.get(c)!.length))
   const contentHeight = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP
@@ -1074,25 +1289,41 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
     colBounds.set(colIdx, { minY, maxY })
   })
 
-  // Distribute outgoing and incoming ports per node sorted by opposite endpoint Y.
+  // Distribute ports per side (left vs right) sorted by opposite endpoint Y.
   const outPortY = new Map<string, number>()
   const inPortY = new Map<string, number>()
   for (const n of positionedNodes) {
-    const outgoing = graph.edges
-      .filter((e) => e.from === n.id && e.to !== n.id && posMap.has(e.to))
-      .sort((a, b) => (posMap.get(a.to)!.y - posMap.get(b.to)!.y) || a.id.localeCompare(b.id))
-    outgoing.forEach((e, idx) => {
-      const frac = (idx + 1) / (outgoing.length + 1)
-      outPortY.set(e.id, n.y + 8 + frac * (n.h - 16))
-    })
+    const leftPorts: { edgeId: string; dir: 'in' | 'out'; otherY: number }[] = []
+    const rightPorts: { edgeId: string; dir: 'in' | 'out'; otherY: number }[] = []
 
-    const incoming = graph.edges
-      .filter((e) => e.to === n.id && e.from !== n.id && posMap.has(e.from))
-      .sort((a, b) => (posMap.get(a.from)!.y - posMap.get(b.from)!.y) || a.id.localeCompare(b.id))
-    incoming.forEach((e, idx) => {
-      const frac = (idx + 1) / (incoming.length + 1)
-      inPortY.set(e.id, n.y + 8 + frac * (n.h - 16))
-    })
+    for (const e of graph.edges) {
+      if (e.from === e.to) continue
+      if (e.from === n.id) {
+        const dst = posMap.get(e.to)
+        if (!dst) continue
+        const nRank = colRank.get(n.column) ?? 0
+        const dRank = colRank.get(dst.column) ?? 0
+        if (dRank > nRank) rightPorts.push({ edgeId: e.id, dir: 'out', otherY: dst.y })
+        else leftPorts.push({ edgeId: e.id, dir: 'out', otherY: dst.y })
+      } else if (e.to === n.id) {
+        const src = posMap.get(e.from)
+        if (!src) continue
+        const nRank = colRank.get(n.column) ?? 0
+        const sRank = colRank.get(src.column) ?? 0
+        if (sRank > nRank) rightPorts.push({ edgeId: e.id, dir: 'in', otherY: src.y })
+        else leftPorts.push({ edgeId: e.id, dir: 'in', otherY: src.y })
+      }
+    }
+
+    for (const list of [leftPorts, rightPorts]) {
+      list.sort((a, b) => a.otherY - b.otherY || a.edgeId.localeCompare(b.edgeId))
+      list.forEach((p, idx) => {
+        const frac = (idx + 1) / (list.length + 1)
+        const py = n.y + 8 + frac * (n.h - 16)
+        if (p.dir === 'out') outPortY.set(p.edgeId, py)
+        else inPortY.set(p.edgeId, py)
+      })
+    }
   }
 
   const nodeObs: Rect[] = positionedNodes.map((n) => ({ x: n.x - 6, y: n.y - 4, w: n.w + 12, h: n.h + 8 }))
@@ -1117,16 +1348,31 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
         return { x: lx, y: ly, w, h }
       }
     }
-    // Fallback: nudge vertically around midpoint until free of nodes and prior labels.
+    // Fallback: nudge vertically and horizontally around midpoint until free of nodes and prior labels.
     const baseX = cubicPoint(p0x, p1x, p2x, p3x, 0.5)
     const baseY = cubicPoint(p0y, p1y, p2y, p3y, 0.5)
-    for (let step = 1; step <= 18; step++) {
-      for (const dir of [-1, 1]) {
+    for (let step = 1; step <= 28; step++) {
+      for (const dir of [1, -1]) {
         const ly = baseY + dir * step * 20
         const box: Rect = { x: baseX - w / 2, y: ly - h / 2, w, h }
         if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
           placedLabels.push(box)
           return { x: baseX, y: ly, w, h }
+        }
+      }
+    }
+    for (let xStep = 1; xStep <= 6; xStep++) {
+      for (const xDir of [-1, 1]) {
+        const lx = baseX + xDir * xStep * (w * 0.65)
+        for (let yStep = 0; yStep <= 8; yStep++) {
+          for (const yDir of [1, -1]) {
+            const ly = baseY + yDir * yStep * 20
+            const box: Rect = { x: lx - w / 2, y: ly - h / 2, w, h }
+            if (!nodeObs.some((nb) => rectsOverlap(box, nb)) && !placedLabels.some((lb) => rectsOverlap(box, lb))) {
+              placedLabels.push(box)
+              return { x: lx, y: ly, w, h }
+            }
+          }
         }
       }
     }
@@ -1139,6 +1385,7 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
   let sameColCounter = 0
   let skipTopLane = 0
   let skipBotLane = 0
+  let backBotLane = 0
   let minRoutedY = 0
   let maxRoutedY = totalHeight
 
@@ -1179,51 +1426,68 @@ export function layoutTopology(graph: TopologyGraph): TopologyLayout {
       cx2 = x2 - bow
       cy2 = y2
     } else {
-      const forward = dst.x > src.x
-      x1 = forward ? src.x + src.w : src.x
-      y1 = outPortY.get(e.id) ?? (src.y + src.h / 2)
-      x2 = forward ? dst.x : dst.x + dst.w
-      y2 = inPortY.get(e.id) ?? (dst.y + dst.h / 2)
-
       const srcColIdx = colRank.get(src.column) ?? 0
       const dstColIdx = colRank.get(dst.column) ?? 0
-      const loCol = Math.min(srcColIdx, dstColIdx)
-      const hiCol = Math.max(srcColIdx, dstColIdx)
+      const forward = dstColIdx > srcColIdx
 
-      let routedAround = false
-      if (hiCol - loCol >= 2) {
-        let obsMinY = Infinity
-        let obsMaxY = -Infinity
-        for (let ci = loCol + 1; ci < hiCol; ci++) {
+      if (!forward) {
+        // Backward loop edge: route cleanly below all spanned columns so it never crosses intermediate cards.
+        x1 = src.x
+        y1 = outPortY.get(e.id) ?? (src.y + src.h * 0.72)
+        x2 = dst.x + dst.w
+        y2 = inPortY.get(e.id) ?? (dst.y + dst.h * 0.72)
+        let spanMaxY = Math.max(src.y + src.h, dst.y + dst.h)
+        for (let ci = dstColIdx; ci <= srcColIdx; ci++) {
           const b = colBounds.get(ci)
-          if (b) {
-            if (b.minY < obsMinY) obsMinY = b.minY
-            if (b.maxY > obsMaxY) obsMaxY = b.maxY
+          if (b && b.maxY > spanMaxY) spanMaxY = b.maxY
+        }
+        const laneY = spanMaxY + 34 + (backBotLane++ % 6) * 24
+        cx1 = x1 - 40
+        cy1 = laneY
+        cx2 = x2 + 40
+        cy2 = laneY
+        if (laneY + 24 > maxRoutedY) maxRoutedY = laneY + 24
+      } else {
+        x1 = src.x + src.w
+        y1 = outPortY.get(e.id) ?? (src.y + src.h / 2)
+        x2 = dst.x
+        y2 = inPortY.get(e.id) ?? (dst.y + dst.h / 2)
+
+        let routedAround = false
+        if (dstColIdx - srcColIdx >= 2) {
+          let obsMinY = Infinity
+          let obsMaxY = -Infinity
+          for (let ci = srcColIdx + 1; ci < dstColIdx; ci++) {
+            const b = colBounds.get(ci)
+            if (b) {
+              if (b.minY < obsMinY) obsMinY = b.minY
+              if (b.maxY > obsMaxY) obsMaxY = b.maxY
+            }
+          }
+          const midY = (y1 + y2) / 2
+          if (obsMinY < Infinity && midY >= obsMinY - 12 && midY <= obsMaxY + 12) {
+            routedAround = true
+            const goTop = Math.abs(midY - obsMinY) <= Math.abs(obsMaxY - midY)
+            const laneY = goTop
+              ? obsMinY - 26 - (skipTopLane++ % 4) * 16
+              : obsMaxY + 26 + (skipBotLane++ % 4) * 16
+            const dx = Math.abs(x2 - x1)
+            cx1 = x1 + dx * 0.28
+            cx2 = x2 - dx * 0.28
+            cy1 = laneY
+            cy2 = laneY
+            if (laneY - 16 < minRoutedY) minRoutedY = laneY - 16
+            if (laneY + 16 > maxRoutedY) maxRoutedY = laneY + 16
           }
         }
-        const midY = (y1 + y2) / 2
-        if (obsMinY < Infinity && midY >= obsMinY - 12 && midY <= obsMaxY + 12) {
-          routedAround = true
-          const goTop = Math.abs(midY - obsMinY) <= Math.abs(obsMaxY - midY)
-          const laneY = goTop
-            ? obsMinY - 26 - (skipTopLane++ % 4) * 14
-            : obsMaxY + 26 + (skipBotLane++ % 4) * 14
-          const dx = Math.abs(x2 - x1)
-          cx1 = forward ? x1 + dx * 0.28 : x1 - dx * 0.28
-          cx2 = forward ? x2 - dx * 0.28 : x2 + dx * 0.28
-          cy1 = laneY
-          cy2 = laneY
-          if (laneY - 16 < minRoutedY) minRoutedY = laneY - 16
-          if (laneY + 16 > maxRoutedY) maxRoutedY = laneY + 16
-        }
-      }
 
-      if (!routedAround) {
-        const dx = Math.max(44, Math.abs(x2 - x1) * 0.45)
-        cx1 = forward ? x1 + dx : x1 - dx
-        cy1 = y1
-        cx2 = forward ? x2 - dx : x2 + dx
-        cy2 = y2
+        if (!routedAround) {
+          const dx = Math.max(44, Math.abs(x2 - x1) * 0.45)
+          cx1 = x1 + dx
+          cy1 = y1
+          cx2 = x2 - dx
+          cy2 = y2
+        }
       }
     }
 
