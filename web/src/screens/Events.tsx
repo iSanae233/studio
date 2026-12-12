@@ -1,7 +1,7 @@
 // Event Center: inspect every inbound/outbound channel event — why a message
 // was answered, ignored (session.skip), dropped (allowlist/safety), or failed —
 // and drill directly into its session execution trace.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Pause, Play, Radio, RotateCw } from 'lucide-react'
 import { ApiError, errorMessage, featureOff } from '@/api/client'
@@ -21,6 +21,7 @@ import {
 } from '@/components/ui'
 import { hasMessage, t } from '@/i18n'
 import { localDateTime } from '@/lib/format'
+import { aggregateTraceEvents, formatTraceDuration } from '@/lib/trace'
 import { useDebounced, useScreenActions } from '@/lib/hooks'
 import { useClient } from '@/state/session'
 import { eventTurnId, filterTraceForTurn } from './events/model'
@@ -172,6 +173,7 @@ export default function Events() {
   const selectedSession = selected?.session_id ?? ''
   const selectedTurn = eventTurnId(selected)
   const selectedHasTrace = selected?.has_trace ?? false
+  const aggregatedTrace = useMemo(() => aggregateTraceEvents(trace), [trace])
 
   useEffect(() => {
     const gen = ++traceGen.current
@@ -387,11 +389,6 @@ export default function Events() {
                     <div>
                       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-faint">
                         <span>{t('events.traceHeading')}</span>
-                        {selectedTurn && (
-                          <span className="truncate pl-2 font-mono font-normal text-faint" title={selectedTurn}>
-                            {selectedTurn}
-                          </span>
-                        )}
                       </div>
                       {!selected.session_id || !selected.has_trace ? (
                         <div className="rounded-ctl border border-line/70 px-3 py-2 text-xs text-muted">
@@ -401,32 +398,67 @@ export default function Events() {
                         <div className="px-2 py-3 text-xs text-muted">{t('events.traceLoading')}</div>
                       ) : traceError ? (
                         <Banner tone="danger">{traceError}</Banner>
-                      ) : trace.length === 0 ? (
+                      ) : aggregatedTrace.length === 0 ? (
                         <div className="rounded-ctl border border-line/70 px-3 py-2 text-xs text-muted">
                           {selectedTurn ? t('events.traceEmptyTurn') : t('events.traceEmpty')}
                         </div>
                       ) : (
                         <div className="flex flex-col gap-1.5">
-                          {trace.map((ev) => (
-                            <div key={`${ev.seq}-${ev.kind}`} className="rounded-ctl border border-line/80 px-2.5 py-1.5 text-xs">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <StatusChip tone={TRACE_KIND_TONE[ev.kind] ?? (ev.ok ? 'neutral' : 'danger')}>
-                                  {ev.kind}
-                                </StatusChip>
-                                {ev.op && <Chip>{ev.op}</Chip>}
-                                {ev.tool && <Chip tone="accent">{ev.tool}</Chip>}
-                                {typeof ev.duration_ms === 'number' && ev.duration_ms > 0 && (
-                                  <span className="font-mono text-faint">{ev.duration_ms}ms</span>
-                                )}
-                                {ev.turn && <span className="ml-auto font-mono text-faint">{ev.turn}</span>}
-                              </div>
-                              {(ev.text || ev.err) && (
-                                <div className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-muted">
-                                  {ev.err || ev.text}
+                          {aggregatedTrace.map((item) => {
+                            const ev = item.event
+                            const tone: Tone = item.isOp
+                              ? item.running
+                                ? 'accent'
+                                : !ev.ok || ev.err
+                                  ? 'danger'
+                                  : 'neutral'
+                              : (TRACE_KIND_TONE[ev.kind] ?? (ev.ok ? 'neutral' : 'danger'))
+                            const durationText = item.isOp
+                              ? item.running
+                                ? t('events.opRunning')
+                                : formatTraceDuration(item.durationMs)
+                              : typeof ev.duration_ms === 'number' && ev.duration_ms > 0
+                                ? formatTraceDuration(ev.duration_ms)
+                                : ''
+                            const tokCount = (ev.tokens_in || 0) + (ev.tokens_out || 0)
+                            return (
+                              <div key={item.key} className="rounded-ctl border border-line/80 px-2.5 py-1.5 text-xs">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <StatusChip tone={tone} pulse={item.running}>
+                                    {item.isOp ? ev.op || ev.kind : ev.kind}
+                                  </StatusChip>
+                                  {!item.isOp && ev.op && <Chip>{ev.op}</Chip>}
+                                  {ev.tool && <Chip tone="accent">{ev.tool}</Chip>}
+                                  {ev.model && <Chip>{ev.model}</Chip>}
+                                  {tokCount > 0 && (
+                                    <span className="font-mono text-faint">
+                                      {t('playground.costTokens', { in: ev.tokens_in || 0, out: ev.tokens_out || 0 })}
+                                    </span>
+                                  )}
+                                  {durationText !== '' && (
+                                    <span
+                                      className={cx(
+                                        'ml-auto font-mono tabular-nums',
+                                        item.running ? 'text-accent' : 'text-faint',
+                                      )}
+                                    >
+                                      {durationText}
+                                    </span>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          ))}
+                                {(ev.err || ev.text) && (
+                                  <div
+                                    className={cx(
+                                      'mt-1 whitespace-pre-wrap break-words font-mono text-xs',
+                                      ev.err ? 'text-danger' : 'text-muted',
+                                    )}
+                                  >
+                                    {ev.err || ev.text}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
                         </div>
                       )}
                     </div>

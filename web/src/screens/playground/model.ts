@@ -3,6 +3,7 @@
 import type { ApprovalPrompt, MediaPart, TraceEvent } from '@/api/types'
 import type { Tone } from '@/components/ui'
 import { t, type Params } from '@/i18n'
+import { formatTraceDuration, type AggregatedTraceItem } from '@/lib/trace'
 
 export interface Status {
   /** Text shown as is: already translated, or the runtime's own words. */
@@ -72,7 +73,7 @@ export function matchesFilter(ev: TraceEvent, filter: TraceFilter): boolean {
 }
 
 export function traceTone(ev: TraceEvent): Tone {
-  if (!ev.ok && ev.err) return 'danger'
+  if ((!ev.ok && ev.err) || (ev.kind === 'op.end' && !ev.ok)) return 'danger'
   if (ev.kind === 'turn.start' || ev.kind === 'turn.end') return 'neutral'
   if (ev.kind === 'reply') return 'success'
   return 'accent'
@@ -88,9 +89,33 @@ export function traceCost(ev: TraceEvent): string {
   return parts.join(' · ')
 }
 
+/** Execution time + token usage for an aggregated trace item. */
+export function traceItemCost(item: AggregatedTraceItem): string {
+  if (item.running) return t('playground.statusRunning')
+  const parts: string[] = []
+  if (item.isOp && item.durationMs !== undefined) {
+    parts.push(formatTraceDuration(item.durationMs))
+  } else if ((item.event.duration_ms ?? 0) > 0) {
+    parts.push(formatTraceDuration(item.event.duration_ms))
+  }
+  const tin = item.event.tokens_in || 0
+  const tout = item.event.tokens_out || 0
+  if (tin + tout > 0) parts.push(t('playground.costTokens', { in: tin, out: tout }))
+  return parts.filter(Boolean).join(' · ')
+}
+
 /** The op, tool, model and tool-call count, in that order. */
 export function traceDetail(ev: TraceEvent): string {
   const parts = [ev.op, ev.tool, ev.model].filter(Boolean)
+  if ((ev.tool_calls ?? 0) > 0) parts.push(t('playground.toolCalls', { n: ev.tool_calls ?? 0 }))
+  return parts.join('  ')
+}
+
+/** Secondary metadata line for an aggregated trace item (omits op when it is already the row title). */
+export function traceItemDetail(item: AggregatedTraceItem): string {
+  if (!item.isOp) return traceDetail(item.event)
+  const ev = item.event
+  const parts = [ev.tool, ev.model].filter(Boolean)
   if ((ev.tool_calls ?? 0) > 0) parts.push(t('playground.toolCalls', { n: ev.tool_calls ?? 0 }))
   return parts.join('  ')
 }

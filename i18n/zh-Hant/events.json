@@ -38,5 +38,6 @@
   "events.direction.in": "入站",
   "events.direction.out": "出站",
   "events.emptyPlayground": "前往演練場測試",
-  "events.emptyChannels": "設定通道"
+  "events.emptyChannels": "設定通道",
+  "events.opRunning": "執行中…"
 }

@@ -38,5 +38,6 @@
   "events.direction.in": "inbound",
   "events.direction.out": "outbound",
   "events.emptyPlayground": "Test in Playground",
-  "events.emptyChannels": "Configure Channels"
+  "events.emptyChannels": "Configure Channels",
+  "events.opRunning": "running…"
 }

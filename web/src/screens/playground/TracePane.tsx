@@ -7,8 +7,9 @@ import { Button, Dot, IconButton, Modal, Panel, Select, cx } from '@/components/
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t, useLang } from '@/i18n'
 import { copyText } from '@/lib/format'
+import { aggregateTraceEvents, type AggregatedTraceItem } from '@/lib/trace'
 import { toast } from '@/state/ui'
-import { FILTERS, FILTER_LABEL_KEY, eventKey, matchesFilter, traceCost, traceDetail, traceTokens, traceTone, type TraceFilter } from './model'
+import { FILTERS, FILTER_LABEL_KEY, eventKey, matchesFilter, traceItemCost, traceItemDetail, traceTokens, traceTone, type TraceFilter } from './model'
 import { sliceTraceAt } from './replay'
 import { useStickToBottom } from './useStickToBottom'
 
@@ -16,23 +17,25 @@ import { useStickToBottom } from './useStickToBottom'
 // cost on the right, the op/tool/model (and the error) beneath. The whole row
 // opens the raw event.
 const TraceRow = memo(function TraceRow({
-  ev,
+  item,
   state = 'normal',
   onOpen,
 }: {
-  ev: TraceEvent
+  item: AggregatedTraceItem
   state?: 'normal' | 'active' | 'future'
-  onOpen: (ev: TraceEvent) => void
+  onOpen: (item: AggregatedTraceItem) => void
 }) {
   // memo() skips the tree's re-render on a language change; this subscribes.
   useLang()
-  const tone = traceTone(ev)
-  const cost = traceCost(ev)
-  const detail = traceDetail(ev)
+  const ev = item.event
+  const tone = item.running ? 'accent' : traceTone(ev)
+  const cost = traceItemCost(item)
+  const detail = traceItemDetail(item)
+  const label = item.isOp ? ev.op || ev.kind : ev.kind
   return (
     <button
       type="button"
-      onClick={() => onOpen(ev)}
+      onClick={() => onOpen(item)}
       title={t('playground.showRawEvent')}
       className={cx(
         'flex w-full shrink-0 flex-col gap-0.5 rounded-[7px] border px-2 py-1.5 text-left transition-colors duration-100 hover:bg-surface2 focus-visible:bg-surface2 active:bg-pressed',
@@ -41,10 +44,10 @@ const TraceRow = memo(function TraceRow({
       )}
     >
       <span className="flex w-full min-w-0 items-center gap-2">
-        <Dot tone={tone} />
+        <Dot tone={tone} pulse={item.running} />
         <span className="shrink-0 font-mono text-xs text-faint">#{ev.seq}</span>
         <span className={cx('min-w-0 truncate font-mono text-sm font-bold', tone === 'neutral' ? 'text-muted' : tone === 'danger' ? 'text-danger' : 'text-text')}>
-          {ev.kind}
+          {label}
         </span>
         {cost !== '' && <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted">{cost}</span>}
       </span>
@@ -54,16 +57,23 @@ const TraceRow = memo(function TraceRow({
   )
 })
 
-function EventModal({ ev, onClose }: { ev: TraceEvent | null; onClose: () => void }) {
+function EventModal({ item, onClose }: { item: AggregatedTraceItem | null; onClose: () => void }) {
   // The event exactly as the runtime sent it, including fields the typed
   // model does not name (a safety verdict, say).
-  const raw = useMemo(() => (ev ? JSON.stringify(ev, null, 2) : ''), [ev])
+  const raw = useMemo(() => {
+    if (!item) return ''
+    if (item.startEvent && item.endEvent) {
+      return JSON.stringify({ start: item.startEvent, end: item.endEvent }, null, 2)
+    }
+    return JSON.stringify(item.event, null, 2)
+  }, [item])
+  const subtitle = item ? (item.isOp ? item.event.op || item.event.kind : item.event.kind) : undefined
   return (
     <Modal
-      open={ev !== null}
+      open={item !== null}
       onClose={onClose}
-      title={ev ? t('playground.eventTitle', { seq: ev.seq }) : ''}
-      subtitle={ev?.kind}
+      title={item ? t('playground.eventTitle', { seq: item.event.seq }) : ''}
+      subtitle={subtitle}
       width={680}
       footer={
         <>
@@ -110,17 +120,20 @@ export function TracePane({
   onPinRun?: () => void
   onExportScenario?: () => void
 }) {
-  const [open, setOpen] = useState<TraceEvent | null>(null)
+  const [open, setOpen] = useState<AggregatedTraceItem | null>(null)
   const [scrubStep, setScrubStep] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
 
-  const firstKey = events && events.length > 0 ? eventKey(events[0]) : ''
+  const aggregated = useMemo(() => (events ? aggregateTraceEvents(events) : null), [events])
+  const scrubEvents = useMemo(() => (aggregated ? aggregated.map((item) => item.event) : null), [aggregated])
+
+  const firstKey = aggregated && aggregated.length > 0 ? aggregated[0].key : ''
   useEffect(() => {
     setScrubStep(null)
     setPlaying(false)
   }, [scope, events === null, firstKey])
 
-  const total = events?.length ?? 0
+  const total = aggregated?.length ?? 0
   useEffect(() => {
     if (!playing || total === 0) return
     const timer = setInterval(() => {
@@ -138,10 +151,10 @@ export function TracePane({
 
   const activeStep = total === 0 ? null : scrubStep === null ? total - 1 : Math.min(scrubStep, total - 1)
   const isScrubbing = scrubStep !== null && activeStep !== null
-  const slice = useMemo(() => (events && activeStep !== null ? sliceTraceAt(events, activeStep) : null), [events, activeStep])
+  const slice = useMemo(() => (scrubEvents && activeStep !== null ? sliceTraceAt(scrubEvents, activeStep) : null), [scrubEvents, activeStep])
   const cutoffKey = isScrubbing && slice?.current ? eventKey(slice.current) : ''
 
-  const shown = useMemo(() => (events ?? []).filter((ev) => matchesFilter(ev, filter)), [events, filter])
+  const shown = useMemo(() => (aggregated ?? []).filter((item) => matchesFilter(item.event, filter)), [aggregated, filter])
   const activeKeySet = useMemo(() => {
     if (!isScrubbing || !slice) return null
     return new Set(slice.visibleEvents.map((ev) => eventKey(ev)))
@@ -234,17 +247,17 @@ export function TracePane({
 
       <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
         {events !== null && shown.length === 0 && <div className="px-2 py-1.5 text-sm text-muted">{t('playground.noEventsMatch')}</div>}
-        {shown.map((ev) => {
-          const k = eventKey(ev)
+        {shown.map((item) => {
+          const k = eventKey(item.event)
           let state: 'normal' | 'active' | 'future' = 'normal'
           if (isScrubbing && activeKeySet) {
             if (k === cutoffKey) state = 'active'
             else if (!activeKeySet.has(k)) state = 'future'
           }
-          return <TraceRow key={k} ev={ev} state={state} onOpen={setOpen} />
+          return <TraceRow key={item.key} item={item} state={state} onOpen={setOpen} />
         })}
       </div>
-      <EventModal ev={open} onClose={() => setOpen(null)} />
+      <EventModal item={open} onClose={() => setOpen(null)} />
     </>
   )
 
