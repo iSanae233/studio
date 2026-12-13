@@ -68,7 +68,7 @@ A ReAct-style loop calls an LLM and optionally tools: fetch history with `memory
 
 ### Built-in Script API reference
 
-All namespaces below are injected and frozen read-only when loaded; capability-gated ops fail clearly at call time when the agent omits the required capability. See [ts/af.d.ts](ts/af.d.ts) (available in the docs and editor) for full TypeScript declarations.
+All namespaces below are injected and frozen read-only when loaded; capability-gated ops fail clearly at call time when the agent omits the required capability. See [Ops reference & examples](ops-reference.md) for per-op guides, [Types reference & examples](types-reference.md) for every interface and type alias, and [ts/af.d.ts](ts/af.d.ts) (available in the docs and editor) for full TypeScript declarations.
 
 #### `session` — core
 

@@ -78,7 +78,9 @@ const MANIFEST: DocPage[] = [
   { slug: 'extending', file: 'extending.md', title: 'Extending', titleKey: 'docs.page.extending', sectionKey: 'docs.sectionBuild', order: 6 },
   { slug: 'configuration', file: 'configuration.md', title: 'Configuration', titleKey: 'docs.page.configuration', sectionKey: 'docs.sectionReference', order: 7 },
   { slug: 'loops-reference', file: 'loops-reference.md', title: 'Loop API reference', titleKey: 'docs.page.loopsReference', sectionKey: 'docs.sectionReference', order: 8 },
-  { slug: 'openai-api', file: 'openai-api.md', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi', sectionKey: 'docs.sectionReference', order: 9 },
+  { slug: 'ops-reference', file: 'ops-reference.md', title: 'Ops reference & examples', titleKey: 'docs.page.opsReference', sectionKey: 'docs.sectionReference', order: 9 },
+  { slug: 'types-reference', file: 'types-reference.md', title: 'Types reference & examples', titleKey: 'docs.page.typesReference', sectionKey: 'docs.sectionReference', order: 10 },
+  { slug: 'openai-api', file: 'openai-api.md', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi', sectionKey: 'docs.sectionReference', order: 11 },
 ]
 
 /** The sidebar groups in order, as catalogue keys. */

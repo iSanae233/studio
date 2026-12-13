@@ -43,6 +43,10 @@
   "docs.page.extending": "扩展",
   "docs.page.configuration": "配置",
   "docs.page.loopsReference": "循环 API 参考",
+  "docs.page.opsReference": "操作 API 与示例",
+  "docs.page.typesReference": "类型定义与示例",
   "docs.page.openaiApi": "OpenAI 兼容 API",
+  "docs.filterOutline": "筛选标题…",
+  "docs.noOutlineMatches": "没有匹配的标题。",
   "docs.englishOnly": "此指南暂无译文，现以英文显示。"
 }

@@ -16,7 +16,7 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
 
   const pages = useMemo(() => {
     const all = docPages()
-    const priority = new Map([['loops-reference', 0], ['loops', 1]])
+    const priority = new Map([['loops-reference', 0], ['ops-reference', 1], ['types-reference', 2], ['loops', 3]])
     return [...all].sort((a, b) => (priority.get(a.slug) ?? 2 + a.order) - (priority.get(b.slug) ?? 2 + b.order))
   }, [])
 

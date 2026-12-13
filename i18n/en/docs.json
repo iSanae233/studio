@@ -43,6 +43,10 @@
   "docs.page.extending": "Extending",
   "docs.page.configuration": "Configuration",
   "docs.page.loopsReference": "Loop API reference",
+  "docs.page.opsReference": "Ops reference & examples",
+  "docs.page.typesReference": "Types reference & examples",
   "docs.page.openaiApi": "OpenAI-compatible API",
+  "docs.filterOutline": "Filter headings…",
+  "docs.noOutlineMatches": "No matching headings.",
   "docs.englishOnly": "This guide has no translation yet; it is shown in English."
 }
