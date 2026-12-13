@@ -177,7 +177,6 @@ export function ChannelEditor({
       | 'path'
       | 'allowUsers'
       | 'timeout'
-      | 'deliverURL'
       | 'mediaAllow'
       | 'mediaMax'
       | 'agents'
@@ -601,7 +600,6 @@ export function ChannelEditor({
     />
   )
 
-  const bridge = form.type === 'bridge'
   const openai = form.type === 'openai'
   const qq = form.type === 'qq'
   const feishu = form.type === 'feishu'
@@ -768,53 +766,49 @@ export function ChannelEditor({
             <Field
               label={t('channels.field.path')}
               hint={
-                bridge
-                  ? t('channels.hint.pathBridge')
-                  : qq
-                    ? t('channels.hint.pathQQ')
-                    : feishu
-                      ? t('channels.hint.pathFeishu')
-                      : wecom
-                        ? t('channels.hint.pathWeCom')
-                        : discord
-                          ? t('channels.hint.pathDiscord')
-                          : slack
-                            ? t('channels.hint.pathSlack')
-                            : onebot11
-                              ? form.onebot11Mode === 'ws_reverse'
-                                ? t('channels.hint.pathOneBot11Reverse')
-                                : t('channels.hint.pathOneBot11Webhook')
-                              : onebot12
-                                ? form.onebot12Mode === 'ws_reverse'
-                                  ? t('channels.hint.pathOneBot12Reverse')
-                                  : t('channels.hint.pathOneBot12Webhook')
-                                : t('channels.hint.pathDefault')
+                qq
+                  ? t('channels.hint.pathQQ')
+                  : feishu
+                    ? t('channels.hint.pathFeishu')
+                    : wecom
+                      ? t('channels.hint.pathWeCom')
+                      : discord
+                        ? t('channels.hint.pathDiscord')
+                        : slack
+                          ? t('channels.hint.pathSlack')
+                          : onebot11
+                            ? form.onebot11Mode === 'ws_reverse'
+                              ? t('channels.hint.pathOneBot11Reverse')
+                              : t('channels.hint.pathOneBot11Webhook')
+                            : onebot12
+                              ? form.onebot12Mode === 'ws_reverse'
+                                ? t('channels.hint.pathOneBot12Reverse')
+                                : t('channels.hint.pathOneBot12Webhook')
+                              : t('channels.hint.pathDefault')
               }
             >
               <Input
                 mono
                 placeholder={
-                  bridge
-                    ? t('channels.placeholder.pathBridge')
-                    : qq
-                      ? t('channels.placeholder.pathQQ')
-                      : feishu
-                        ? t('channels.placeholder.pathFeishu')
-                        : wecom
-                          ? t('channels.placeholder.pathWeCom')
-                          : discord
-                            ? t('channels.placeholder.pathDiscord')
-                            : slack
-                              ? t('channels.placeholder.pathSlack')
-                              : onebot11
-                                ? form.onebot11Mode === 'ws_reverse'
-                                  ? t('channels.placeholder.pathOneBot11Reverse')
-                                  : t('channels.placeholder.pathOneBot11Webhook')
-                                : onebot12
-                                  ? form.onebot12Mode === 'ws_reverse'
-                                    ? t('channels.placeholder.pathOneBot12Reverse')
-                                    : t('channels.placeholder.pathOneBot12Webhook')
-                                  : t('channels.placeholder.pathDefault')
+                  qq
+                    ? t('channels.placeholder.pathQQ')
+                    : feishu
+                      ? t('channels.placeholder.pathFeishu')
+                      : wecom
+                        ? t('channels.placeholder.pathWeCom')
+                        : discord
+                          ? t('channels.placeholder.pathDiscord')
+                          : slack
+                            ? t('channels.placeholder.pathSlack')
+                            : onebot11
+                              ? form.onebot11Mode === 'ws_reverse'
+                                ? t('channels.placeholder.pathOneBot11Reverse')
+                                : t('channels.placeholder.pathOneBot11Webhook')
+                              : onebot12
+                                ? form.onebot12Mode === 'ws_reverse'
+                                  ? t('channels.placeholder.pathOneBot12Reverse')
+                                  : t('channels.placeholder.pathOneBot12Webhook')
+                                : t('channels.placeholder.pathDefault')
                 }
                 {...text('path')}
               />
@@ -1472,7 +1466,7 @@ export function ChannelEditor({
           </div>
         )}
 
-        {form.type === 'ghhook' && secretField(t('channels.field.webhookSecret'), t('channels.placeholder.githubSecret'), t('channels.hint.githubSecret'))}
+        {form.type === 'github' && secretField(t('channels.field.webhookSecret'), t('channels.placeholder.githubSecret'), t('channels.hint.githubSecret'))}
 
         {form.type === 'webhook' && (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1481,19 +1475,6 @@ export function ChannelEditor({
             </Field>
             {/* Full width: the kit truncates a checkbox label that does not fit. */}
             <Checkbox className="sm:col-span-2" checked={form.async} onChange={(v) => set('async', v)} label={t('channels.asyncReply')} />
-          </div>
-        )}
-
-        {bridge && (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label={t('channels.field.deliverUrl')} hint={t('channels.hint.deliverUrl')}>
-              <Input mono placeholder="https://adapter.example.com/deliver" {...text('deliverURL')} />
-            </Field>
-            <Field label={t('channels.field.deliveryTimeout')} hint={t('channels.hint.deliveryTimeout')}>
-              <Input mono placeholder="10s" {...text('timeout')} />
-            </Field>
-            {secretField(t('channels.field.inboundSecret'), t('channels.placeholder.inboundSecret'), t('channels.hint.inboundSecret'))}
-            {tokenField(t('channels.field.outboundToken'), t('channels.placeholder.outboundToken'), t('channels.hint.outboundToken'))}
           </div>
         )}
 

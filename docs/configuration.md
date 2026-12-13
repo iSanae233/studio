@@ -15,7 +15,7 @@ Secret-bearing fields (such as `models.*.api_key`, `search.engines.*.api_key`, `
 - `${VAR}` (or `${VAR:-default}`) — resolved from the process environment, with the credential store (by the same name) as fallback,
 - `cred:<service>` — resolved from the credential store only.
 
-On the **configdir** path these stay as lazy references and resolve at consumer construction; on the single-file `-config` path the whole document is byte-expanded at load (legacy behavior, unchanged). Resolution order is env → credential store → unresolvable. The degradation policy is uniform: an unresolvable credential on an *optional* component (a search engine, a telegram/ghhook channel, a memory backend, the S3 media store) **skips that component with a warning naming the credential** — never a boot failure. A model `api_key` is *not* optional: the model stays configured and the first LLM call fails with a clear error naming the unresolved credential. `runtime.credentials.enabled=false` (or no store) makes `cred:` references unresolvable, feeding the same policy.
+On the **configdir** path these stay as lazy references and resolve at consumer construction; on the single-file `-config` path the whole document is byte-expanded at load (legacy behavior, unchanged). Resolution order is env → credential store → unresolvable. The degradation policy is uniform: an unresolvable credential on an *optional* component (a search engine, a telegram/github channel, a memory backend, the S3 media store) **skips that component with a warning naming the credential** — never a boot failure. A model `api_key` is *not* optional: the model stays configured and the first LLM call fails with a clear error naming the unresolved credential. `runtime.credentials.enabled=false` (or no store) makes `cred:` references unresolvable, feeding the same policy.
 
 ### File skeleton
 
@@ -268,7 +268,7 @@ Both commands are safe to interrupt and rerun.
 The engine ships **no user interface**. Instead it exposes a JSON-only profile API on the same public listener the HTTP channels use (`runtime.users.enabled`, requires `runtime.identity.enabled`), so a frontend can live in its own repository and deploy on its own cadence. The contract is published as OpenAPI at `openapi/users.yaml`.
 
 - **Registration** — `POST /v1/users/register` creates a profile and returns its API token *once*. `runtime.users.registration: invite` makes it invite-only, with codes an operator issues from the admin API (`POST /admin/api/users/invites`).
-- **Channel linking** — `POST /v1/users/me/links` returns a single-use code; the user sends `/link <code>` *from the handle being linked*, and the engine completes the link when that message arrives. Only the profile owner sees the code and only the handle's owner can send from the handle, so neither half alone links anything. A message carrying a code never reaches a loop. Channels whose sender identity the platform authenticates (`telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`) are recorded as verified, and channels with asserted handles (`onebot11`, `onebot12`, `email`, `bridge`) are also linkable via `/link <code>`; only `webhook` and `ghhook` cannot be linked.
+- **Channel linking** — `POST /v1/users/me/links` returns a single-use code; the user sends `/link <code>` *from the handle being linked*, and the engine completes the link when that message arrives. Only the profile owner sees the code and only the handle's owner can send from the handle, so neither half alone links anything. A message carrying a code never reaches a loop. Channels whose sender identity the platform authenticates (`telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`) are recorded as verified, and channels with asserted handles (`onebot11`, `onebot12`, `email`) are also linkable via `/link <code>`; only `webhook` and `github` cannot be linked.
 - **Self-service** — `/me` (profile and handles), `/me/usage` (today, a seven-day window, and the quota standing), `/me/projects` (the caller's file projects), `/me/links/{id}` to unlink, and `/me/token/rotate` to retire a leaked token.
 - **Authentication is a bearer token, always** — either an access token from the deployment's identity provider, or an `afu_…` API token from `POST /register`. There is no cookie and no server-side session, so there is nothing ambient for another site to replay and no CSRF token to carry.
 - **Cross-origin** — CORS is **off until an operator lists an origin** in `runtime.users.cors_origins`; only a listed origin is answered, and `Access-Control-Allow-Credentials` is deliberately never sent: requests carry a bearer token, never a cookie, so a browser has no ambient authority to lend to another origin. `GET /v1/users/config` is public and tells a frontend whether registration is open, which channels it can offer, and which region (`runtime.region`) this cell serves.
@@ -327,7 +327,7 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 - **Projects** — unified **Agents**, **Editor**, and **Topology** workbench: list, filter, create from starter templates or blank, chat, or delete agents and spawn profiles, edit multi-file loop bundles, instructions, and shared packages, and inspect the live topology graph (`/admin/api/studio/projects*`).
 - **Builder** — focused agent configuration with three tabs (**Config**, **Instructions**, **Raw YAML**) for model, safety, memory profile, capabilities, skills, history budget, daemon flag, `can_contact`, credentials, extras, instructions, and raw YAML (loop code editing lives in **Projects**). *Validate* checks the prelude directive and agent definition; *Apply* installs it in the runtime; *Apply & save* (default) persists it to config.
 - **Playground** — three-pane workspace with session list on the left, the main **Trace / Flow CFG / Replay & Eval / Compare** inspection pane in the center, and the **Chat** prompt on the right. Each thread is its own session (`<agent>|studio:<thread>`), with optional *act as user* UUID scoping.
-- **Channels** — manage `webhook`, `telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`, `onebot11`, `onebot12`, `email`, `ghhook`, `bridge`, and `openai` channels; secrets stay write-only. Polling, WebSocket, Gateway, Socket, and Email channels hot-reload on save; HTTP webhook routes bind at the next restart.
+- **Channels** — manage `webhook`, `telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`, `onebot11`, `onebot12`, `email`, `github`, and `openai` channels; secrets stay write-only. Polling, WebSocket, Gateway, Socket, and Email channels hot-reload on save; HTTP webhook routes bind at the next restart.
 - **Configuration** — unified hub covering **Models** (`sandclave` Router, `anthropic`, `openai`, `openai-responses`, `gemini`, `rerank`, `openai-decisions`, `gemini-decisions`, `systemone`), **Memory** (`memory.backends` and `profiles.memory`), **Safety** (`profiles.safety`, `safety.classifiers`, and `safety.script_filters`), **Credentials** (engine-wide and per-user), **Limits & Presets**, **Plugins** (TypeScript plugin packages & overrides at `/admin/api/studio/plugins*`), and **Raw YAML** (`/admin/api/config*`).
 - **Access & Tenancy** — unified hub for **Users** (quotas, invites, linked handles, per-user model/instructions, privacy export/purge at `/admin/api/users/*`), **Groups** (`/admin/api/groups`), and **Memory Pools** (`/admin/api/pools`).
 - **Event Center** — inbound and outbound channel events (`received`, `answered`, `ignored` via `session.skip()`, `dropped`, `failed`) with per-turn op drill-down (`/admin/api/studio/events`).
@@ -388,7 +388,7 @@ Logs use five **additive** levels — selecting one prints it and everything abo
 | `ERR` | The runtime exits or cannot continue | config load failure, memory backend open failure, port bind failure |
 | `WARN` | Degraded but continuing | upstream 429/502 + retry, channel delivery error, loop crash (restarting), reload compile failure (keeping old) |
 | `INFO` | Lifecycle | runtime launch, channel registered, telegram webhook set, session spawned/exited, hot reload accepted |
-| `DEBUG` | Every interaction | LLM API request, memory put/get/query (redis round-trip, pgvector lookup), telegram update received, webhook/ghhook inbound, op dispatch, imap fetch / smtp send |
+| `DEBUG` | Every interaction | LLM API request, memory put/get/query (redis round-trip, pgvector lookup), telegram update received, webhook/github inbound, op dispatch, imap fetch / smtp send |
 | `DEV` | Temporary development logs | scratch instrumentation added while debugging — `llog.Dev(log, ...)`; never committed on purpose |
 
 The same records feed Sandclave Studio's live log tail (`/admin/api/logs`, short tags `ERR/WRN/INF/DBG/DEV`).
@@ -720,7 +720,7 @@ A spawn profile that declares `budget.tokens_per_day` gets a metered LLM pool **
 
 ### `gateway` — one shared HTTP listener
 
-All HTTP channels (`webhook`, `ghhook`, `bridge`, `telegram` webhook/auto, `qq` webhook, `feishu` webhook, `wecom`, `discord` interactions, `slack` events, `onebot11`/`onebot12` `ws_reverse` & `webhook`, `openai`) mount paths on **one shared HTTP server** — there is no per-channel `listen`. Inbound polling/WebSocket/Gateway/Socket/Email channels connect outward and hot-reload live from Studio. The listener is set once at `gateway.listen` (default `:8080`), and the server also serves `GET /health` → `200 {"ok":true}` for probes and reverse-proxy health checks. `gateway.public_url` is the externally-reachable base (e.g. `https://bot.example.com`) used when the runtime should register webhooks for you.
+All HTTP channels (`webhook`, `github`, `telegram` webhook/auto, `qq` webhook, `feishu` webhook, `wecom`, `discord` interactions, `slack` events, `onebot11`/`onebot12` `ws_reverse` & `webhook`, `openai`) mount paths on **one shared HTTP server** — there is no per-channel `listen`. Inbound polling/WebSocket/Gateway/Socket/Email channels connect outward and hot-reload live from Studio. The listener is set once at `gateway.listen` (default `:8080`), and the server also serves `GET /health` → `200 {"ok":true}` for probes and reverse-proxy health checks. `gateway.public_url` is the externally-reachable base (e.g. `https://bot.example.com`) used when the runtime should register webhooks for you.
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -738,8 +738,7 @@ All HTTP channels (`webhook`, `ghhook`, `bridge`, `telegram` webhook/auto, `qq` 
 | Type | Description |
 | --- | --- |
 | `webhook` | POST → router → session → reply. **Sync** (default): the response parks until the agent replies or `timeout` (default `55s`) → 504. **Async** (`async: true`): 202 + a job id immediately; the reply is collected via `GET <path>result/<id>` (202 while pending) or POSTed to a caller-supplied `callback_url` — async jobs are never cut off by the sync timeout and expire after 15 minutes. Default path `/webhook/` |
-| `ghhook` | GitHub webhook intake: verifies the `X-Hub-Signature-256` HMAC with `secret`, acks 200 immediately, and forwards the event as an agent-typed message (payload `{type: project_event, source: github, event, data}`). No reply path. Default path `/hooks/github/` |
-| `bridge` | Out-of-process adapter for any other chat platform (Teams, Matrix, WhatsApp, …). The adapter POSTs events to `path` with `X-Sandclave-Signature: sha256=<HMAC of the body>` keyed by `secret`; the runtime POSTs replies as `{to, text, attachments}` to `deliver_url`, authenticated only by `token` as a bearer (outbound deliveries are not HMAC-signed). `timeout` bounds each delivery (default 10s). Bridge senders are recorded as asserted identities and are linkable via `/link` |
+| `github` | GitHub webhook intake: verifies the `X-Hub-Signature-256` HMAC with `secret`, acks 200 immediately, and forwards the event as an agent-typed message (payload `{type: project_event, source: github, event, data}`). No reply path. Default path `/hooks/github/` |
 | `telegram` (`mode: polling`) | Default. Long-poll `getUpdates`, `allow_users` enforced. Clears any stale Telegram-side webhook first — getUpdates 409s while one is registered (e.g. reverting from webhook mode) |
 | `telegram` (`mode: webhook`) | Receives POST updates at `path` (default `/webhook/telegram/`); requires `gateway.public_url`. Every delivery must carry the `secret_token` header (401/403 otherwise, checked before parsing); configured per channel, generated per boot when absent |
 | `telegram` (`mode: auto`) | Probes `<public_url>/health` at startup: registers `setWebhook` when reachable, else `deleteWebhook` + long-poll. A `setWebhook` failure also clears the webhook before polling. Needs `gateway.public_url` |
@@ -754,7 +753,7 @@ All HTTP channels (`webhook`, `ghhook`, `bridge`, `telegram` webhook/auto, `qq` 
 | `email` | IMAP + SMTP reply channel (`mode: idle` default or `poll`, `imap_host`/`port`, `smtp_host`/`port`, credentials, `poll_interval`; linkable via `/link`) |
 | `openai` | Serves the OpenAI Chat Completions API at `<path>chat/completions` and the model list at `<path>models`. `model` names one of the exposed `agents`, each of which runs its own `loop:`; point an agent at a pass-through loop calling `llm.forward()` to forward the client's messages, tools and sampling parameters to its model unchanged. `auth` is `user_token` (per-user bearer, needs `runtime.identity.enabled`), `key` (a shared key from `keys`) or `none` (loopback listeners only). `journal` defaults to `metadata` for this type, so conversation text never enters the audit journal. See [the OpenAI-compatible API](openai-api.md) |
 
-Every HTTP channel `path` must end in `/` (a subtree mount). A UUID-style path segment is a recommended unguessable secret prefix. Two channels mounting the same path are a boot error, and so is an `openai` channel whose endpoints overlap another channel's subtree. Channel credentials (`telegram` `token`/`secret_token`, `ghhook` `secret`, `qq` `secret`, `feishu` `secret`/`token`/`encrypt_key`, `wecom` `secret`/`token`/`encrypt_key`, `discord` `token`/`public_key`, `slack` `token`/`app_token`/`secret`, `onebot11`/`onebot12` `token`/`secret`, `email` `username`/`password`, `bridge` `secret`/`token`, and `openai` `keys`) are secrets (see the registry): env-interpolated on the single-file path, lazy references on the configdir path — and an unresolvable one skips the channel with a warning, never a boot failure.
+Every HTTP channel `path` must end in `/` (a subtree mount). A UUID-style path segment is a recommended unguessable secret prefix. Two channels mounting the same path are a boot error, and so is an `openai` channel whose endpoints overlap another channel's subtree. Channel credentials (`telegram` `token`/`secret_token`, `github` `secret`, `qq` `secret`, `feishu` `secret`/`token`/`encrypt_key`, `wecom` `secret`/`token`/`encrypt_key`, `discord` `token`/`public_key`, `slack` `token`/`app_token`/`secret`, `onebot11`/`onebot12` `token`/`secret`, `email` `username`/`password`, and `openai` `keys`) are secrets (see the registry): env-interpolated on the single-file path, lazy references on the configdir path — and an unresolvable one skips the channel with a warning, never a boot failure.
 
 **QQ Bot** (`type: qq`) details:
 
@@ -784,7 +783,7 @@ gateway:
 #     media:                        # optional — media ingestion off by default
 #       max_bytes: 8388608
 #       allow: [image/*, application/pdf]
-    - type: ghhook
+    - type: github
       path: /webhook/github/9f2c.../
       secret: ${GITHUB_WEBHOOK_SECRET}   # HMAC key; empty skips verify (dev only)
       agent: bot
@@ -797,14 +796,6 @@ gateway:
       media:
         max_bytes: 8388608
         allow: [image/*, application/pdf]   # photos + docs feed the vision model
-    - type: bridge
-      name: teams
-      path: /bridge/teams/
-      agent: bot
-      deliver_url: https://bridge.example.com/deliver
-      secret: ${BRIDGE_SECRET}       # HMAC key for inbound events (required)
-      token: ${BRIDGE_TOKEN}         # optional bearer on outbound deliveries
-#     timeout: 10s                   # per delivery (default 10s)
     - type: qq
       name: qq
       agent: bot

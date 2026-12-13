@@ -1,5 +1,5 @@
 // Channels: the gateway's entry points (webhook, Telegram, GitHub webhook,
-// bridge, OpenAI-compatible API). Saves go to the deployment config and bind at the next runtime
+// OpenAI-compatible API). Saves go to the deployment config and bind at the next runtime
 // start, so every row says whether it is live or waiting for a restart.
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -344,29 +344,11 @@ function ChannelFacts({ ch }: { ch: Channel }) {
         )
       }
       break
-    case 'ghhook':
+    case 'github':
       facts.push(
         <Fact key="secret" label={t('channels.fact.secret')}>
           <SecretChip set={ch.has_secret} secretRef={ch.secret_ref} />
         </Fact>,
-      )
-      break
-    case 'bridge':
-      if (ch.deliver_url) {
-        facts.push(
-          <Fact key="deliver" label={t('channels.fact.deliver')}>
-            <Value title={ch.deliver_url}>{ch.deliver_url}</Value>
-          </Fact>,
-        )
-      }
-      facts.push(
-        <Fact key="secret" label={t('channels.fact.inboundSecret')}>
-          <SecretChip set={ch.has_secret} secretRef={ch.secret_ref} />
-        </Fact>,
-        <Fact key="token" label={t('channels.fact.outboundToken')}>
-          <SecretChip set={ch.has_token} secretRef={ch.token_ref} />
-        </Fact>,
-        timeout,
       )
       break
     case 'webhook':

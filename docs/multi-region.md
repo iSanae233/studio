@@ -75,17 +75,13 @@ consumer. Two cells configured with the same bot token will fight over updates,
 and whichever wins handles users who belong to the other cell. The same is true
 of most chat platforms.
 
-The pattern is a bridge front door:
+The pattern is a front-door router or per-cell bot credentials:
 
-1. One service owns the bot token and receives every update.
+1. One service owns the bot token and receives every update (or each region runs its own bot token).
 2. It resolves the sender to a region (the same mapping as above).
-3. It forwards the message to that cell's `bridge` channel.
-4. The cell replies through the bridge, and the front door sends the reply.
+3. It forwards the message to that cell's `webhook` channel (or routes directly when each cell holds its own bot token).
 
-The `bridge` channel is HMAC-signed, so the cell accepts traffic only from the
-front door. Channels that are stateless per request (webhook, ghhook) can be
-load-balanced to the user's cell directly; channels with a single external
-receiver (Telegram, most chat SDKs) go through the front door.
+Channels that are stateless per request (`webhook`, `github`) can be load-balanced to the user's cell directly; channels with a single external receiver (Telegram, most chat SDKs) go through the front door or use per-region bot credentials.
 
 ## Admin and billing
 

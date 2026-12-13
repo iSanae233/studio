@@ -335,7 +335,6 @@ export interface Channel {
   path: string
   timeout: string
   async: boolean
-  deliver_url: string
   app_id?: string
   corp_id?: string
   agent_id?: number
@@ -423,7 +422,6 @@ export interface ChannelDraft {
   allow_users?: number[]
   timeout?: string
   async?: boolean
-  deliver_url?: string
   app_id?: string
   corp_id?: string
   agent_id?: number

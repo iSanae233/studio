@@ -4,7 +4,7 @@ A request moves down through a short stack. A channel driver turns platform byte
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
-│  webhook (sync | async)   ghhook (GitHub HMAC)   bridge (HMAC adapter)       │
+│  webhook (sync | async)   github (GitHub HMAC)                               │
 │  telegram: polling|webhook|auto  qq / onebot11 / onebot12 / feishu / wecom   │
 │  discord / slack / email (IMAP/SMTP)  openai (/v1/chat)  studio (playground) │
 │  media: per-channel allow-list → blob store (fs | s3)   ── one shared httpd ─ │
@@ -196,11 +196,11 @@ There is no global tier. A multi-region deployment is one independent
 in front pins each user to a home region and sends sign-up, invites, credential
 setup and traffic there; each region is its own failure domain, has no
 cross-region latency on the hot path, and keeps its data in its region. A shared
-chat integration (a Telegram bot has one receiver) belongs to that front door,
-which forwards to the user's region through the `bridge` channel. Admin and
-billing fan out per region, and disaster recovery is a standby PostgreSQL
-promoted to stand up a replacement cell. The full pattern — including the
-bridge, per-region billing and the DR runbook — is in
+chat integration (a Telegram bot has one receiver) belongs to that front door or
+uses per-cell bot credentials, while stateless HTTP channels route per region at
+the edge. Admin and billing fan out per region, and disaster recovery is a
+standby PostgreSQL promoted to stand up a replacement cell. The full pattern —
+including per-region billing and the DR runbook — is in
 [Multi-region](multi-region.md).
 
 A target is a scheme and an address: `postgres://…` or `postgresql://…` for a

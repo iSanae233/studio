@@ -5,7 +5,7 @@ import type { Channel, ChannelDraft } from '@/api/types'
 import { splitList } from '@/lib/format'
 import { t } from '@/i18n'
 
-export const CHANNEL_TYPES = ['webhook', 'telegram', 'qq', 'feishu', 'wecom', 'discord', 'slack', 'onebot11', 'onebot12', 'email', 'ghhook', 'bridge', 'openai']
+export const CHANNEL_TYPES = ['webhook', 'telegram', 'qq', 'feishu', 'wecom', 'discord', 'slack', 'onebot11', 'onebot12', 'email', 'github', 'openai']
 export const TELEGRAM_MODES = ['polling', 'webhook', 'auto']
 export const QQ_MODES = ['websocket', 'webhook']
 export const FEISHU_MODES = ['websocket', 'webhook']
@@ -95,7 +95,6 @@ export interface ChannelForm {
   clearSecretToken: boolean
   allowUsers: string
   timeout: string
-  deliverURL: string
   async: boolean
   mediaAllow: string
   mediaMax: string
@@ -165,7 +164,6 @@ export function formFor(existing: Channel | null, agents: string[], virtualCell 
     clearSecretToken: false,
     allowUsers: '',
     timeout: '',
-    deliverURL: '',
     async: false,
     mediaAllow: '',
     mediaMax: '',
@@ -233,7 +231,6 @@ export function formFor(existing: Channel | null, agents: string[], virtualCell 
     path: existing.path ?? '',
     mode: virtualCell ? 'webhook' : TELEGRAM_MODES.includes(existing.mode) ? existing.mode : 'polling',
     timeout: existing.timeout ?? '',
-    deliverURL: existing.deliver_url ?? '',
     allowUsers: (existing.allow_users ?? []).join(', '),
     async: existing.async ?? false,
     mediaAllow: (existing.media_allow ?? []).join(', '),
@@ -500,13 +497,6 @@ export function buildDraft(f: ChannelForm): DraftResult {
       const allowDomains = splitList(f.allowDomains)
       if (allowDomains.length) draft.allow_domains = allowDomains
       delete draft.path
-      break
-    }
-    case 'bridge': {
-      const deliver = f.deliverURL.trim()
-      if (deliver) draft.deliver_url = deliver
-      const timeout = f.timeout.trim()
-      if (timeout) draft.timeout = timeout
       break
     }
     case 'openai': {

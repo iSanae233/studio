@@ -12,7 +12,7 @@ Sandclave 用单个 YAML 文件（`sandclave.yaml`）配置。所有值都在启
 - `${VAR}`（或 `${VAR:-default}`）—— 从进程环境解析，找不到就回退到凭据存储里同名的那条；
 - `cred:<service>` —— 只从凭据存储解析。
 
-在 **configdir** 路径下，这些引用保持惰性，等使用方构造时才解析；在单文件 `-config` 路径下，整个文档在加载时按字节展开（旧行为，未改）。解析顺序是：环境变量 → 凭据存储 → 解析不出来。降级策略是统一的：*可选*组件（搜索引擎、telegram/ghhook 渠道、记忆后端、S3 媒体存储）上的凭据解析不出来，就**跳过该组件并打一条点名凭据的警告** —— 绝不会导致启动失败。模型的 `api_key` *不是*可选的：模型仍保持配置状态，第一次 LLM 调用会失败，错误里点名那个没解析出来的凭据。`runtime.credentials.enabled=false`（或没有凭据存储）会让 `cred:` 引用解析不出来，同样适用这套策略。
+在 **configdir** 路径下，这些引用保持惰性，等使用方构造时才解析；在单文件 `-config` 路径下，整个文档在加载时按字节展开（旧行为，未改）。解析顺序是：环境变量 → 凭据存储 → 解析不出来。降级策略是统一的：*可选*组件（搜索引擎、telegram/github 渠道、记忆后端、S3 媒体存储）上的凭据解析不出来，就**跳过该组件并打一条点名凭据的警告** —— 绝不会导致启动失败。模型的 `api_key` *不是*可选的：模型仍保持配置状态，第一次 LLM 调用会失败，错误里点名那个没解析出来的凭据。`runtime.credentials.enabled=false`（或没有凭据存储）会让 `cred:` 引用解析不出来，同样适用这套策略。
 
 ### 文件骨架
 
@@ -222,7 +222,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 `openapi/users.yaml`。
 
 - **注册** —— `POST /v1/users/register` 创建资料，并*只返回一次*它的 API 令牌。`runtime.users.registration: invite` 改为仅限邀请，邀请码由操作员从管理 API 发放（`POST /admin/api/users/invites`）。
-- **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。平台会验证发送者身份的渠道（`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`）记为已验证，声称身份渠道（`onebot11`、`onebot12`、`email`、`bridge`）同样可通过 `/link <code>` 关联；仅 `webhook` 和 `ghhook` 不可关联。
+- **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。平台会验证发送者身份的渠道（`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`）记为已验证，声称身份渠道（`onebot11`、`onebot12`、`email`）同样可通过 `/link <code>` 关联；仅 `webhook` 和 `github` 不可关联。
 - **自助** —— `/me`（资料和关联账号）、`/me/usage`（今天、七天窗口和配额状况）、`/me/projects`（调用方的文件项目）、`/me/links/{id}` 解除关联，以及 `/me/token/rotate` 作废泄露的令牌。
 - **认证永远是 Bearer 令牌** —— 要么是部署身份提供商发的访问令牌，要么是 `POST /register` 发的 `afu_…` API 令牌。没有 cookie，也没有服务端会话，所以别的站点没有可重放的背景凭据，也没有 CSRF 令牌要带。
 - **跨源** —— 在操作员把某个来源列进 `runtime.users.cors_origins` 之前，CORS 是**关闭**的；只有列出的来源才会被应答，而 `Access-Control-Allow-Credentials` 是刻意永不下发的：请求带的是 Bearer 令牌，不是 cookie，浏览器没有可借给别的来源的背景权限。`GET /v1/users/config` 是公开的，告诉前端注册是否开放、能提供哪些渠道，以及本单元服务哪个区域（`runtime.region`）。
@@ -281,7 +281,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 - **项目工作台** —— 集成**智能体**、**编辑器**与**拓扑图**的统一工作台：按项目筛选、从新手模板或空白创建、对话或删除智能体与派生方案，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
 - **构建器** —— 聚焦智能体配置的三个标签页（**配置**、**指令**、**原始 YAML**），编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（循环代码编辑已整合进**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
 - **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
-- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`ghhook`、`bridge` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
+- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety`、`safety.classifiers` 与 `safety.script_filters`）、**凭据**（全局与按用户）、**限额与预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始 YAML**（`/admin/api/config*`）。
 - **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
 - **事件中心** —— 展示入站与出站渠道事件（`received`、`answered`、`session.skip()` 的 `ignored`、`dropped`、`failed`）并支持按轮次下钻查看操作耗时（`/admin/api/studio/events`）。
@@ -342,7 +342,7 @@ make desktop
 | `ERR` | 运行时退出或无法继续 | 配置加载失败、记忆后端打开失败、端口绑定失败 |
 | `WARN` | 降级但继续 | 上游 429/502 + 重试、渠道投递错误、循环崩溃（重启中）、重载编译失败（保留旧版） |
 | `INFO` | 生命周期 | 运行时启动、渠道注册、telegram webhook 设置、会话派生/退出、热重载被接受 |
-| `DEBUG` | 每次交互 | LLM API 请求、记忆 put/get/query（redis 往返、pgvector 查询）、收到 telegram 更新、webhook/ghhook 入站、操作分派、imap 拉取 / smtp 发送 |
+| `DEBUG` | 每次交互 | LLM API 请求、记忆 put/get/query（redis 往返、pgvector 查询）、收到 telegram 更新、webhook/github 入站、操作分派、imap 拉取 / smtp 发送 |
 | `DEV` | 临时开发日志 | 调试时加的临时探针 —— `llog.Dev(log, ...)`；绝不有意提交 |
 
 同样的记录也喂给 Sandclave Studio 的实时日志尾部（`/admin/api/logs`，短标签 `ERR/WRN/INF/DBG/DEV`）。
@@ -667,7 +667,7 @@ profiles:
 
 ### `gateway` —— 一个共享 HTTP 监听器
 
-所有 HTTP 渠道（`webhook`、`ghhook`、`bridge`、`telegram` webhook/auto、`qq` webhook、`feishu` webhook、`wecom`、`discord` interactions、`slack` events、`onebot11`/`onebot12` `ws_reverse` 与 `webhook`、`openai`）都把路径挂到**一个共享 HTTP 服务器**上 —— 没有按渠道的 `listen`。入站轮询/WebSocket/Gateway/Socket/邮件渠道主动向外建连，并可在 Studio 保存后热重载。监听器在 `gateway.listen` 设一次（默认 `:8080`），这个服务器还提供 `GET /health` → `200 {"ok":true}`，供探针和反代健康检查使用。`gateway.public_url` 是外部可达的基础地址（例如 `https://bot.example.com`），运行时需要替你注册 webhook 时用它。
+所有 HTTP 渠道（`webhook`、`github`、`telegram` webhook/auto、`qq` webhook、`feishu` webhook、`wecom`、`discord` interactions、`slack` events、`onebot11`/`onebot12` `ws_reverse` 与 `webhook`、`openai`）都把路径挂到**一个共享 HTTP 服务器**上 —— 没有按渠道的 `listen`。入站轮询/WebSocket/Gateway/Socket/邮件渠道主动向外建连，并可在 Studio 保存后热重载。监听器在 `gateway.listen` 设一次（默认 `:8080`），这个服务器还提供 `GET /health` → `200 {"ok":true}`，供探针和反代健康检查使用。`gateway.public_url` 是外部可达的基础地址（例如 `https://bot.example.com`），运行时需要替你注册 webhook 时用它。
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -685,8 +685,7 @@ profiles:
 | 类型 | 说明 |
 | --- | --- |
 | `webhook` | POST → 路由 → 会话 → 回复。**同步**（默认）：响应挂起，直到智能体回复或 `timeout`（默认 `55s`）→ 504。**异步**（`async: true`）：立刻返回 202 和作业 ID；回复通过 `GET <path>result/<id>`（未完成时 202）收取，或 POST 到调用方给的 `callback_url` —— 异步作业不会被同步超时截断，15 分钟后过期。默认路径 `/webhook/` |
-| `ghhook` | GitHub webhook 入口：用 `secret` 校验 `X-Hub-Signature-256` HMAC，立即回 200，再把事件作为智能体类型的消息转发（payload `{type: project_event, source: github, event, data}`）。没有回复路径。默认路径 `/hooks/github/` |
-| `bridge` | 面向任何其他聊天平台（Teams、Matrix、WhatsApp 等）的进程外适配器。适配器把事件 POST 到 `path`，带 `X-Sandclave-Signature: sha256=<请求体的 HMAC>`，密钥是 `secret`；运行时把回复以 `{to, text, attachments}` POST 到 `deliver_url`，只用 `token` 作为 Bearer 认证（出站投递不做 HMAC 签名）。`timeout` 限制每次投递（默认 10s）。bridge 的发送者记为「声称身份」，可通过 `/link` 关联到资料 |
+| `github` | GitHub webhook 入口：用 `secret` 校验 `X-Hub-Signature-256` HMAC，立即回 200，再把事件作为智能体类型的消息转发（payload `{type: project_event, source: github, event, data}`）。没有回复路径。默认路径 `/hooks/github/` |
 | `telegram`（`mode: polling`） | 默认。长轮询 `getUpdates`，强制执行 `allow_users`。会先清掉 Telegram 侧残留的 webhook —— 有 webhook 注册时 getUpdates 会 409（例如从 webhook 模式退回时） |
 | `telegram`（`mode: webhook`） | 在 `path` 接收 POST 更新（默认 `/webhook/telegram/`）；需要 `gateway.public_url`。每次投递都必须带 `secret_token` 请求头（否则 401/403，在解析之前检查）；按渠道配置，缺失时每次启动生成 |
 | `telegram`（`mode: auto`） | 启动时探测 `<public_url>/health`：可达就注册 `setWebhook`，否则 `deleteWebhook` + 长轮询。`setWebhook` 失败时也会先清 webhook 再轮询。需要 `gateway.public_url` |
@@ -701,7 +700,7 @@ profiles:
 | `email` | IMAP + SMTP 回复渠道（默认 `mode: idle` 或 `poll`，`imap_host`/`port`、`smtp_host`/`port`、凭据、`poll_interval`；可通过 `/link` 关联） |
 | `openai` | 在 `<path>chat/completions` 提供 OpenAI Chat Completions API，在 `<path>models` 提供模型列表。`model` 是暴露的 `agents` 之一，每个跑自己的 `loop:`；把智能体指向一个调用 `llm.forward()` 的透传循环，就能把客户端的消息、工具和采样参数原样转发给它的模型。`auth` 可以是 `user_token`（按用户 Bearer，需要 `runtime.identity.enabled`）、`key`（来自 `keys` 的共享密钥）或 `none`（仅回环监听器）。此类型的 `journal` 默认是 `metadata`，对话文本因此永不进入审计日志。见 [OpenAI 兼容 API](openai-api.md) |
 
-每个 HTTP 渠道的 `path` 必须以 `/` 结尾（子树挂载）。UUID 风格的路径片段是推荐的不可猜密钥前缀。两个渠道挂同一个路径是启动错误，`openai` 渠道的端点与另一个渠道的子树重叠也是。渠道凭据（`telegram` 的 `token`/`secret_token`、`ghhook` 的 `secret`、`qq` 的 `secret`、`feishu` 的 `secret`/`token`/`encrypt_key`、`wecom` 的 `secret`/`token`/`encrypt_key`、`discord` 的 `token`/`public_key`、`slack` 的 `token`/`app_token`/`secret`、`onebot11`/`onebot12` 的 `token`/`secret`、`email` 的 `username`/`password`、`bridge` 的 `secret`/`token` 以及 `openai` 的 `keys`）都是密钥（见注册表）：单文件路径上做环境变量插值，configdir 路径上是惰性引用 —— 解析不出来的会跳过该渠道并给出警告，绝不导致启动失败。
+每个 HTTP 渠道的 `path` 必须以 `/` 结尾（子树挂载）。UUID 风格的路径片段是推荐的不可猜密钥前缀。两个渠道挂同一个路径是启动错误，`openai` 渠道的端点与另一个渠道的子树重叠也是。渠道凭据（`telegram` 的 `token`/`secret_token`、`github` 的 `secret`、`qq` 的 `secret`、`feishu` 的 `secret`/`token`/`encrypt_key`、`wecom` 的 `secret`/`token`/`encrypt_key`、`discord` 的 `token`/`public_key`、`slack` 的 `token`/`app_token`/`secret`、`onebot11`/`onebot12` 的 `token`/`secret`、`email` 的 `username`/`password` 以及 `openai` 的 `keys`）都是密钥（见注册表）：单文件路径上做环境变量插值，configdir 路径上是惰性引用 —— 解析不出来的会跳过该渠道并给出警告，绝不导致启动失败。
 
 **QQ 机器人**（`type: qq`）细节：
 
@@ -731,7 +730,7 @@ gateway:
 #     media:                        # 可选——媒体接收默认关闭
 #       max_bytes: 8388608
 #       allow: [image/*, application/pdf]
-    - type: ghhook
+    - type: github
       path: /webhook/github/9f2c.../
       secret: ${GITHUB_WEBHOOK_SECRET}   # HMAC 密钥；留空则跳过校验（仅限开发）
       agent: bot
@@ -744,14 +743,6 @@ gateway:
       media:
         max_bytes: 8388608
         allow: [image/*, application/pdf]   # 图片 + 文档送入视觉模型
-    - type: bridge
-      name: teams
-      path: /bridge/teams/
-      agent: bot
-      deliver_url: https://bridge.example.com/deliver
-      secret: ${BRIDGE_SECRET}       # 入站事件的 HMAC 密钥（必填）
-      token: ${BRIDGE_TOKEN}         # 出站投递时可选的 bearer
-#     timeout: 10s                   # 每次投递（默认 10s）
     - type: qq
       name: qq
       agent: bot

@@ -17,7 +17,7 @@
   "nav.plugins": "Plugins",
   "nav.pluginsHint": "Shared TypeScript packages and built-in runtime overrides",
   "nav.channels": "Channels",
-  "nav.channelsHint": "Webhook, Telegram, GitHub and bridge channels",
+  "nav.channelsHint": "Webhook, Telegram, GitHub and chat channels",
   "nav.models": "Models",
   "nav.modelsHint": "LLM endpoints: add, test, persist or revert",
   "nav.memory": "Memory",

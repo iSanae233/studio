@@ -76,7 +76,7 @@ describe('topology model and layout', () => {
   ]
   const channels: Channel[] = [
     {
-      index: 0, name: 'tg-main', type: 'telegram', agent: 'lead', mode: 'poll', path: '', timeout: '30s', async: false, deliver_url: '',
+      index: 0, name: 'tg-main', type: 'telegram', agent: 'lead', mode: 'poll', path: '', timeout: '30s', async: false,
       allow_users: null, media_allow: null, media_max_bytes: 0, has_token: true, has_secret: false, has_secret_token: false,
       token_ref: '', secret_ref: '', secret_token_ref: '', live: true,
     },

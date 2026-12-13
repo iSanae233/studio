@@ -17,7 +17,7 @@
   "nav.plugins": "插件",
   "nav.pluginsHint": "共享 TypeScript 包和内置运行时覆写",
   "nav.channels": "渠道",
-  "nav.channelsHint": "Webhook、Telegram、GitHub 和桥接渠道",
+  "nav.channelsHint": "Webhook、Telegram、GitHub 等消息渠道",
   "nav.models": "模型",
   "nav.modelsHint": "LLM 端点：添加、测试、保存或还原",
   "nav.memory": "记忆",

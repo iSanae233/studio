@@ -50,40 +50,7 @@ sandclave tools import-openapi openapi.yaml -out tools.yaml \
 
 任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。在 `self_hosted` 模式下，stdio（`command:`）服务器必须配置 `sandbox:`（`env`、`image` 或 `rootfs`）或显式设置 `unsafe_host: true`，否则校验会拒绝；在 `runtime.mode: hosted` 下 stdio MCP 完全禁用，仅允许 Streamable HTTP（`url:`）。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，要求智能体拥有 `net.http` 能力，并与 `http.request`、`tools.http` 受同一套地址防护约束。
 
-## 3. 渠道桥接
-
-Sandclave 没有编译进去的聊天平台，可以用外部适配器接进来。适配器把平台事件翻译成下面的协议并接收回复，Sandclave 一行 Go 都不用改：
-
-```yaml
-gateway:
-  channels:
-    - name: teams
-      type: bridge
-      agent: support
-      path: /bridge/teams/
-      deliver_url: http://127.0.0.1:9100/deliver
-      secret: "${TEAMS_BRIDGE_SECRET}"
-      token: "${TEAMS_BRIDGE_TOKEN}"   # 可选，用于 deliver_url 的 Bearer 令牌
-```
-
-入站（适配器 → 运行时）：
-
-```http
-POST /bridge/teams/
-X-Sandclave-Signature: sha256=<hex HMAC-SHA256 of the raw body>
-
-{"from":"U123","chat_id":"C456","text":"hello","attachments":[]}
-```
-
-出站（运行时 → 适配器，`media:` 句柄会被具象化为预签名 `url` 或内联 base64 `data`）：
-
-```json
-{"to":"C456","text":"...","attachments":[{"type":"image","mime":"image/png","url":"https://..."}]}
-```
-
-HMAC 是必需的。适配器被信任可以转达平台侧的发送者身份，但桥接拿到的账号只记为「声称」，要拿到资料范围仍需走正常的渠道内 `/link` 校验。
-
-## 4. 脚本包
+## 3. 脚本包
 
 包是一个目录，里面是带版本门禁的 TypeScript/JS 源码。声明它，然后在循环里导入：
 
@@ -115,17 +82,17 @@ files: [greeting.ts]
 
 没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，自动推断 `entry`）共用同一套加载器，也支持相对导入（`// af-import: ./helper`）和 ES import 语法糖（`import { a } from './helper'`、`import type ...`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。
 
-## 5. 哪些还得靠 Go
+## 4. 哪些还得靠 Go
 
-编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
+编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方、新的原生聊天渠道驱动，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
 
 - 新模型厂商走 OpenAI 兼容端点（`provider: openai` + `base_url`）；
 - 新的搜索/API 提供方，用 MCP 或声明式 HTTP 工具；
-- 新聊天平台走 bridge；
+- 自定义 HTTP 集成走 `webhook` 渠道（同步或异步）；
 - 共享策略写成 TypeScript/JS 包；
 - 不想重新编译又要做审核，就用分类器提示词加标签策略，或挂一个 `safety.script_filters` 钩子。
 
-## 6. 租户管控
+## 5. 租户管控
 
 四个部署级开关就能补上产品层的缺口，完全不动推理路径：
 

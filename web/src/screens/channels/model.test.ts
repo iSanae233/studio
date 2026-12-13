@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Channel } from '@/api/types'
-import { buildDraft, channelAgents, formFor, keysPlaceholder, type ChannelForm } from './model'
+import { CHANNEL_TYPES, buildDraft, channelAgents, formFor, keysPlaceholder, type ChannelForm } from './model'
 
 const base: Channel = {
   index: 0,
@@ -11,7 +11,6 @@ const base: Channel = {
   path: '/v1/',
   timeout: '',
   async: false,
-  deliver_url: '',
   allow_users: null,
   media_allow: null,
   media_max_bytes: 0,
@@ -469,6 +468,30 @@ describe('discord and slack channel forms', () => {
       onebot12Mode: 'webhook',
       apiBase: 'http://127.0.0.1:8088',
       onebot12Scenes: ['channel_all'],
+    })
+  })
+})
+
+describe('github channel form', () => {
+  it('exposes github instead of ghhook or bridge and builds a github draft', () => {
+    expect(CHANNEL_TYPES).toContain('github')
+    expect(CHANNEL_TYPES).not.toContain('ghhook')
+    expect(CHANNEL_TYPES).not.toContain('bridge')
+
+    const r = buildDraft({
+      ...formFor(null, ['assistant']),
+      name: 'gh-events',
+      type: 'github',
+      path: '/hooks/github/',
+      secret: '${GITHUB_WEBHOOK_SECRET}',
+    })
+    expect(r.error).toBeUndefined()
+    expect(r.draft).toEqual({
+      name: 'gh-events',
+      type: 'github',
+      agent: 'assistant',
+      path: '/hooks/github/',
+      secret: '${GITHUB_WEBHOOK_SECRET}',
     })
   })
 })

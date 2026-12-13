@@ -64,44 +64,7 @@ servers accept a `token:` that may be a literal, `${VAR}`, or `cred:<service>`,
 require the agent to hold `net.http`, and are subject to the same address guard
 as `http.request` and `tools.http`.
 
-## 3. Channel bridge
-
-A chat platform that Sandclave does not compile in can be added as an external
-adapter. The adapter translates the platform's events into this protocol and
-receives replies; Sandclave needs no Go change:
-
-```yaml
-gateway:
-  channels:
-    - name: teams
-      type: bridge
-      agent: support
-      path: /bridge/teams/
-      deliver_url: http://127.0.0.1:9100/deliver
-      secret: "${TEAMS_BRIDGE_SECRET}"
-      token: "${TEAMS_BRIDGE_TOKEN}"   # optional bearer for deliver_url
-```
-
-Inbound (adapter → runtime):
-
-```http
-POST /bridge/teams/
-X-Sandclave-Signature: sha256=<hex HMAC-SHA256 of the raw body>
-
-{"from":"U123","chat_id":"C456","text":"hello","attachments":[]}
-```
-
-Outbound (runtime → adapter, with `media:` handles materialized to presigned `url` or inline base64 `data`):
-
-```json
-{"to":"C456","text":"...","attachments":[{"type":"image","mime":"image/png","url":"https://..."}]}
-```
-
-The HMAC is required. The adapter is trusted to relay the platform's sender
-identity, but bridge handles are recorded as asserted; linking still requires
-the normal in-channel `/link` challenge before a handle gets a profile scope.
-
-## 4. Script packages
+## 3. Script packages
 
 A package is a directory of version-gated TypeScript/JS source. Declare it and import it
 from a loop:
@@ -142,21 +105,21 @@ sharing the session's QuickJS-NG VM state and capability set. `package:<name>`
 is also accepted directly as an agent's `loop:` reference. Editing a package
 restarts the sessions that may import it.
 
-## 5. What still needs Go
+## 4. What still needs Go
 
 Compiled drivers remain compiled: a new LLM wire protocol, a new memory/vector
-backend, a new search engine or shell provider, and new native Go *kinds* of safety
-filter. Model-backed moderation uses `safety.classifiers` (`classifier:<name>`), and
+backend, a new search engine or shell provider, a new native chat channel driver,
+and new native Go *kinds* of safety filter. Model-backed moderation uses `safety.classifiers` (`classifier:<name>`), and
 scripted filters use `safety.script_filters` (`script:<name>`). The other workarounds are:
 
 - OpenAI-compatible endpoints for a new model vendor (`provider: openai` +
   `base_url`);
 - MCP or a declarative HTTP tool for a new search/API provider;
-- the bridge for a new chat platform;
+- the `webhook` channel (sync or async) for custom HTTP integrations;
 - TypeScript/JS packages for shared policy;
 - a classifier prompt plus label policy or a `safety.script_filters` hook for moderation without recompiling.
 
-## 6. Tenant controls
+## 5. Tenant controls
 
 Four deployment-level switches close the product-level gaps without changing
 the inference path:

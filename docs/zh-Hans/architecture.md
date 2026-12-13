@@ -4,7 +4,7 @@
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
-│  webhook (sync | async)   ghhook (GitHub HMAC)   bridge (HMAC adapter)       │
+│  webhook (sync | async)   github (GitHub HMAC)                               │
 │  telegram: polling|webhook|auto  qq / onebot11 / onebot12 / feishu / wecom   │
 │  discord / slack / email (IMAP/SMTP)  openai (/v1/chat)  studio (playground) │
 │  media: per-channel allow-list → blob store (fs | s3)   ── one shared httpd ─ │
@@ -165,7 +165,7 @@ files: { backend: s3, s3: { bucket: sandclave-files, region: eu-west-1 } }
 
 ### 多区域
 
-没有全局层。多区域部署就是每个区域一个独立的 `regional` 单元，单元之间运行时什么都不共享。前面的应用把每个用户固定到一个归属区域，注册、邀请、凭据设置和流量都发往那里；每个区域是独立的故障域，热路径上没有跨区域延迟，数据也留在本区域。共享的聊天集成（一个 Telegram 机器人只有一个接收方）属于那个入口服务，由它通过 `bridge` 渠道转发到用户所在区域。管理和计费按区域扇出，灾难恢复则是提升一个备用 PostgreSQL 来起一个替代单元。完整做法 —— 包括 bridge、按区域计费和灾备手册 —— 见[多区域](multi-region.md)。
+没有全局层。多区域部署就是每个区域一个独立的 `regional` 单元，单元之间运行时什么都不共享。前面的应用把每个用户固定到一个归属区域，注册、邀请、凭据设置和流量都发往那里；每个区域是独立的故障域，热路径上没有跨区域延迟，数据也留在本区域。共享的聊天集成（例如一个 Telegram 机器人只有一个接收方）要么由入口服务持有，要么为各单元配置独立机器人凭据；按请求无状态的 HTTP 渠道则在边缘按区域路由。管理和计费按区域扇出，灾难恢复则是提升一个备用 PostgreSQL 来起一个替代单元。完整做法 —— 包括按区域计费和灾备手册 —— 见[多区域](multi-region.md)。
 
 目标是「协议 + 地址」：服务器用 `postgres://…` 或 `postgresql://…`，本地文件用 `sqlite://<path>` 或裸路径，日志平面则用目录 —— `./data/log` 或 `file://./data/log`。所有目标都在启动时于同一处解析，所以引擎没有后端的协议会直接报启动错误，并列出它支持的协议：拼错也不会悄悄变成一个同名的目录。
 
