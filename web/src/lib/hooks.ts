@@ -142,6 +142,7 @@ export function useScreenActions(actions: ScreenActions): void {
       back: () => ref.current.back?.(),
       refresh: () => ref.current.refresh?.(),
       help: () => ref.current.help?.(),
+      find: () => ref.current.find?.(),
     }
     // Only advertise what the screen actually handles.
     const claimed: ScreenActions = {}
@@ -150,12 +151,13 @@ export function useScreenActions(actions: ScreenActions): void {
     if (ref.current.back) claimed.back = proxy.back
     if (ref.current.refresh) claimed.refresh = proxy.refresh
     if (ref.current.help) claimed.help = proxy.help
+    if (ref.current.find) claimed.find = proxy.find
     useUI.setState({ actions: claimed })
     return () => {
       if (useUI.getState().actions === claimed) useUI.setState({ actions: {} })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [!!actions.save, !!actions.send, !!actions.back, !!actions.refresh, !!actions.help])
+  }, [!!actions.save, !!actions.send, !!actions.back, !!actions.refresh, !!actions.help, !!actions.find])
 }
 
 /** Navigate with this state to pass a screen's unsaved-edits guard (its own save or delete flow). */

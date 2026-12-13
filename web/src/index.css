@@ -299,6 +299,16 @@
   .prose-af.compact h1 { font-size: 16px; }
   .prose-af.compact h2 { font-size: 14px; margin-top: 20px; }
   .prose-af.compact h3 { font-size: 13px; }
+  .prose-af mark[data-doc-find] {
+    background: color-mix(in srgb, var(--af-warning) 30%, transparent);
+    color: inherit;
+    border-radius: 2px;
+    outline: 1px solid color-mix(in srgb, var(--af-warning) 65%, transparent);
+  }
+  .prose-af mark[data-doc-find="active"] {
+    background: color-mix(in srgb, var(--af-accent) 38%, transparent);
+    outline: 1.5px solid var(--af-accent);
+  }
 
   /* The editor's own theme lives in CodeEditor.tsx (EditorView.theme): rules
      in a cascade layer cannot override the styles CodeMirror injects. */

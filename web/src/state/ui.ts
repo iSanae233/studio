@@ -60,6 +60,8 @@ export interface ScreenActions {
   refresh?: () => void
   /** F1; without it F1 opens the documentation */
   help?: () => void
+  /** Ctrl/Cmd+F */
+  find?: () => void
 }
 
 interface UIState {

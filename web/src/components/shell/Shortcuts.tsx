@@ -41,6 +41,13 @@ export function Shortcuts() {
         if (!modalOpen()) ui.actions.save?.()
         return
       }
+      if (mod && !e.altKey && !e.shiftKey && key === 'f') {
+        if (!e.defaultPrevented && !modalOpen() && ui.actions.find) {
+          e.preventDefault()
+          ui.actions.find()
+        }
+        return
+      }
       if (mod && e.key === 'Enter') {
         if (!modalOpen() && ui.actions.send) {
           e.preventDefault()

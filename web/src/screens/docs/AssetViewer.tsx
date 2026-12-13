@@ -1,6 +1,6 @@
 // A bundled contract file (the OpenAPI document, the TypeScript type definitions)
 // shown read-only, to search, jump to symbols, copy, or save.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Download, Search, WrapText, X } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
 import { openSearchPanel } from '@codemirror/search'
@@ -19,7 +19,19 @@ const MIME: Record<DocAsset['language'], string> = {
   text: 'text/plain',
 }
 
-export function AssetViewer({ asset, path, line, onClose }: { asset: DocAsset | undefined; path: string; line?: number; onClose: () => void }) {
+export function AssetViewer({
+  asset,
+  path,
+  line,
+  findRef,
+  onClose,
+}: {
+  asset: DocAsset | undefined
+  path: string
+  line?: number
+  findRef?: MutableRefObject<(() => void) | null>
+  onClose: () => void
+}) {
   const text = asset ? readAsset(asset.path) : undefined
   const name = path.slice(path.lastIndexOf('/') + 1)
   const viewRef = useRef<EditorView | null>(null)
@@ -37,6 +49,25 @@ export function AssetViewer({ asset, path, line, onClose }: { asset: DocAsset | 
       effects: EditorView.scrollIntoView(info.from, { y: 'start', yMargin: 24 }),
     })
   }
+
+  const openFind = () => {
+    const view = viewRef.current
+    if (!view) return
+    openSearchPanel(view)
+    requestAnimationFrame(() => {
+      const input = view.dom.querySelector<HTMLInputElement>('.cm-search input[name="search"]')
+      input?.focus()
+      input?.select()
+    })
+  }
+
+  useEffect(() => {
+    if (!findRef) return
+    findRef.current = openFind
+    return () => {
+      findRef.current = null
+    }
+  }, [findRef])
 
   useEffect(() => {
     setSelectedSymbol('')
@@ -74,12 +105,7 @@ export function AssetViewer({ asset, path, line, onClose }: { asset: DocAsset | 
           size="sm"
           variant="ghost"
           icon={Search}
-          onClick={() => {
-            if (viewRef.current) {
-              viewRef.current.focus()
-              openSearchPanel(viewRef.current)
-            }
-          }}
+          onClick={openFind}
         >
           {t('docs.find')}
         </Button>

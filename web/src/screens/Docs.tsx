@@ -3,15 +3,18 @@
 // to spend on a heading, so one is addressed as ?h=<heading-id>.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Search } from 'lucide-react'
 import { DOC_ASSETS, docHeadingIDs, docOutline, docPages, docTitle, readDoc, type DocPage } from '@/docs/library'
-import { Chip, EmptyState } from '@/components/ui'
+import { Button, Chip, EmptyState } from '@/components/ui'
 import { Markdown } from '@/components/ui/Markdown'
 import { useScreenActions } from '@/lib/hooks'
+import { MOD } from '@/nav'
 import { t, useLang } from '@/i18n'
 import { AssetViewer } from './docs/AssetViewer'
+import { FindBar } from './docs/FindBar'
 import { InlineOutline, Outline } from './docs/Outline'
 import { Sidebar } from './docs/Sidebar'
+import { clearFindMarks, highlightFindMatches, setActiveFindMatch } from './docs/find'
 import { docPath, findHeading, offsetIn, outlineElements } from './docs/helpers'
 
 /** How far below the top of the reading column a heading comes to rest. */
@@ -44,6 +47,15 @@ function Viewer({ pages }: { pages: DocPage[] }) {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(-1)
   const scroller = useRef<HTMLDivElement>(null)
+  const articleBodyRef = useRef<HTMLDivElement>(null)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const assetFindRef = useRef<(() => void) | null>(null)
+  const findMatchesRef = useRef<HTMLElement[][]>([])
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findCase, setFindCase] = useState(false)
+  const [findCount, setFindCount] = useState(0)
+  const [findActive, setFindActive] = useState(0)
   // Set when the outline has already scrolled to the heading it is about to
   // put in the URL, so the URL change does not jump there a second time.
   const skipScroll = useRef(false)
@@ -147,9 +159,78 @@ function Viewer({ pages }: { pages: DocPage[] }) {
     setSearch(next, { replace: true })
   }
 
+  const openFind = () => {
+    const sel = window.getSelection()?.toString() ?? ''
+    if (sel && !sel.includes('\n') && sel.length <= 120 && articleBodyRef.current) {
+      const anchorNode = window.getSelection()?.anchorNode
+      if (anchorNode && articleBodyRef.current.contains(anchorNode)) {
+        setFindQuery(sel)
+      }
+    }
+    setFindOpen(true)
+    requestAnimationFrame(() => {
+      findInputRef.current?.focus()
+      findInputRef.current?.select()
+    })
+  }
+
+  const closeFind = () => {
+    setFindOpen(false)
+    if (articleBodyRef.current) clearFindMarks(articleBodyRef.current)
+    findMatchesRef.current = []
+    setFindCount(0)
+    setFindActive(0)
+    scroller.current?.focus({ preventScroll: true })
+  }
+
+  const stepFind = (delta: 1 | -1) => {
+    const matches = findMatchesRef.current
+    if (matches.length === 0) return
+    const next = (findActive + delta + matches.length) % matches.length
+    setFindActive(next)
+    setActiveFindMatch(matches, next)
+  }
+
+  useEffect(() => {
+    const body = articleBodyRef.current
+    if (!findOpen || overlayOpen || notFound || !body) {
+      if (body) clearFindMarks(body)
+      findMatchesRef.current = []
+      setFindCount(0)
+      setFindActive(0)
+      return
+    }
+    const matches = highlightFindMatches(body, findQuery, findCase)
+    findMatchesRef.current = matches
+    setFindCount(matches.length)
+    setFindActive(0)
+    if (matches.length > 0) setActiveFindMatch(matches, 0)
+    return () => {
+      clearFindMarks(body)
+    }
+  }, [findOpen, findQuery, findCase, page.slug, lang, notFound, overlayOpen, source])
+
+  useEffect(() => {
+    if (!findOpen || overlayOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey
+      if (e.key === 'F3' || (mod && !e.altKey && e.key.toLowerCase() === 'g')) {
+        e.preventDefault()
+        stepFind(e.shiftKey ? -1 : 1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   useScreenActions({
+    find: () => {
+      if (assetPath !== '') assetFindRef.current?.()
+      else if (!notFound) openFind()
+    },
     back: () => {
       if (assetPath !== '') closeAsset()
+      else if (findOpen) closeFind()
       // Esc returns to the previous view; a page opened by its link has none.
       else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1)
     },
@@ -164,44 +245,66 @@ function Viewer({ pages }: { pages: DocPage[] }) {
       <div className="relative flex min-w-0 flex-1">
         {/* The page stays mounted under a contract file so closing it returns to the same place. */}
         <div className="flex min-w-0 flex-1" inert={overlayOpen}>
-          <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
-            <article className="mx-auto w-full max-w-[860px] px-8 pb-16 pt-5">
-              {notFound ? (
-                <EmptyState
-                  title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
-                  guidance={t('docs.pageNotFoundHint')}
-                  actionLabel={t('docs.backToOverview')}
-                  onAction={() => navigate(docPath(pages[0].slug))}
-                  className="min-h-[320px]"
-                />
-              ) : (
-                <>
-                  <div className="mb-4 flex items-center gap-2">
-                    <Chip tone="accent">{t(page.sectionKey)}</Chip>
-                    <span className="min-w-0 truncate text-xs text-muted">{docTitle(page)}</span>
-                  </div>
-                  {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
-                  <InlineOutline outline={outline} active={active} onPick={pickHeading} />
-                  {source === undefined ? (
-                    <p className="text-sm text-muted">{t('docs.unreadable')}</p>
-                  ) : (
-                    <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
-                  )}
-                  {(prev || next) && (
-                    <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
-                      {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
-                      {next ? <PagerLink page={next} dir="next" /> : <span />}
-                    </nav>
-                  )}
-                </>
-              )}
-            </article>
+          <div className="relative flex min-w-0 flex-1">
+            {!notFound && (
+              <FindBar
+                open={findOpen}
+                query={findQuery}
+                caseSensitive={findCase}
+                count={findCount}
+                active={findActive}
+                inputRef={findInputRef}
+                onQuery={setFindQuery}
+                onToggleCase={() => setFindCase((c) => !c)}
+                onPrev={() => stepFind(-1)}
+                onNext={() => stepFind(1)}
+                onClose={closeFind}
+              />
+            )}
+            <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
+              <article className="mx-auto w-full max-w-[860px] px-8 pb-16 pt-5">
+                {notFound ? (
+                  <EmptyState
+                    title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
+                    guidance={t('docs.pageNotFoundHint')}
+                    actionLabel={t('docs.backToOverview')}
+                    onAction={() => navigate(docPath(pages[0].slug))}
+                    className="min-h-[320px]"
+                  />
+                ) : (
+                  <>
+                    <div className="mb-4 flex items-center gap-2">
+                      <Chip tone="accent">{t(page.sectionKey)}</Chip>
+                      <span className="min-w-0 flex-1 truncate text-xs text-muted">{docTitle(page)}</span>
+                      <Button size="sm" variant="ghost" icon={Search} title={t('docs.findTitle', { mod: MOD })} onClick={openFind}>
+                        {t('docs.find')}
+                      </Button>
+                    </div>
+                    {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
+                    <InlineOutline outline={outline} active={active} onPick={pickHeading} />
+                    {source === undefined ? (
+                      <p className="text-sm text-muted">{t('docs.unreadable')}</p>
+                    ) : (
+                      <div ref={articleBodyRef}>
+                        <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
+                      </div>
+                    )}
+                    {(prev || next) && (
+                      <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
+                        {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
+                        {next ? <PagerLink page={next} dir="next" /> : <span />}
+                      </nav>
+                    )}
+                  </>
+                )}
+              </article>
+            </div>
           </div>
           {!notFound && <Outline outline={outline} active={active} onPick={pickHeading} />}
         </div>
         {assetPath !== '' && (
           <div className="absolute inset-0 z-10 flex animate-fade-in flex-col bg-bg">
-            <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} line={assetLine} onClose={closeAsset} />
+            <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} line={assetLine} findRef={assetFindRef} onClose={closeAsset} />
           </div>
         )}
       </div>
