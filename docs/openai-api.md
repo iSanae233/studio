@@ -245,6 +245,7 @@ The channel adds no policy; a loop can enrich the request or answer it as an
 assistant instead of a model. A pass-through that prepends remembered facts:
 
 ```ts
+// af-prelude-version: 2
 function loop() {
   while (true) {
     const msg = session.inbox();

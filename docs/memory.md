@@ -241,7 +241,7 @@ name with no routing or embedding. They are covered in [Script loops](loops.md#r
 
 ## Setting it up in Studio
 
-**Memory** (under Connect, in both apps) edits `memory.backends` and
+**Configuration → Memory** edits `memory.backends` and
 `profiles.memory` without touching YAML.
 
 - **Backends.** Pick a provider and the form shows only the settings that
@@ -291,7 +291,7 @@ profiles:
 ```
 
 `scope: agent` lets everyone in the group share one history. The
-`examples/qq-group-bot-fts` scenario in `sandclave-studio` is a complete
+`examples/qq-group-bot-fts` scenario in `sandclave/studio` is a complete
 version.
 
 ### Knowledge base on SQLite, no extra server

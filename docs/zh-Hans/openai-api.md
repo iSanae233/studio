@@ -177,6 +177,7 @@ function loop() {
 渠道不附加任何策略；循环可以丰富请求，也可以不以模型身份、而以助手身份作答。下面这个透传循环会先补上召回到的事实：
 
 ```ts
+// af-prelude-version: 2
 function loop() {
   while (true) {
     const msg = session.inbox();

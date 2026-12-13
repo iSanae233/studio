@@ -74,15 +74,16 @@ No Wails CLI is needed: a Wails v2 app builds with plain `go build` and the
 
 | OS | To build (requires Go 1.27+ & Node.js 22+) | To run |
 |---|---|---|
-| Linux | Go, Node.js, a C toolchain, `libwebkit2gtk-4.1-dev` (Debian/Ubuntu) | `libwebkit2gtk-4.1-0` |
+| Linux | Go, Node.js, a C toolchain, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` (Debian/Ubuntu) | `libwebkit2gtk-4.1-0` |
 | Windows | Go and Node.js only (or cross-compile with `make windows`) | the WebView2 runtime, part of Windows 11 and current Windows 10 |
 | macOS | Go, Node.js, and Xcode's clang, on a Mac | nothing extra |
 
 ## Where it has been run
 
-- **Linux** (ARM64): every screen at 960×600 and 1700×1000,
+- **Linux** (`amd64` and `arm64`): every screen at 960×600 and 1700×1000 on ARM64,
   the proxy and the live log tail, restart persistence, first-run import of a
-  Fyne config, the save dialog, the title-bar buttons in frameless mode.
+  Fyne config, the save dialog, the title-bar buttons in frameless mode; CI builds
+  both `amd64` and `arm64` Linux binaries.
 - **Windows 10/11**: `amd64` and `arm64` `CGO_ENABLED=0` binaries built cleanly;
   frameless WebView2 window verified via live `probe` build (initial `1280x860`
   and `1100x720` resize, `[data-window-drag]` strip, `Minimise` / `Maximise` /

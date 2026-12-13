@@ -98,7 +98,7 @@ switcher live in the connection pill in the command bar.
   live sessions. Create from a template, configure, jump to loop files in
   Projects, chat, or delete.
 - **Builder** — agent and spawn-profile configuration across three tabs
-  (`Config`, `Instructions`, `YAML`) with preset pickers (model, memory, safety,
+  (`Config`, `Instructions`, `Raw YAML`) with preset pickers (model, memory, safety,
   net, shell, ssh), limits/budgets, Starter settings, capabilities, tools,
   `can_contact`, credentials, extras, a Loop Source summary card linking to
   Projects, and docked Run / Script reference panels. **Validate** runs the

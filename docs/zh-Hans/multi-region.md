@@ -25,7 +25,7 @@ memory:
     vec: { provider: qdrant, config: { url: http://qdrant.eu-west.internal:6333 } }
 ```
 
-单元里的每个实例都跑这份配置，`runtime.region` 相同（或通过 `runtime.config_store: database` 共享配置，并在 L7 负载均衡器后配置 `gateway.trusted_proxies`），只有监听地址和可用区标签不同。校验器会拒绝：本地 blob 目录（省略 `files:` 时可继承 `media` 的 S3 存储）、SQLite 记忆后端或 SQLite `runtime.cells.persistence`、日志平面目录、既没有共享管理令牌也没有具名操作员的单元、启用 `remote` 沙箱却缺少 `runtime.sandbox.signing_key`、启用 `media.temp_url` 却缺少 `secret`，以及处于 webhook 模式却缺少 secret 的 Telegram 渠道或 `telegram_manager`。
+单元里的每个实例都跑这份配置，`runtime.region` 相同（或通过 `runtime.config_store: database` 共享配置，并在 L7 负载均衡器后配置 `gateway.trusted_proxies`），只有监听地址和可用区标签不同。校验器会拒绝：本地 blob 目录（省略 `files:` 时可继承 `media` 的 S3 存储）、SQLite 记忆后端或 SQLite `runtime.cells.persistence`、日志平面目录、既没有共享管理令牌也没有具名操作员的单元、启用 `remote` 沙箱却缺少 `runtime.sandbox.signing_key`、启用 `media.temp_url` 却缺少 `secret`，以及处于 webhook 模式却缺少 secret 的 Telegram 渠道或 `runtime.cells.telegram_manager`。
 
 单元的 Redis 是一个覆盖整个区域的集群：会话会在单元内的可用区之间迁移，所以 Redis 的 locality 取 `region`。持久化的对话存储不能放在 `volatile`（`instance`）上；除非存储设了 `locality_ok: true`，否则校验会拒绝。
 

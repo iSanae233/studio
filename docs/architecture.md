@@ -5,8 +5,8 @@ A request moves down through a short stack. A channel driver turns platform byte
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
 │  webhook (sync | async)   ghhook (GitHub HMAC)   bridge (HMAC adapter)       │
-│  telegram: polling | webhook | auto     qq / feishu / wecom / discord / slack│
-│  email (IMAP/SMTP)   openai (/v1/chat)  studio (synthetic, playground only)  │
+│  telegram: polling|webhook|auto  qq / onebot11 / onebot12 / feishu / wecom   │
+│  discord / slack / email (IMAP/SMTP)  openai (/v1/chat)  studio (playground) │
 │  media: per-channel allow-list → blob store (fs | s3)   ── one shared httpd ─ │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.Message{id, from, text, channel, reply_to, attachments}
@@ -36,7 +36,7 @@ A request moves down through a short stack. A channel driver turns platform byte
             │ op handlers, gated per agent by `capabilities`
             ▼
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
-│  llm:    sandclave · anthropic · openai · openai-responses · gemini · decide  │
+│  llm:    sandclave · anthropic · openai · responses · gemini · rerank · decide│
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
 │  tools:  tool.def (script) · tools.http · MCP (sandboxed stdio | HTTP)      │
 │  shell:  sandbox (gVisor · microsandbox · remote worker+Nix/nova-nix) · ssh │
@@ -212,7 +212,7 @@ after it.
 
 ### The log plane
 
-The engine's state has three shapes, and the shape is what decides where it
+The engine's state has two shapes, and the shape is what decides where it
 belongs:
 
 - **Read on the hot path to make a decision** — the token rollups a quota check

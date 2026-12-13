@@ -9,7 +9,7 @@ Sandclave is configured through a single YAML file (`sandclave.yaml`). Every val
 
 ### Secrets: env references, the credential store, and honest degradation
 
-Secret-bearing fields (`models.*.api_key`, `search.engines.*.api_key`, `gateway.channels[].token`/`secret`, `memory.backends.*.config.url`/`password`/`api_key`, `media.s3.access_key`/`secret_key`, `profiles.ssh.*.password`) accept three forms:
+Secret-bearing fields (such as `models.*.api_key`, `search.engines.*.api_key`, `gateway.channels[].token`/`secret`/`encrypt_key`, `memory.backends.*.config.url`/`password`/`api_key`, `media.s3.*`, `files.s3.*`, `profiles.ssh.*.password`, `mcp.servers.*.token`, `runtime.admin.operators.*`, `runtime.cells.telegram_manager.*`, `runtime.sandbox.signing_key`, and `observability.tracing.*`) accept three forms:
 
 - a literal value,
 - `${VAR}` (or `${VAR:-default}`) — resolved from the process environment, with the credential store (by the same name) as fallback,
@@ -74,8 +74,8 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `vm.memory_limit` | string | — | Soft per-state memory guard (`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`; empty = uncapped) for the embedded QuickJS-NG/wazero JS/TS VM. Caps oversized string and collection allocations, surfacing as a script out-of-memory error |
-| `vm.instr_budget` | int | — | Per-resume CPU watchdog instruction tick limit for QuickJS-NG VM states |
+| `vm.memory_limit` | string | 64MiB | Soft per-state memory guard (`b`/`kb`/`mb`/`gb`/`MiB`/`GiB`; empty = `64MiB`, explicit `"0"` disables) for the embedded QuickJS-NG/wazero JS/TS VM. Caps oversized string and collection allocations, surfacing as a script out-of-memory error |
+| `vm.instr_budget` | int | 5000000 | Per-resume CPU watchdog instruction tick limit for QuickJS-NG VM states (`0` disables) |
 | `scheduler.workers` | int | 8 | Op-pool size. This is the only place it is set |
 | `persistence` | string | sqlite://./data/sandclave.db | Where the message journal, the token ledger and its per-call detail, and the engine’s key/value rows (file trees, session state, route state, shell handles) live. When `persistence` is set (or `topology: regional`), session timers are also persisted in `scheduled_timers`; otherwise timers live in memory only |
 | `config_store` | string | file | Where Studio mutations persist config: `file` (default, writes YAML) or `database` (stores mutable config in the runtime DB for clustered fleets) |
@@ -110,6 +110,7 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `users.link_ttl` | duration | 10m | How long a channel-link code stays valid |
 | `users.push_same_tenant` | bool | false | Make `session.push_user` refuse targets other than the current turn's tenant. Set it for a multi-tenant chat product |
 | `users.jit_provisioning` | bool | true | Create a profile on a verified first OIDC login; `false` refuses unknown subjects until an operator provisions them |
+| `users.cors_origins` | list | \[\] | Exact browser origins allowed to call `/v1/users/*` |
 | `users.oidc.issuer` · `audience` · `jwks_url` | string | — | Identity provider verification (see *Identity provider* below) |
 | `users.oidc.subject_claim` · `email_claim` · `name_claim` | string | sub · email · name | Token claims that carry the identity and the provisioned profile's fields |
 | `cluster.session_ttl` | duration | 30s | How long a session claim survives without renewal |
@@ -117,8 +118,8 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `region` | string | "" | Names the region this instance serves: a metric label `region`, a field in `/admin/api/state`, and part of the instance registry. A region is one independent cell, not a shard of a global deployment |
 | `log_plane.persistence` | string | "" | A directory for the append-only planes — the message journal and the per-call usage detail — written as one JSONL file per UTC day. Empty keeps both in the runtime store |
 | `timezone_offset_hours` | float | 0 | UTC offset cron triggers are matched in (e.g. `8`, `-5.5`); `every:` is unaffected |
-| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `shared_models`, `shared_shell_profiles`, `default_max_agents/channels/sessions/storage`, `default_daily_cpu_time_ms/bandwidth`) |
-| `telegram_manager.*` | object | — | Shared Telegram bot manager (`enabled`, `bot_token`, `mode: webhook \| polling`, `webhook_path`, `webhook_secret`) |
+| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `shared_models`, `shared_shell_profiles`, `default_max_agents/channels/sessions/storage/memory/task_memory`, `default_daily_cpu_time_ms/bandwidth/tokens_cap`, `default_worker_labels`, `plan_worker_labels`, `max_demo_cells`, `demo_cell_ttl`) |
+| `cells.telegram_manager.*` | object | — | Shared Telegram bot manager (`enabled`, `bot_token`, `mode: webhook \| polling`, `webhook_path`, `webhook_secret`) |
 
 > **Turning the identity layer on re-scopes everything**: `identity.enabled` is not a cosmetic switch. With it on, every inbound `from` is rewritten from the channel-native sender to a stable `user:<identity>`. The personal scope comes later: once a handle is linked to a profile — or claims one on first contact, which happens only when `runtime.identity.require_registration: false` — the engine stamps `user_uuid` on the message’s core-owned `provenance` (the field a loop reads; it is never written into the payload, which a delegation hop rebuilds from script), and that stamp is what the user-scoped subsystems resolve against. The file store's scope then moves from `agent:<agent>` to `user:<uuid>`, a turn's memory moves from the shared service stratum to the interactive one, and per-user quotas have an account to charge. Until a handle is linked it keeps no personal scope at all: only `from` has changed. Anything a loop keys on `from` or composes into a scope of its own moves with it.
 >
@@ -170,7 +171,7 @@ PostgreSQL. Boot refuses:
 | `media.backend` or `files.backend` not `s3` | Each instance would keep its own blobs (unset `files.backend` inherits `media.backend`) |
 | `runtime.log_plane.persistence` set | A local directory belongs to one process |
 | `ADMIN_TOKEN` unset and `runtime.admin.operators` empty | A per-boot token is unknown to every peer, so none is minted (checked at boot, since it is an environment setting) |
-| Missing shared signing secrets | Required in `regional`: `runtime.sandbox.signing_key` (when `provider: remote`), Telegram `secret_token`, `media.temp_url.secret` (when `temp_url.enabled: true`), and `telegram_manager.webhook_secret` (when webhook enabled) |
+| Missing shared signing secrets | Required in `regional`: `runtime.sandbox.signing_key` (when `provider: remote`), Telegram `secret_token`, `media.temp_url.secret` (when `temp_url.enabled: true`), and `runtime.cells.telegram_manager.webhook_secret` (when webhook enabled) |
 
 ```
 runtime:
@@ -267,7 +268,7 @@ Both commands are safe to interrupt and rerun.
 The engine ships **no user interface**. Instead it exposes a JSON-only profile API on the same public listener the HTTP channels use (`runtime.users.enabled`, requires `runtime.identity.enabled`), so a frontend can live in its own repository and deploy on its own cadence. The contract is published as OpenAPI at `openapi/users.yaml`.
 
 - **Registration** — `POST /v1/users/register` creates a profile and returns its API token *once*. `runtime.users.registration: invite` makes it invite-only, with codes an operator issues from the admin API (`POST /admin/api/users/invites`).
-- **Channel linking** — `POST /v1/users/me/links` returns a single-use code; the user sends `/link <code>` *from the handle being linked*, and the engine completes the link when that message arrives. Only the profile owner sees the code and only the handle's owner can send from the handle, so neither half alone links anything. A message carrying a code never reaches a loop. Only channels whose sender identity the platform authenticates can be linked — Telegram, QQ, Feishu, WeCom, Discord, and Slack today; a webhook's self-declared sender and ghhook's constant one cannot.
+- **Channel linking** — `POST /v1/users/me/links` returns a single-use code; the user sends `/link <code>` *from the handle being linked*, and the engine completes the link when that message arrives. Only the profile owner sees the code and only the handle's owner can send from the handle, so neither half alone links anything. A message carrying a code never reaches a loop. Channels whose sender identity the platform authenticates (`telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`) are recorded as verified, and channels with asserted handles (`onebot11`, `onebot12`, `email`, `bridge`) are also linkable via `/link <code>`; only `webhook` and `ghhook` cannot be linked.
 - **Self-service** — `/me` (profile and handles), `/me/usage` (today, a seven-day window, and the quota standing), `/me/projects` (the caller's file projects), `/me/links/{id}` to unlink, and `/me/token/rotate` to retire a leaked token.
 - **Authentication is a bearer token, always** — either an access token from the deployment's identity provider, or an `afu_…` API token from `POST /register`. There is no cookie and no server-side session, so there is nothing ambient for another site to replay and no CSRF token to carry.
 - **Cross-origin** — CORS is **off until an operator lists an origin** in `runtime.users.cors_origins`; only a listed origin is answered, and `Access-Control-Allow-Credentials` is deliberately never sent: requests carry a bearer token, never a cookie, so a browser has no ambient authority to lend to another origin. `GET /v1/users/config` is public and tells a frontend whether registration is open, which channels it can offer, and which region (`runtime.region`) this cell serves.
@@ -280,7 +281,7 @@ The engine ships **no user interface**. Instead it exposes a JSON-only profile A
 
 The runtime itself ships no embedded browser UI or terminal dashboard — it exposes a headless JSON and SSE control plane under `/admin/api/` that **Sandclave Studio** (and automation scripts) connect to.
 
-**One port.** The admin plane shares `gateway.listen` with the channels: `/admin/api/*`, `/admin/sessions`, `/healthz`, `/readyz` and `/metrics`. Channel paths under `/admin/`, `/healthz`, `/readyz`, `/metrics`, `/health` and `/v1/users/` are refused.
+**One port.** The admin plane shares `gateway.listen` with the channels: `/admin/api/*`, `/admin/sessions`, `/healthz`, `/readyz` and `/metrics`. Channel paths under `/admin/`, `/healthz`, `/readyz`, `/metrics`, `/health`, `/worker/`, `/v1/users/`, and `/v1/` (reserved for `openai`) are refused.
 
 **Auth:** every admin API route (as well as `/metrics` and `/admin/sessions`) requires a bearer token — even from loopback. Set `ADMIN_TOKEN` (or name `runtime.admin.operators`) to pin it; otherwise a random per-boot token is generated and printed once to the log. A per-boot token is not a secret from anyone who can read that log, so while the token is minted the admin plane answers **only local clients**: a request from another machine, or one that carries `Forwarded`, `X-Forwarded-For` or `X-Real-IP` (so a reverse proxy on the same host does not count as local), gets `403`; `/healthz` and `/readyz` stay open for load balancers. A configured credential opens the admin plane to remote clients, guarded by the token alone, so put TLS in front of it. A regional cell must configure one: a per-boot token is unknown to the other instances. Secrets are write-only throughout: list endpoints return metadata and fingerprints, never values, and the config view masks sensitive keys while preserving `${VAR}` placeholders.
 
@@ -295,7 +296,7 @@ The runtime itself ships no embedded browser UI or terminal dashboard — it exp
 | `POST /admin/api/config/validate` | Boot-equivalent validation of posted text (strict fields, env expansion, cross-references). |
 | `POST /admin/api/config/save` | Validate, back up to `.bak`, atomically replace. Refuses with 409 if the file changed under you. |
 | `GET /admin/api/models` | Live ∪ file model set; keys masked to a last-4 fingerprint. |
-| `PUT/DELETE /admin/api/models/{name}` | Hot-apply a model to *this process* (see the fleet limitation above). |
+| `PUT/DELETE /admin/api/models/{name}` | Hot-apply a model to *this process* (or across a `regional` cluster when `runtime.config_store: database`). |
 | `POST /admin/api/models/{name}/test` | A 1-token call through the live manager, classified (auth / not\_found / unreachable / …). |
 | `POST /admin/api/models/persist` · `/revert` | Write the live set into the file, or reload the file's set into the live manager. |
 | `GET /admin/api/metrics` | Sampled counter series (~2h at 5s) for the sparklines. |
@@ -314,6 +315,7 @@ The runtime itself ships no embedded browser UI or terminal dashboard — it exp
 | `GET /admin/api/usage?day=YYYY-MM-DD` | The day's token rollup per tenant, with totals. |
 | `GET /admin/api/credentials/users` | The user buckets that hold credentials. |
 | `GET/POST /admin/api/credentials` · `DELETE /admin/api/credentials?service=&user=` | The credential store: list metadata, provision a per-tenant key, revoke one. Write-only — a value is never returned. |
+| `GET/POST /admin/api/cells` · `GET/PUT/DELETE /admin/api/cells/{id}` · `/tokens` | Root operator only: virtual cell CRUD, token mint/revoke, and per-cell quotas (`daily_tokens_cap`, `daily_micro_usd_cap`, `max_storage_bytes`). |
 
 Everything in this table (users, invites, quotas, tenancy, usage, workers, events, logs and the raw config) has a screen in Sandclave Studio, or can be scripted with `curl`.
 
@@ -324,13 +326,13 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 - **Overview** — the landing screen: instance, region, version, uptime and config epoch, live sessions, agents, channels, and sparklines of the sampled counters (`/admin/api/state`, `/admin/api/metrics`).
 - **Projects** — multi-file project workbench: edit project files, multi-file loop bundles, instructions, and inspect the live topology graph (`/admin/api/studio/projects*`).
 - **Agents** — every configured agent with model, capabilities, live session count, and whether it exists only in the runtime or is persisted. Create from a starter template or from blank, edit, or delete.
-- **Builder** — focused agent configuration with three tabs (**Settings**, **Instructions**, **YAML**) for model, safety, memory profile, capabilities, skills, history budget, daemon flag, `can_contact`, credentials, extras, instructions, and raw YAML (loop code editing lives in **Projects**). *Validate* checks the prelude directive and agent definition; *Apply* installs it in the runtime; *Apply & save* (default) persists it to config.
+- **Builder** — focused agent configuration with three tabs (**Config**, **Instructions**, **Raw YAML**) for model, safety, memory profile, capabilities, skills, history budget, daemon flag, `can_contact`, credentials, extras, instructions, and raw YAML (loop code editing lives in **Projects**). *Validate* checks the prelude directive and agent definition; *Apply* installs it in the runtime; *Apply & save* (default) persists it to config.
 - **Playground** — three-pane workspace with session list on the left, the main **Trace / Flow CFG / Replay & Eval / Compare** inspection pane in the center, and the **Chat** prompt on the right. Each thread is its own session (`<agent>|studio:<thread>`), with optional *act as user* UUID scoping.
 - **Channels** — manage `webhook`, `telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`, `onebot11`, `onebot12`, `email`, `ghhook`, `bridge`, and `openai` channels; secrets stay write-only. Polling, WebSocket, Gateway, Socket, and Email channels hot-reload on save; HTTP webhook routes bind at the next restart.
-- **Configuration** — unified hub covering **Models** (`sandclave` Router, `anthropic`, `openai`, `openai-responses`, `gemini`, `rerank`, `openai-decisions`, `gemini-decisions`, `systemone`), **Memory** (`memory.backends` and `profiles.memory`), **Safety** (`profiles.safety` and `safety.classifiers`), **Tools / MCP / Search / Browser**, **Credentials** (engine-wide and per-user), **Limits**, **Presets**, **Plugins** (TypeScript plugin packages & overrides at `/admin/api/studio/plugins*`), and **Raw Config** (`/admin/api/config*`).
+- **Configuration** — unified hub covering **Models** (`sandclave` Router, `anthropic`, `openai`, `openai-responses`, `gemini`, `rerank`, `openai-decisions`, `gemini-decisions`, `systemone`), **Memory** (`memory.backends` and `profiles.memory`), **Safety** (`profiles.safety`, `safety.classifiers`, and `safety.script_filters`), **Credentials** (engine-wide and per-user), **Limits & Presets**, **Plugins** (TypeScript plugin packages & overrides at `/admin/api/studio/plugins*`), and **Raw YAML** (`/admin/api/config*`).
 - **Access & Tenancy** — unified hub for **Users** (quotas, invites, linked handles, per-user model/instructions, privacy export/purge at `/admin/api/users/*`), **Groups** (`/admin/api/groups`), and **Memory Pools** (`/admin/api/pools`).
-- **Event Center** — inbound and outbound channel events (`answered`, `ignored` via `session.skip()`, `dropped`, `failed`) with per-turn op drill-down (`/admin/api/studio/events`).
-- **Usage** — daily token, storage ceiling vs usage, and micro-USD cost ledger grouped by tenant, agent, or model (`/admin/api/usage`).
+- **Event Center** — inbound and outbound channel events (`received`, `answered`, `ignored` via `session.skip()`, `dropped`, `failed`) with per-turn op drill-down (`/admin/api/studio/events`).
+- **Usage** — daily token, sandbox CPU / memory-time / bandwidth, storage ceiling vs usage, and micro-USD cost ledger grouped by tenant, agent, model, or `slice` (`/admin/api/usage`).
 - **Workers** — monitor remote worker nodes (`sandclave worker`), capability labels, active jobs, and mint/revoke worker bearer tokens (`/admin/api/workers*`).
 - **Logs** — live log tail with level and text filters (`/admin/api/logs`).
 - **Docs** & **Settings** — embedded documentation (English / 简体中文), language toggle, and theme switcher.
@@ -360,21 +362,23 @@ Enter the instance URL (`http://127.0.0.1:8080`, the `gateway.listen` address) a
 | `DELETE /admin/api/studio/agents/{name}` | Stop its sessions, remove it, and remove only Studio-managed files. `force` overrides live sessions and hand-written profiles. |
 | `POST /admin/api/studio/chat` | One playground turn. Streams SSE (`trace`, `reply`, then `done` or `error`) or returns JSON with `stream: false`. A turn ends with `done` (finished, timed out, or refused by safety); a message that could not be delivered or a loop that failed mid-turn ends with `error` instead, and `stream: false` then answers `ok: false` with the trace. A request that can never start a turn (unknown agent, an `act_as_user` that is not a profile) is refused with 4xx before any stream. |
 | `GET /admin/api/studio/threads` · `POST /threads/{thread}/stop` | Observed threads and a stop request for one live session. |
-| `GET /admin/api/studio/trace/{agent}/{thread}` | The buffered trace; add `?stream=true` for live SSE. |
+| `GET /admin/api/studio/trace/{agent}/{thread}` · `/trace/stream` · `/session-trace` | The buffered trace (`?stream=true`), multi-session live SSE stream, and persisted session trace lookup. |
 | `GET/POST /admin/api/studio/channels` · `PUT/DELETE /{index}` | The persisted channel set; validate a draft, create, replace or remove one. Live modes hot-reload; HTTP routes apply on restart. |
-| `GET /admin/api/studio/safety` | Safety profiles and classifiers, their usage, and the builtin filter and model sets an editor can reference. |
+| `GET /admin/api/studio/safety` | Safety profiles, classifiers, script filters, their usage, and the builtin filter and model sets an editor can reference. |
 | `POST /admin/api/studio/safety/validate` | Boot-equivalent dry run of a profile or classifier draft. |
-| `POST/PUT/DELETE /admin/api/studio/safety/profiles` · `/classifiers` | Create, replace or remove a profile or classifier. An in-use entry is refused; writes validate, keep a `.bak`, and are restart-required. |
+| `POST/PUT/DELETE /admin/api/studio/safety/profiles` · `/classifiers` · `/script-filters` | Create, replace or remove a profile, classifier, or script filter (`/{name}`). An in-use entry is refused; writes validate, keep a `.bak`, and are restart-required. |
 | `GET /admin/api/studio/memory` | Memory backends (secrets as references or masked URLs) and profiles, their usage, and the providers, models and plugins an editor can offer. |
 | `POST /admin/api/studio/memory/validate` | Boot-equivalent dry run of a profile or backend draft. |
 | `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `/backends` | Create, replace or remove a profile or backend. Names are immutable; an empty URL or API key keeps the stored one; an in-use entry is refused; writes validate, keep a `.bak`, and are restart-required. |
 | `GET/POST/DELETE /admin/api/credentials` | List one bucket's metadata (`?user=`; empty is engine-wide), create or update a secret (empty secret keeps the stored value), revoke one (`?service=&user=`). Never returns a value. |
 | `GET/POST/PUT/DELETE /admin/api/studio/projects` · `/{name}` | Manage Studio workspace projects and multi-file loop bundles. |
 | `GET /admin/api/studio/events` | Query recent inbound and outbound channel events for Event Center. |
-| `GET /admin/api/studio/plugins` · `/packages` | Inspect and edit custom TypeScript plugin packages and builtin overrides. |
-| `GET/POST/DELETE /admin/api/workers` | List remote worker nodes, active leases/jobs, and mint/revoke worker tokens. |
+| `GET /admin/api/studio/plugins` · `POST .../validate` · `PUT/DELETE .../builtins/{name}` · `POST/DELETE .../packages[/{name}]` | Inspect, validate, and edit builtin plugin overrides and custom TypeScript plugin packages. |
+| `GET /admin/api/workers` · `GET/POST /admin/api/worker-tokens` · `DELETE /admin/api/worker-tokens/{id}` | List remote worker nodes and active leases/jobs, and list/mint/revoke worker bearer tokens. |
+| `POST /admin/api/studio/loop/test` | Run deterministic `sandclave loop test` scenarios against mocked ops. |
+| `GET /admin/api/studio/approvals` · `POST /admin/api/studio/approvals/{id}/decision` | Inspect pending tool approvals and submit allow/deny decisions. |
 
-**Limits.** The playground is instance-local: the synthetic channel is registered in one process, so in a fleet a thread whose session is owned by another instance will not capture replies here. Studio does not store chat history — the agent’s memory is the source of truth — and the trace rings are in memory, reset by a restart.
+**Limits.** In a regional fleet, `replyrelay` relays both playground replies and live traces back to the connected pod even when a session is owned by another instance. Studio does not store chat history — the agent’s memory is the source of truth — and the trace rings are in memory, reset by a restart.
 
 ### Logging
 
@@ -406,7 +410,7 @@ models:
     server_tools: []           # provider-native server-side tools
 ```
 
-`provider` selects the request/response shape. For `provider: sandclave`, requests target Sandclave Router (default `https://api.sandclave.cloud/v1`, falling back to `SANDCLAVE_CLOUD_KEY` when `api_key` is omitted) and also support `embeddings_url` for `llm.embed`. `base_url` selects a compatible host. For OpenAI-compatible endpoints (Ollama, vLLM, LiteLLM), include `/v1` in `base_url`; `openai` appends `/chat/completions` and `openai-responses` appends `/responses`. For Anthropic-compatible endpoints, set `base_url` to the host root; the runtime appends `/v1/messages`. For `gemini`, point `base_url` at the version prefix (default `https://generativelanguage.googleapis.com/v1beta`); the runtime appends `/interactions` and sends the key in the `x-goog-api-key` header. Gemini Interactions API is non-streaming and does not accept a token cap, so `llm.stream` yields one buffered delta and `max_tokens` is not sent. `provider: rerank` is a cross-encoder endpoint speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere) and is used via `llm.rerank` / memory `rerank_model`, not as a chat model. `openai-decisions`, `gemini-decisions`, and `systemone` are decision-provider shapes used by `llm.decide`.
+`provider` selects the request/response shape. For `provider: sandclave`, requests target Sandclave Router (default `https://api.sandclave.cloud/v1`, falling back to `SANDCLAVE_CLOUD_KEY` when `api_key` is omitted) and `llm.embed` uses `{base_url}/embeddings` (defaulting to `bge-m3`). `base_url` selects a compatible host. For OpenAI-compatible endpoints (Ollama, vLLM, LiteLLM), include `/v1` in `base_url`; `openai` appends `/chat/completions` and `openai-responses` appends `/responses`. For Anthropic-compatible endpoints, set `base_url` to the host root; the runtime appends `/v1/messages`. For `gemini`, point `base_url` at the version prefix (default `https://generativelanguage.googleapis.com/v1beta`); the runtime appends `/interactions` and sends the key in the `x-goog-api-key` header. Gemini Interactions API is non-streaming and does not accept a token cap, so `llm.stream` yields one buffered delta and `max_tokens` is not sent. `provider: rerank` is a cross-encoder endpoint speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere) and is used via `llm.rerank` / memory `rerank_model`, not as a chat model. `openai-decisions`, `gemini-decisions`, and `systemone` are decision-provider shapes used by `llm.decide`.
 
 `server_tools` lists provider-native server-side tools to enable on every request (e.g. `google_search` on gemini, `web_search`/`x_search` on openai-responses). Unlike client-side function tools passed per-call via `opts.tools`, these execute inside the provider; the runtime only injects the native `{type: <name>}` entry, forwarded under the name you wrote. Values are provider-specific strings, keeping the runtime generic. On the OpenAI shapes that bare entry has no variant in the SDK's tool union (its tool type is pinned to `"function"`), so it is built with `param.Override`; on `gemini`, `google_search` maps to the native tool and any other name is passed through as a raw entry.
 
@@ -473,7 +477,7 @@ memory:
     # config: { url: "redis://localhost:6379", dim: 1536 }
 ```
 
-All three vector stores are vector-query-only, like `pgvector`: any other query kind is an explicit error, never a silent empty iterator. `dim` is fixed when the store is first created, so it must match the embedding model; changing it later needs a manual migration. `redisvector` stores the value beside the vector, so it also serves kv, prefix\_scan and ttl; `redis` is unchanged and remains the plain-KV option (both `redis` and `redisvector` also support `sentinel_addrs`, `master_name`, `username`, `password`, and `db` in `config`).
+All three vector stores are vector-query-only, like `pgvector`: any other query kind is an explicit error, never a silent empty iterator. `dim` is fixed when the store is first created, so it must match the embedding model; changing it later needs a manual migration. `redisvector` stores the value beside the vector, so it also serves kv, prefix\_scan and ttl; `redis` is unchanged and remains the plain-KV option (both `redis` and `redisvector` also support `sentinel_addrs`, `sentinel_master`, `sentinel_username`, `sentinel_password`, and `db` in `config`).
 
 `qdrant` speaks gRPC, but its `url` keeps the shape every deployment already has — a REST one. The scheme picks the transport (`https` dials with TLS) and the port is translated: an explicit `6333`, Qdrant's REST default, becomes gRPC's `6334`; any other explicit port is dialled as given, so a gRPC proxy still works; a URL with no port gets `6334`. A deployment that reached Qdrant through a REST-only proxy has to point at the gRPC listener instead. The points themselves are addressed by the same deterministic ids as before, so an existing `sandclave` collection is read and written unchanged.
 
@@ -483,7 +487,7 @@ A backend whose `config.url`/`config.password`/`config.api_key` secret reference
 
 ### `profiles` — reusable configs
 
-Profiles are grouped by kind under `profiles:` — `memory`, `safety`, `shell` and `agent` — and agents reference them by name (`memory: chat`, `safety: strict`, `shell: python`).
+Profiles are grouped by kind under `profiles:` — `memory`, `safety`, `shell`, `ssh`, `net`, and `agent` — and agents reference them by name (`memory: chat`, `safety: strict`, `shell: python`).
 
 #### Memory profile
 
@@ -522,7 +526,7 @@ With `recall: plugin:semantic`, `memory.recall({ text: "...", k: 5 })` embeds th
 | `requires` | Feature list validated against provider at boot. |
 | `pool` | Binds the store to a named shared pool (created via the tenancy admin API). Grants decide which tenants read or write it; a pool-bound store takes no `scope`, and the pool must exist at boot. `shared: true` is a boot error — pools replaced it. |
 | `scope` | `agent` opts a private store back into one pool per agent instead of the engine's per-user key scope. |
-| `collection` / `policy` | **Deprecated — no effect.** A store is bound by backend and table, and no per-store policy knob is implemented. Parsed so an existing config still boots; the engine warns at boot when either is set. |
+| `collection` / `policy` | **Removed.** A store is bound by backend and table; setting `collection` or `policy` on a store is rejected at load under strict YAML validation. |
 
 > **Isolation change**: memory stores are **private per agent by default** — two agents on the same profile (or `conversational`) no longer share physical tables; each binds `<agent>.<table>` (e.g. `writer.dialogue`). Loops keep using the profile's table names; the prefix is applied at bind time. **Deliberate sharing:** bind the store to a named pool (`pool: <name>`) and grant tenants access through the tenancy admin API; `shared: true` is now a boot error. Existing rows written before the per-agent change stay under the old unprefixed table and need an explicit migration.
 
@@ -567,9 +571,9 @@ safety:
         harassment: review
         prompt_injection: block
       timeout: 2s
-      on_error: block                    # block | pass
-      on_saturated: block
-      on_budget_exhausted: block
+      on_error: block                    # block | pass | redirect:<model>
+      on_saturated: block                # block | pass | redirect:<model>
+      on_budget_exhausted: block         # block | pass | redirect:<model>
       max_tokens: 64
       max_input_chars: 8000
       max_concurrency: 8
@@ -584,9 +588,9 @@ profiles:
       filters: [source-attribution, classifier:moderation, affect-guard]
 ```
 
-The model returns only a label and a score; the runtime applies `categories` and `threshold`, so model output cannot choose its own action. `safe: allow` (or another `allow` label) is required. The classifier model must be engine-keyed (`key_source: config`, the default); a `key_source: user` model is rejected at boot because a user without a key could otherwise disable moderation. The model is called with no tools and no server tools.
+The model returns only a label and a score; the runtime applies `categories` and `threshold`, so model output cannot choose its own action (`allow`, `review`, `block`, or `redirect:<model>`). `safe: allow` (or another `allow` label) is required. The classifier model must be engine-keyed (`key_source: config`, the default); a `key_source: user` model is rejected at boot because a user without a key could otherwise disable moderation. The model is called with no tools and no server tools.
 
-Failures follow explicit policy instead of silently passing: `on_error` (provider error, invalid output, timeout), `on_saturated` (concurrency limit full), and `on_budget_exhausted` (dedicated moderation budget). The default is `block` for all three. Set `mode: shadow` to record verdicts without enforcing them; the model call still happens (and its latency still applies), only the action is suppressed. `sources` uses the normalized vocabulary `channel`, `agent`, `scheduler`, `system` (channel drivers stamp `user`, timers stamp `timer` internally).
+Failures follow explicit policy instead of silently passing: `on_error` (provider error, invalid output, timeout), `on_saturated` (concurrency limit full), and `on_budget_exhausted` (dedicated moderation budget). Each accepts `block` (default), `pass`, or `redirect:<model>`. Set `mode: shadow` to record verdicts without enforcing them; the model call still happens (and its latency still applies), only the action is suppressed. `sources` uses the normalized vocabulary `channel`, `agent`, `scheduler`, `system` (channel drivers stamp `user`, timers stamp `timer` internally).
 
 An ingress block skips the turn: the loop never sees the message, and `refusal` is sent if configured. An egress block suppresses the reply and sends `fallback` if configured. Refusals and fallbacks are rate-limited to one per session per 30 seconds so blocked-message floods cannot become outbound floods. Classifier spend is recorded under a synthetic `__moderation_<name>` ledger bucket, so it does not drain an agent's `tokens_per_day` budget or a user's LLM quota. A spawn profile with no `safety:` inherits the spawning session's chain; set `safety:` on `profiles.agent.*` to give children a different profile.
 
@@ -644,6 +648,7 @@ environments:
   python:
     image: docker.io/library/python:3.12-slim@sha256:<64 hex digits>
     env: { PYTHONUNBUFFERED: "1" }
+    # packages: [jq]
   tools:
     rootfs: /srv/sandclave/envs/tools
 ```
@@ -681,8 +686,8 @@ Every setting has a default; a deployment that declares an environment and a she
 | `signing_key` | "" | HMAC secret used by `workerapi` to sign/verify blob grants in `regional` deployments |
 | `tenant_memory` · `max_task_memory` | — | Per-tenant and per-task memory ceilings for remote/sandboxed execution |
 | `daily_bandwidth` · `daily_cpu_time_ms` · `daily_memory_mb_min` | — | Daily egress bandwidth, vCPU-ms, and memory-MB-min budgets per tenant |
-| `intercept_apt` | true | Rewrite `apt-get` calls inside sandboxes to hint/route declarative Nix packages |
-| `nix.*` | — | Declarative Nix/nova-nix package resolution (`enabled`, `backend: nix \| nova-nix`, `guest_system`, `nixpkgs_ref`, `substituters`, `allow_packages`, `deny_packages`, `max_packages`, `store_dir`, `resolve_timeout`) |
+| `intercept_apt` | true | Mount read-only `apt`/`apt-get`/`dpkg` shims inside sandboxes that fail fast with `shell.packages` hints |
+| `nix.*` | — | Declarative Nix/nova-nix package resolution (`enabled`, `backend: auto \| nix \| nova-nix`, `nix_bin`, `guest_system`, `nixpkgs_ref`, `nixpkgs_url`, `nixpkgs_sha256`, `nixpkgs_dir`, `substituters`, `trusted_public_keys`, `allow_source_build`, `allow_packages`, `deny_packages`, `max_packages`, `max_profiles`, `store_dir`, `resolve_timeout`; caches per-package eval results in memory and `<cache_dir>/eval-cache/`) |
 
 **Requirements.** **`gvisor`** runs on Linux only (x86_64 and ARM64, kernel 5.6 or newer, with unprivileged user namespaces; works inside cloud VMs/containers without `/dev/kvm`). **`microsandbox`** runs on Linux (`/dev/kvm`), macOS (Apple Silicon Hypervisor.framework), and Windows (WHP) via the `msb` CLI (out-of-process — Sandclave remains pure Go `CGO_ENABLED=0`) and enforces unified `net` ACLs via `--net-rule`. When the configured runtime cannot run on the host, the engine still starts and every shell call fails with one sentence saying what is missing.
 
@@ -735,22 +740,22 @@ All HTTP channels (`webhook`, `ghhook`, `bridge`, `telegram` webhook/auto, `qq` 
 | --- | --- |
 | `webhook` | POST → router → session → reply. **Sync** (default): the response parks until the agent replies or `timeout` (default `55s`) → 504. **Async** (`async: true`): 202 + a job id immediately; the reply is collected via `GET <path>result/<id>` (202 while pending) or POSTed to a caller-supplied `callback_url` — async jobs are never cut off by the sync timeout and expire after 15 minutes. Default path `/webhook/` |
 | `ghhook` | GitHub webhook intake: verifies the `X-Hub-Signature-256` HMAC with `secret`, acks 200 immediately, and forwards the event as an agent-typed message (payload `{type: project_event, source: github, event, data}`). No reply path. Default path `/hooks/github/` |
-| `bridge` | Out-of-process adapter for any other chat platform (Teams, Matrix, WhatsApp, …). The adapter POSTs events to `path` with `X-Sandclave-Signature: sha256=<HMAC of the body>` keyed by `secret`; the runtime POSTs replies as `{to, text, attachments}` to `deliver_url`, authenticated only by `token` as a bearer (outbound deliveries are not HMAC-signed). `timeout` bounds each delivery (default 10s). Bridge senders are recorded as asserted identities, so they cannot be linked to a profile |
+| `bridge` | Out-of-process adapter for any other chat platform (Teams, Matrix, WhatsApp, …). The adapter POSTs events to `path` with `X-Sandclave-Signature: sha256=<HMAC of the body>` keyed by `secret`; the runtime POSTs replies as `{to, text, attachments}` to `deliver_url`, authenticated only by `token` as a bearer (outbound deliveries are not HMAC-signed). `timeout` bounds each delivery (default 10s). Bridge senders are recorded as asserted identities and are linkable via `/link` |
 | `telegram` (`mode: polling`) | Default. Long-poll `getUpdates`, `allow_users` enforced. Clears any stale Telegram-side webhook first — getUpdates 409s while one is registered (e.g. reverting from webhook mode) |
 | `telegram` (`mode: webhook`) | Receives POST updates at `path` (default `/webhook/telegram/`); requires `gateway.public_url`. Every delivery must carry the `secret_token` header (401/403 otherwise, checked before parsing); configured per channel, generated per boot when absent |
 | `telegram` (`mode: auto`) | Probes `<public_url>/health` at startup: registers `setWebhook` when reachable, else `deleteWebhook` + long-poll. A `setWebhook` failure also clears the webhook before polling. Needs `gateway.public_url` |
 | `qq` (`mode: websocket`) | Default. Tencent's official QQ Bot API v2 (QQ Open Platform). The runtime connects out to the QQ gateway with the app access token (fetched from `app_id` + `secret`, refreshed before it expires), subscribes to the intents for its `scenes`, heartbeats, and resumes the session after a dropped connection; nothing needs to be reachable from the internet. A close for disallowed intents or a banned bot stops the channel with an error |
 | `qq` (`mode: webhook`) | The platform POSTs events to `path` (default `/webhook/qq/<name>/`); set `<public https url><path>` as the callback URL in the console (ports 80, 443, 8080 or 8443). Every request, the URL-validation handshake included, must carry a valid Ed25519 signature made with the key derived from `secret` (401/403 otherwise, checked before parsing) |
-| `feishu` | Feishu / Lark bot (`app_id`, `app_secret`, WebSocket long connection or `webhook` with `encrypt_key`/`verification_token`) |
-| `wecom` | WeCom (Enterprise WeChat) bot/app (`corp_id`, `agent_id`, `secret`, `token`, `encoding_aes_key` on `path`) |
+| `feishu` | Feishu / Lark bot (`app_id`, `secret`, WebSocket long connection or `webhook` with `encrypt_key`/`token`) |
+| `wecom` | WeCom (Enterprise WeChat) bot/app (`corp_id`, `agent_id`, `secret`, `token`, `encrypt_key` on `path`) |
 | `discord` | Discord bot (`token`, Gateway WebSocket or Interactions webhook `public_key` on `path`) |
-| `slack` | Slack app (`bot_token`, `app_token` Socket Mode or `signing_secret` Events API on `path`) |
-| `onebot11` | OneBot v11 (`ws`, `ws_reverse`, or `webhook`, optional `token`, `secret` HMAC-SHA1 on webhook) |
-| `onebot12` | OneBot v12 (`ws`, `ws_reverse`, or `webhook`, optional `token`, `private`/`group`/`channel` scenes) |
-| `email` | IMAP polling + SMTP reply channel (`imap_host`/`port`, `smtp_host`/`port`, credentials, `poll_interval`) |
+| `slack` | Slack app (`token`, `app_token` Socket Mode or `secret` Events API on `path`) |
+| `onebot11` | OneBot v11 (`ws`, `ws_reverse`, or `webhook`, optional `token`, `secret` HMAC-SHA1 on webhook; linkable via `/link`) |
+| `onebot12` | OneBot v12 (`ws`, `ws_reverse`, or `webhook`, optional `token`, `private`/`group`/`channel` scenes; linkable via `/link`) |
+| `email` | IMAP + SMTP reply channel (`mode: idle` default or `poll`, `imap_host`/`port`, `smtp_host`/`port`, credentials, `poll_interval`; linkable via `/link`) |
 | `openai` | Serves the OpenAI Chat Completions API at `<path>chat/completions` and the model list at `<path>models`. `model` names one of the exposed `agents`, each of which runs its own `loop:`; point an agent at a pass-through loop calling `llm.forward()` to forward the client's messages, tools and sampling parameters to its model unchanged. `auth` is `user_token` (per-user bearer, needs `runtime.identity.enabled`), `key` (a shared key from `keys`) or `none` (loopback listeners only). `journal` defaults to `metadata` for this type, so conversation text never enters the audit journal. See [the OpenAI-compatible API](openai-api.md) |
 
-Every HTTP channel `path` must end in `/` (a subtree mount). A UUID-style path segment is a recommended unguessable secret prefix. Two channels mounting the same path are a boot error, and so is an `openai` channel whose endpoints overlap another channel's subtree. Telegram's `token` and `secret_token`, ghhook's `secret`, qq's `secret`, bridge's `secret` and `token`, and an `openai` channel's `keys` are secrets (see the registry): env-interpolated on the single-file path, lazy references on the configdir path — and an unresolvable one skips the channel with a warning, never a boot failure.
+Every HTTP channel `path` must end in `/` (a subtree mount). A UUID-style path segment is a recommended unguessable secret prefix. Two channels mounting the same path are a boot error, and so is an `openai` channel whose endpoints overlap another channel's subtree. Channel credentials (`telegram` `token`/`secret_token`, `ghhook` `secret`, `qq` `secret`, `feishu` `secret`/`token`/`encrypt_key`, `wecom` `secret`/`token`/`encrypt_key`, `discord` `token`/`public_key`, `slack` `token`/`app_token`/`secret`, `onebot11`/`onebot12` `token`/`secret`, `email` `username`/`password`, `bridge` `secret`/`token`, and `openai` `keys`) are secrets (see the registry): env-interpolated on the single-file path, lazy references on the configdir path — and an unresolvable one skips the channel with a warning, never a boot failure.
 
 **QQ Bot** (`type: qq`) details:
 
@@ -811,6 +816,20 @@ gateway:
 #     scenes: [c2c, group, guild]    # c2c | group | guild | dm (default c2c, group, guild)
 #     api_base: https://api.bot.qq.com   # default
 #     markdown: true                 # markdown replies in private chats and groups
+#   - type: onebot11
+#     name: ob11
+#     agent: bot
+#     mode: ws                       # ws | ws_reverse | webhook
+#     api_base: ws://127.0.0.1:3001
+#     token: ${ONEBOT11_TOKEN}
+#     scenes: [private, group]       # private | group | group_all
+#   - type: onebot12
+#     name: ob12
+#     agent: bot
+#     mode: ws                       # ws | ws_reverse | webhook
+#     api_base: ws://127.0.0.1:8088
+#     token: ${ONEBOT12_TOKEN}
+#     scenes: [private, group, channel] # private | group | group_all | channel | channel_all
     - type: openai
       name: api
       path: /v1/                     # serves <path>chat/completions and <path>models
@@ -1067,9 +1086,9 @@ agents:
       workflow: release-train
 ```
 
-**Capability ceiling**: `plugins.allow_capabilities` (global) ⊇ `agents.<name>.capabilities` (per-agent) ⊇ spawn-spec grants (child). You cannot delegate what you lack. If an agent omits `capabilities` it gets the defaults `[llm.chat, memory, tools, agent.send, net.http, users]` — note `net.search`, `net.browser`, `net.mail`, `shell.exec`, `net.ssh`, `files`, and `session.state` are *not* defaults and must be declared explicitly.
+**Capability ceiling**: `plugins.allow_capabilities` (global) ⊇ `agents.<name>.capabilities` (per-agent) ⊇ spawn-spec grants (child). You cannot delegate what you lack. If an agent omits `capabilities` it gets the defaults `[llm.chat, memory, tools, agent.send, net.http, users]` — note `net.search`, `net.browser`, `net.mail`, `shell.exec`, `net.ssh`, `files`, `session.state`, `channel.push`, `agent.request`, and `agent.spawn` are *not* defaults and must be declared explicitly.
 
-**Capabilities are enforced at runtime**, not merely validated at boot. Each capability gates the script ops behind it: `llm.chat` → `llm.*`, `memory` → `store.*`, `tools` → `tools.*`, `shell.exec` → `shell.*`, `net.ssh` → `ssh.*`, `net.http` → `http.request` and `os.env`, `net.search` → `search.*`, `net.browser` → `browser.*`, `net.mail` → `mail.*`, `files` → `files.*`. An agent that omits one is refused with a message naming the op, the agent and the missing capability — the op stays addressable and fails clearly rather than vanishing into an undefined-property error. `agent.send`, `agent.request` and `agent.spawn` were always enforced this way; the rest now match. `runtime.*` and `credential.get` are deliberately ungated — the first is loop machinery every agent needs, the second is already scoped by the agent's own credential list. A boot warning lists exactly what was withheld from each agent and profile. Set `plugins.enforce_capabilities: false` (default `true`) only to keep a configuration running that depended on every agent having every op.
+**Capabilities are enforced at runtime**, not merely validated at boot. Each capability gates the script ops behind it: `llm.chat` → `llm.*`, `memory` → `store.*`, `tools` → `tools.*`, `shell.exec` → `shell.*`, `net.ssh` → `ssh.*`, `net.http` → `http.request` and `os.env`, `net.search` → `search.*`, `net.browser` → `browser.*`, `net.mail` → `mail.*`, `files` → `files.*`, `session.state` → `session.state.*`, `users` → `user.*`, `channel.push` → `session.push` / `session.push_user`. An agent that omits one is refused with a message naming the op, the agent and the missing capability — the op stays addressable and fails clearly rather than vanishing into an undefined-property error. `agent.send`, `agent.request` and `agent.spawn` were always enforced this way; the rest now match. `runtime.*` and `credential.get` are deliberately ungated — the first is loop machinery every agent needs, the second is already scoped by the agent's own credential list. A boot warning lists exactly what was withheld from each agent and profile. Set `plugins.enforce_capabilities: false` (default `true`) only to keep a configuration running that depended on every agent having every op.
 
 **Explicit separation of loops, tools, and memory.** Each kind uses its own unambiguous naming:
 
@@ -1158,4 +1177,4 @@ triggers:                       # top-level, or triggers/*.yaml in a config dire
 - `cron:` fields are matched in `runtime.timezone_offset_hours` (a fixed UTC offset, default 0 = UTC). It is an offset, not a named zone, so a schedule never shifts under another region's daylight saving — `30 9 * * 1-5` with `8` means 09:30 UTC+8, every day of the year.
 - `target.profile` names a configured agent or a spawn profile. A spawn profile resolves to the `spawn:<profile>` address — a top-level session running that profile's loop, model, and grants (no parent, no capability attenuation to a parent).
 - `event:` triggers are **not** scheduled: the router and loops match those themselves. `runtime.triggers()` still returns the whole merged list, unchanged in shape, so loops that read it keep working.
-- A trigger that cannot be scheduled — a malformed expression, an interval under the floor, or a `target.profile` that is neither an agent nor a spawn profile — is **logged and skipped**; the rest still run. A config typo costs you one trigger and one warning line, never a boot.
+- Triggers are validated strictly at boot: a malformed `cron:` expression, an `every:` interval under 100ms, or a `target.profile` that is neither an agent nor a spawn profile fails config validation.

@@ -21,9 +21,11 @@ function op(req: Record<string, unknown>) {
 }
 ```
 
+阻塞操作包括 `send`、`llm.chat`、`llm.decide`、`llm.forward`、`tools.run`、全部 `store.*`、全部 `shell.*`、`http.request`、`search.web`、全部 `browser.*`、全部 `files.*`、`mail.*` 操作、`agent.*` 和 `scheduler.*`。像 `inbox`、`log`、`tools.list`、`os.env`、`search.engines`、`openai.request` 和 `agent.info` 这样的快速操作会在 actor goroutine 上内联执行。
+
 ### 消息生命周期
 
-会话的消息长这样：
+`session.inbox()` 会挂起会话 VM，直到邮箱收到一条消息。消息是一个至少包含以下字段的对象：
 
 ```ts
 {
@@ -138,7 +140,7 @@ llm.rerank(query, documents, opts?) -> { results } // results：[{ index, score 
 
 对 gemini，每个媒体片段都会上传到 **Gemini Files API**（可续传上传），再以 URI 引用 —— 绝不用内联 base64。`data`（base64）、`url` 和 blob 存储的 `handle` 三种来源都行（url 会先下载）；相同字节的重复上传在文件 48 小时生命周期内会按内容哈希去重，之后 Google 自动删除。Anthropic/openai 也直接接受 `url` 来源。`llm.stream` 返回标准的 ES6 可迭代对象（`[Symbol.iterator]`、`next()`、`close()`、`return()`）。用 `for (const delta of llm.stream(messages, opts))` 迭代；提前 break 会触发 `return()`，干净地关闭底层流（也可以手动调 `iter.next()` 和 `iter.close()`）。它只产出文本增量字符串 —— 要拿用量和工具调用请用 `llm.chat`。
 
-**多模态嵌入**遵循 Jina 约定：`llm.embed` 接受字符串和片段对象混合的数组，带媒体的批次会把每项序列化成带类型的 doc（`{"text"}`、`{"image"|"video"|"audio"|"pdf": url|base64}`）—— 这正是 `jina-embeddings-v5-omni-small`（文本、图像、视频、音频和 PDF 在同一向量空间）和 `jina-clip-v2` 使用的形状。纯文本批次仍是普通字符串，所以任何 OpenAI 兼容的 `/embeddings` 端点（OpenAI、Ollama、vLLM、TEI、OpenRouter）看到的都是历史上那个一模一样的请求。选项：`task`（`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`）、`dimensions`（Matryoshka 截断）、`merged: true`（把所有输入折成一个嵌入 —— 一个 Jina 内容组；PDF 只支持单输入）。Anthropic 和 Gemini 提供商在这里没有嵌入 API，会明确失败。`llm.rerank` 需要一个 `provider: rerank` 的模型条目，说 `POST {base_url}/rerank`（TEI、vLLM、Jina、Cohere）。`provider: sandclave` 也支持通过 `embeddings_url` 调用 `llm.embed`。智能体声明了预算时，`llm.embed` 按 Token 计费。`gemini` 提供商（Interactions API）是非流式的：对它调 `llm.stream` 会把完整回复作为单个增量产出。
+**多模态嵌入**遵循 Jina 约定：`llm.embed` 接受字符串和片段对象混合的数组，带媒体的批次会把每项序列化成带类型的 doc（`{"text"}`、`{"image"|"video"|"audio"|"pdf": url|base64}`）—— 这正是 `jina-embeddings-v5-omni-small`（文本、图像、视频、音频和 PDF 在同一向量空间）和 `jina-clip-v2` 使用的形状。纯文本批次仍是普通字符串，所以任何 OpenAI 兼容的 `/embeddings` 端点（OpenAI、Ollama、vLLM、TEI、OpenRouter）看到的都是历史上那个一模一样的请求。选项：`task`（`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`）、`dimensions`（Matryoshka 截断）、`merged: true`（把所有输入折成一个嵌入 —— 一个 Jina 内容组；PDF 只支持单输入）。Anthropic 和 Gemini 提供商在这里没有嵌入 API，会明确失败。`llm.rerank` 需要一个 `provider: rerank` 的模型条目，说 `POST {base_url}/rerank`（TEI、vLLM、Jina、Cohere）。`provider: sandclave` 也支持通过 `{base_url}/embeddings`（默认 `bge-m3`）调用 `llm.embed`。智能体声明了预算时，`llm.embed` 按 Token 计费。`gemini` 提供商（Interactions API）是非流式的：对它调 `llm.stream` 会把完整回复作为单个增量产出。
 
 **推理内容（响应侧）。** 提供商发来的推理内容会被动地暴露在回复上 —— `reply.thinking` 是给人读的文本（没有时为空字符串），`reply.thinking_blocks` 是提供商的原始块（Anthropic 的 `{type: "thinking", thinking, signature}` / `redacted_thinking`、Responses 的 reasoning 项、Gemini 的 `thought` 片段；Chat Completions 上为 null/undefined，那里推理只是一个纯字符串），而 `usage.reasoning` 在提供商单独上报时统计思考 Token。推理内容的有无是各提供商、各模型别名的运行时属性，不是契约：某个服务配置可以既按推理 Token 计费又从流里完全隐去推理内容，所以 `usage.reasoning` 才是可靠的审计信号，`reply.thinking` 为空本身并不说明出故障。引擎从不索取超出思考档位已经要求的推理内容，也从不存储它 —— 要不要持久化是循环的决定。Anthropic 开启 thinking 的多轮工具调用，要在 assistant 轮把块原样传回去：`thinking_blocks: reply.thinking_blocks`（否则 Messages API 会拒绝续接；其他提供商忽略该字段）。
 
@@ -235,7 +237,7 @@ store.scopes(table) -> string[]                         // 仅限维护
 
 存储查询接受 `{ kind: "all" | "prefix" | "text" | "vector" | "time_range", ... }`；向量查询用 `{ kind: "vector", vector: [...], k: n }`。给不支持 `vector` 特性的后端传 `vector` 是明确报错，绝不悄悄丢弃。智能体记忆优先用 `memory.write`/`memory.recall`；只有需要原始表访问时才用 `store.*`。
 
-**按用户隔离（私有存储）。** 来自渠道的轮次只读写自己的用户范围和 `service` 行（由没有自身租户的上下文写入：引擎触发的工作、未关联的账号，以及用 `inherit_user: false` 退出的智能体）和 `legacy` 行（此功能上线前写入的 —— 升级前的历史对该智能体的每个用户仍可读，且不会再写入）。引擎触发的上下文（`system`/`scheduler` 来源 —— 像蒸馏器这样的夜间维护）用作用域可见的键读取所有范围，并在写入时显式指定范围；维护会话可以通过 `store.scopes` 枚举某个绑定的用户范围（仅限维护：渠道和智能体跳转会话会被拒绝）。这是引擎强制的，不靠循环代码过滤。绑定池的存储（`pool: <name>`）改由租户授权治理，私有存储也可以每个智能体用一个 `scope: agent` 重新加入某个池。
+**按用户隔离（私有存储）。** 来自渠道的轮次只读写自己的用户范围和 `service` 行（由没有自身租户的上下文写入：引擎触发的工作、未关联的账号，以及用 `inherit_user: false` 退出的智能体）和 `legacy` 行（此功能上线前写入的 —— 升级前的历史对该智能体的每个用户仍可读，且不会再写入）。引擎触发的上下文（`system`/`scheduler` 来源 —— 像蒸馏器这样的夜间维护）用作用域可见的键读取所有范围，并在写入时显式指定范围；维护会话可以通过 `store.scopes` 枚举某个绑定的用户范围（仅限维护：渠道和智能体跳转会话会被拒绝）。这是引擎强制的，不靠循环代码过滤。绑定池的存储（`pool: <name>`）改由租户授权治理，私有存储也可以通过 `scope: agent` 让该智能体的所有用户共享同一份空间（而不是加入租户池）。
 
 #### `tools` —— 能力：`tools`
 
@@ -276,7 +278,7 @@ shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_
 shell.start(cmd, opts?)  -> { id, state: "running", ... }     // 结果会送到收件箱
 shell.status(job_id)     -> job
 shell.cancel(job_id)     -> job
-shell.packages(opts?)    -> { ok, provider, cached, entries }
+shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, effective_packages, verified }
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout 单位为秒
@@ -320,16 +322,16 @@ ssh.write(id, path, content) -> true
 ssh.close(id)                -> true
 ```
 
-**远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
+**远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置（覆盖 `host` 需要绑定的 SSH 方案开启 `allow_host_override: true`）；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
 
 希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
 
 #### `search` —— 能力：`net.search`
 
 ```ts
-search.engines() -> [{ id, name, provider, enabled }]
-search.web(query, opts?) -> { ok, engine, query, results }
-// opts: { engine?, count?, time_range?, categories?, language? }
+search.engines() -> { engines, default }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+// opts: { engine?, count?, time_range? }
 ```
 
 #### `browser` —— 能力：`net.browser`
@@ -338,11 +340,11 @@ search.web(query, opts?) -> { ok, engine, query, results }
 browser.open(opts?) -> { id, url }
 browser.goto(id, url, opts?) -> { url, title, status }
 browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
-browser.press(id, key) / browser.wait_for(id, selector, opts?)
+browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
 browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, bytes, saved? } // save_to -> 会话临时文件
-browser.eval(id, js) -> value
-browser.close(id) -> true
+browser.screenshot(id, opts?) -> { handle, mime, size, saved? } // save_to -> 会话临时文件
+browser.eval(id, expression, arg?) -> { ok, value }
+browser.close(id) -> { ok }
 ```
 
 #### `http` 与 `os` —— 能力：`net.http`
@@ -370,7 +372,7 @@ files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok,
 files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, truncated }
-files.patch(project, path, opts) -> { ok, entry }
+files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // 本轮次范围内的项目
 files.delete(project, path) -> { ok: true }
@@ -380,7 +382,7 @@ files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entr
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
-files.scratch.patch(name, opts) -> { ok, entry }
+files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 

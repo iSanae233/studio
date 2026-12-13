@@ -1,6 +1,6 @@
 # 不重新编译 Go 也能扩展 Sandclave
 
-Sandclave 有四个扩展面。前三个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
+Sandclave 有五个扩展面。前四个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
 
 ## 1. 声明式 HTTP 工具
 
@@ -119,7 +119,7 @@ files: [greeting.ts]
 
 编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
 
-- 新型号厂商走 OpenAI 兼容端点（`provider: openai` + `base_url`）；
+- 新模型厂商走 OpenAI 兼容端点（`provider: openai` + `base_url`）；
 - 新的搜索/API 提供方，用 MCP 或声明式 HTTP 工具；
 - 新聊天平台走 bridge；
 - 共享策略写成 TypeScript/JS 包；
@@ -131,8 +131,9 @@ files: [greeting.ts]
 
 ```yaml
 runtime:
-  users:
+  identity:
     unregistered: reject        # 丢弃未关联的账号，而不是归入服务层级
+  users:
     push_same_tenant: true      # session.push_user 只能发给当前租户
   credentials:
     engine_wide: maintenance    # credential.get() 仅在引擎触发的轮次中可用
@@ -191,6 +192,6 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 | 记忆方案 `recall: plugin:recency` | `memory_recall_handler(query, opts)` | prelude 的 `memory.recall` |
 | 记忆方案 `recall: plugin:semantic` | `memory_semantic_recall_handler(query, opts)` | prelude 的 `memory.recall` |
 | 支持片段 `plugin:token_budget` | `token_budget(messages, budget)` | 循环，需要裁剪提示词时 |
-| `gateway.route` `plugin:per_chat` | `route(msg)` / `loop()` | 路由器（`gateway.route` 处理器，而非智能体会话循环） |
+| `gateway.route` `plugin:per_chat` | `loop()` | 路由器（`gateway.route` 处理器，而非智能体会话循环） |
 
 > **本节以前写的是什么**：它列了 26 个钩子 —— `gateway.ingress`、`loop.before_turn`、`session.migrate`、`shell.before_exec`、`agent.start`、`core.on_reload` 等 —— 还写了类型、签名和默认值，并声称由核心分发。并不存在这样的分发器，定义这些名字的插件从未被调用过。其中两个还点到了内置实现（`shell.before_exec` 对应 `plugin:exec_policy`，`shell.teardown` 对应 `plugin:ttl`），它们被加载进每个会话状态却没有任何调用方；这两个现在都已删除。**本地 Shell 命令只受 `shell.exec` 能力约束，远程 SSH 会话只受 `net.ssh` 能力约束 —— 不存在命令策略过滤器。** 循环崩溃会重启，文件变更会热重载，这才是 `session.resume` 和 `core.on_reload` 当初想要的；需要在两者之间保留状态的循环，请用 `session.state.*`。

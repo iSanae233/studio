@@ -5,8 +5,8 @@
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐
 │  webhook (sync | async)   ghhook (GitHub HMAC)   bridge (HMAC adapter)       │
-│  telegram: polling | webhook | auto     qq / feishu / wecom / discord / slack│
-│  email (IMAP/SMTP)   openai (/v1/chat)  studio (synthetic, playground only)  │
+│  telegram: polling|webhook|auto  qq / onebot11 / onebot12 / feishu / wecom   │
+│  discord / slack / email (IMAP/SMTP)  openai (/v1/chat)  studio (playground) │
 │  media: per-channel allow-list → blob store (fs | s3)   ── one shared httpd ─ │
 └───────────┬──────────────────────────────────────────────────────────────────┘
             │ session.Message{id, from, text, channel, reply_to, attachments}
@@ -36,7 +36,7 @@
             │ op handlers, gated per agent by `capabilities`
             ▼
 ┌─ Capabilities & Drivers ────────────────────────────────────────────────────┐
-│  llm:    sandclave · anthropic · openai · openai-responses · gemini · decide  │
+│  llm:    sandclave · anthropic · openai · responses · gemini · rerank · decide│
 │  memory: sqlite · redis · postgres · volatile · pgvector · qdrant · redisvector│
 │  tools:  tool.def (script) · tools.http · MCP (sandboxed stdio | HTTP)      │
 │  shell:  sandbox (gVisor · microsandbox · remote worker+Nix/nova-nix) · ssh │
@@ -171,10 +171,11 @@ files: { backend: s3, s3: { bucket: sandclave-files, region: eu-west-1 } }
 
 ### 日志平面
 
-引擎的状态有三种形态，形态决定它该放哪儿：
+引擎的状态有两种形态，形态决定它该放哪儿：
 
 - **热路径上需要读来做决策** —— 配额检查和预算刷新在每次调用前都要读的 Token 汇总、文件存储元数据、会话状态、路由状态、Shell 句柄。这些留在事务存储里，求和精确，并且对所有实例立即可见。
 - **写得勤、读得少、按时间过期** —— 消息日志和逐次调用的用量明细。这就是日志平面，也是部署可以换个地方放的部分：`runtime.log_plane.persistence: ./data/log` 把两者都写成换行分隔的 JSON，每个 UTC 日一个文件，并按整天删除来清理。
+
 存储之上的东西一律不变：操作员查看的审计链和资料页上的逐次明细，都来自平面所指的位置；而 `usage_daily` —— 这份不能挪走的汇总 —— 让每一次配额和预算决策都保持精确。在把它指向目录之前，有三条限制值得知道。机器崩溃可能丢掉最后写入的记录，因为它们没有 fsync（消息日志在两个调用点本来就是尽力而为，所以这并没有削弱任何已承诺的东西）。这个目录只属于一个进程。而放在本地文件上的消息日志是*按实例*的，这恰好把审计链本该汇总的东西拆散了 —— 区域单元把消息日志留在共享存储里，校验器也会拒绝在那里用日志平面目录。保留期仍按平面分别设置：`audit.retention_days` 清理消息日志（无论它在哪儿），`usage.retention_days` 清理用量明细，各自报告删了什么。
 
 ### 多活保证了什么

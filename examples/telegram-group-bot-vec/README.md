@@ -17,7 +17,7 @@ prompts/telegram-group-bot.md # 人格与工具使用说明
 ```bash
 cd examples/telegram-group-bot-vec
 cp .env.example .env
-# 编辑 .env，填入 Telegram Bot Token、Sandclave Router 密钥（SANDCLAVE_CLOUD_KEY）、BGE_KEY、Gemini/xAI 搜索密钥及 Cloudflare 凭据
+# 编辑 .env，填入 Telegram Bot Token、Sandclave Router 密钥（SANDCLAVE_CLOUD_KEY）、BGE_KEY、Gemini/xAI 搜索密钥
 set -a; . ./.env; set +a
 /path/to/sandclave validate -config sandclave.yaml
 /path/to/sandclave run -config sandclave.yaml
@@ -58,9 +58,9 @@ bge-m3:
 
 ## 工具
 
-- `builtin:web_search`：支持 `google_search`（默认，需要 `GEMINI_API_KEY`）与 `x_search`（需要 `XAI_API_KEY`）。
-- `builtin:fetch`：读取群友贴出的静态网页；默认拒绝私网/回环/云元数据地址。
-- `builtin:browser`：使用 Cloudflare Browser Rendering 抓取需要 JavaScript 渲染的动态页面，需要 `CLOUDFLARE_ACCOUNT_ID` 与 `CLOUDFLARE_API_TOKEN`。
+- `web_search`：支持 `google_search`（默认，需要 `GEMINI_API_KEY`）与 `x_search`（需要 `XAI_API_KEY`）。
+- `fetch_page`：读取群友贴出的静态网页；默认拒绝私网/回环/云元数据地址。
+- `browse_page`：使用本地 Playwright 无头浏览器抓取需要 JavaScript 渲染的动态页面（在 `sandclave.yaml` 中配置 `browser: { enabled: true }`）。
 
 ## 与 FTS5 版并行
 

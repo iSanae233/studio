@@ -141,7 +141,7 @@ Video sources follow the ecosystem conventions — MiniMax `mm_file://<file_id>`
 
 For gemini, every media part is uploaded to the **Gemini Files API** (resumable upload) and referenced by URI — never inline base64. `data` (base64), `url`, and blob-store `handle` sources all work (urls are downloaded first); repeat uploads of identical bytes are deduped by content hash for the file's 48-hour lifetime, after which Google deletes it automatically. Anthropic/openai also accept `url` sources directly. `llm.stream` returns a standard ES6 iterable (`[Symbol.iterator]`, `next()`, `close()`, `return()`). Iterate it with `for (const delta of llm.stream(messages, opts))`; breaking early triggers `return()`, which closes the underlying stream cleanly (or call `iter.next()` and `iter.close()` manually). It yields text delta strings only — use `llm.chat` for usage and tool calls.
 
-**Multimodal embeddings** follow the Jina convention: `llm.embed` accepts a mixed array of strings and part objects, and batches carrying media serialize each item as a typed doc (`{"text"}`, `{"image"|"video"|"audio"|"pdf": url|base64}`) — the shape used by `jina-embeddings-v5-omni-small` (text, image, video, audio, and PDF in one vector space) and `jina-clip-v2`. Text-only batches stay plain strings, so any OpenAI-compatible `/embeddings` endpoint (OpenAI, Ollama, vLLM, TEI, OpenRouter) sees the exact historical request. Opts: `task` (`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`), `dimensions` (Matryoshka truncation), `merged: true` (fold all inputs into one embedding — a Jina content group; PDFs are single-input only). The Anthropic and Gemini providers have no embeddings API here and fail explicitly. `llm.rerank` requires a `provider: rerank` model entry speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere). `provider: sandclave` also supports `llm.embed` via `embeddings_url`. `llm.embed` is token-metered when the agent declares a budget. The `gemini` provider (Interactions API) is non-streaming: `llm.stream` over it yields the full reply as a single delta.
+**Multimodal embeddings** follow the Jina convention: `llm.embed` accepts a mixed array of strings and part objects, and batches carrying media serialize each item as a typed doc (`{"text"}`, `{"image"|"video"|"audio"|"pdf": url|base64}`) — the shape used by `jina-embeddings-v5-omni-small` (text, image, video, audio, and PDF in one vector space) and `jina-clip-v2`. Text-only batches stay plain strings, so any OpenAI-compatible `/embeddings` endpoint (OpenAI, Ollama, vLLM, TEI, OpenRouter) sees the exact historical request. Opts: `task` (`retrieval.query` | `retrieval.passage` | `text-matching` | `clustering` | `classification`), `dimensions` (Matryoshka truncation), `merged: true` (fold all inputs into one embedding — a Jina content group; PDFs are single-input only). The Anthropic and Gemini providers have no embeddings API here and fail explicitly. `llm.rerank` requires a `provider: rerank` model entry speaking `POST {base_url}/rerank` (TEI, vLLM, Jina, Cohere). `provider: sandclave` also supports `llm.embed` via `{base_url}/embeddings` (defaulting to `bge-m3`). `llm.embed` is token-metered when the agent declares a budget. The `gemini` provider (Interactions API) is non-streaming: `llm.stream` over it yields the full reply as a single delta.
 
 **Thinking content (response side).** Whatever reasoning content a provider sends is surfaced passively on the reply — `reply.thinking` is the human-readable text (empty string when none), `reply.thinking_blocks` the raw provider blocks (Anthropic `{type: "thinking", thinking, signature}` / `redacted_thinking`, Responses reasoning items, Gemini `thought` parts; null/undefined on Chat Completions, where reasoning is a bare string), and `usage.reasoning` counts thinking tokens where the provider reports them separately. Reasoning content presence is a per-provider, per-model-alias runtime property, not a contract: a serving config can bill reasoning tokens while withholding reasoning content from the stream entirely, so `usage.reasoning` is the reliable audit signal and an empty `reply.thinking` is not by itself a malfunction. The engine never asks for reasoning beyond what the thinking level already requests and never stores it — persistence is the loop's choice. For Anthropic multi-round tool use with thinking enabled, pass the blocks back verbatim on the assistant turn: `thinking_blocks: reply.thinking_blocks` (the Messages API rejects the continuation otherwise; other providers ignore the field).
 
@@ -279,7 +279,7 @@ shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_
 shell.start(cmd, opts?)  -> { id, state: "running", ... }     // result arrives in the inbox
 shell.status(job_id)     -> job
 shell.cancel(job_id)     -> job
-shell.packages(opts?)    -> { ok, provider, cached, entries }
+shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, effective_packages, verified }
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout in seconds
@@ -323,16 +323,16 @@ ssh.write(id, path, content) -> true
 ssh.close(id)                -> true
 ```
 
-**Remote SSH handles.** `ssh.spawn` opens a persistent connection to a real remote machine (`host`, `user`, `password` or `key_file`, `workdir`, `env`, `shell_opts`), inheriting defaults from any bound `agents.<name>.ssh` profile unless overridden in `opts`; `ssh.exec`, `ssh.read`, `ssh.write` and `ssh.close` act on it. The connection lives in the instance that dialled it and closes on `ssh.close` or when the session ends. An `ssh.spawn` call may also carry `project` + `ref` and a `volumes: ["x:/dir"]` entry to copy a files snapshot into `/dir` on the remote machine before the handle reports ready, or `scratch_mount` to copy the session's scratch files.
+**Remote SSH handles.** `ssh.spawn` opens a persistent connection to a real remote machine (`host`, `user`, `password` or `key_file`, `workdir`, `env`, `shell_opts`), inheriting defaults from any bound `agents.<name>.ssh` profile unless overridden in `opts` (overriding `host` requires `allow_host_override: true` on the bound SSH profile); `ssh.exec`, `ssh.read`, `ssh.write` and `ssh.close` act on it. The connection lives in the instance that dialled it and closes on `ssh.close` or when the session ends. An `ssh.spawn` call may also carry `project` + `ref` and a `volumes: ["x:/dir"]` entry to copy a files snapshot into `/dir` on the remote machine before the handle reports ready, or `scratch_mount` to copy the session's scratch files.
 
 Loops that want to expose SSH, web search, browser automation, or HTTP fetch to the model declare explicit `tool.def(...)` tools over `ssh.*`, `search.*` (`net.search`), `browser.*` (`net.browser`), or `http.request` (`net.http`), or configure declarative `tools.http` / `mcp` tools. Unified `net` ACLs govern HTTP, Playwright `browser.*`, sandbox shell egress, and SSH at dial/navigation time.
 
 #### `search` — cap: `net.search`
 
 ```ts
-search.engines() -> [{ id, name, provider, enabled }]
-search.web(query, opts?) -> { ok, engine, query, results }
-// opts: { engine?, count?, time_range?, categories?, language? }
+search.engines() -> { engines, default }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+// opts: { engine?, count?, time_range? }
 ```
 
 #### `browser` — cap: `net.browser`
@@ -341,11 +341,11 @@ search.web(query, opts?) -> { ok, engine, query, results }
 browser.open(opts?) -> { id, url }
 browser.goto(id, url, opts?) -> { url, title, status }
 browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
-browser.press(id, key) / browser.wait_for(id, selector, opts?)
+browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
 browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, bytes, saved? } // save_to -> session scratch
-browser.eval(id, js) -> value
-browser.close(id) -> true
+browser.screenshot(id, opts?) -> { handle, mime, size, saved? } // save_to -> session scratch
+browser.eval(id, expression, arg?) -> { ok, value }
+browser.close(id) -> { ok }
 ```
 
 #### `http` and `os` — cap: `net.http`
@@ -373,7 +373,7 @@ files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok,
 files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, truncated }
-files.patch(project, path, opts) -> { ok, entry }
+files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // the projects in this turn's scope
 files.delete(project, path) -> { ok: true }
@@ -383,7 +383,7 @@ files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entr
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
-files.scratch.patch(name, opts) -> { ok, entry }
+files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 

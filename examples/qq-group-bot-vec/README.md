@@ -57,8 +57,8 @@ QQ 开放平台的机器人需要加入群，并具备接收群消息的权限�
 
 ## 工具
 
-- `builtin:web_search`：默认 `doubao` 引擎，需要 `DOUBAO_KEY`。
-- `builtin:fetch`：读取群友贴出的网页；默认拒绝私网/回环/云元数据地址。
+- `web_search`：默认 `doubao` 引擎，需要 `DOUBAO_KEY`。
+- `fetch_page`：读取群友贴出的网页；默认拒绝私网/回环/云元数据地址。
 
 ## 与 FTS5 版并行
 

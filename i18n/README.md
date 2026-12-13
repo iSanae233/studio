@@ -7,7 +7,7 @@ directory per language and one JSON file per namespace:
     zh-Hans/   Simplified Chinese (简体中文)
 
 A key is `<namespace>.<name>` and lives in `<namespace>.json`, so
-`channels.saveFailed` is in `en/channels.json` and `zh-Hans/channels.json`.
+`channels.savedLive` is in `en/channels.json` and `zh-Hans/channels.json`.
 Each file is one flat JSON object of key to message.
 The web app bundles these files (`web/src/i18n`), and the desktop app shows
 the web app; a test fails when the two languages do not hold the same keys

@@ -5,6 +5,15 @@ runtime:
     enabled: true
   credentials:
     enabled: false
+plugins:
+  allow_capabilities:
+    - llm.chat
+    - memory
+    - tools
+    - net.http
+    - net.search
+    - net.browser
+    - session.state
 gateway:
   listen: ":8080"
   channels:
@@ -34,14 +43,16 @@ agents:
       embed_model: bge-m3
     safety: default
     skills:
-      - builtin:fetch
-      - builtin:web_search
-      - builtin:browser
+      - web_search
+      - fetch_page
+      - browse_page
     capabilities:
       - llm.chat
       - memory
       - tools
       - net.http
+      - net.search
+      - net.browser
       - session.state
     budget:
       tokens_per_day: 0
@@ -73,8 +84,7 @@ search:
       api_key: ${XAI_API_KEY}
       timeout: 30s
 browser:
-  account_id: ${CLOUDFLARE_ACCOUNT_ID}
-  api_token: ${CLOUDFLARE_API_TOKEN}
+  enabled: true
 models:
   default:
     provider: sandclave

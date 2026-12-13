@@ -40,7 +40,7 @@ addresses and their zone label. The validator refuses a local blob directory
 backend or SQLite `runtime.cells.persistence`, a log-plane directory, a cell
 with no shared admin token or named operators, a `remote` sandbox without
 `runtime.sandbox.signing_key`, `media.temp_url.enabled` without `secret`, and
-Telegram channels or `telegram_manager` in webhook mode without a webhook secret.
+Telegram channels or `runtime.cells.telegram_manager` in webhook mode without a webhook secret.
 
 The cell's Redis is one region-wide cluster: sessions move between AZs within
 the cell, so Redis locality is `region`. A durable conversation store must not

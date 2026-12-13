@@ -128,7 +128,7 @@ What happens around `loop()`:
 | `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | yields across the Go bridge; resumes with the result |
 | `log.*`, `agent.info`, `agent.config`, `tools.list`, `os.env`, `search.engines`, `openai.request`, `json.*` | fast host calls; no pool offload needed |
 | `loop()` returns | the loop is **restarted** immediately (a finished loop is not an exited session) |
-| an unhandled JS error escapes `loop()` | the loop crashes and restarts with exponential backoff (`1s` to `60s`), halting if 5 crashes occur within 60s |
+| an unhandled JS error escapes `loop()` | the loop crashes and restarts with exponential backoff (`1s` to `60s`), pausing for a 60s cooldown (or until hot reload) if 5 crashes occur within 60s |
 | `session.exit()` | the session ends; the VM is torn down; timers/requests are reaped |
 | `session.skip(reason?)` | skips replying without ending the session; records an `ignored` entry (`turn.skip` trace) visible in Event Center |
 
@@ -258,7 +258,7 @@ requires the identity layer and a bare UUID (the prelude adds `user:`).
 
 ## 4. State and persistence
 
-There are four places state can live. Pick the smallest one that survives the
+There are four persistent places state can live, plus turn-local JS variables. Pick the smallest one that survives the
 thing you need to survive.
 
 | Mechanism | Scope | Survives hot reload | Survives restart | Multi-instance | Use for |
@@ -392,7 +392,7 @@ into an undefined-property error.
 
 Defaults when an agent omits `capabilities`: `llm.chat`, `memory`, `tools`,
 `agent.send`, `net.http`, `users`. Declare `net.search`, `net.browser`, `net.mail`, `shell.exec`,
-`net.ssh`, `files`, `session.state` and `channel.push` explicitly.
+`net.ssh`, `files`, `session.state`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
 
 Not gated by this table:
 
@@ -419,6 +419,8 @@ All signatures below are the prelude's. Failures throw an `Error`; use
 session.inbox() -> Message                  // parks
 session.send(text, opts?)                   // reply to the active message
 session.send(text, { attachments: parts })
+session.reply(t)                            // structured reply
+session.send_delta(text)                    // streaming delta
 session.push(channel, reply_to, text, opts?) // cap: channel.push
 session.push_user(uuid, text)                // cap: channel.push; identity layer
 session.skip(reason?)                        // skip replying cleanly; records reason in Event Center
@@ -517,6 +519,7 @@ llm.chat(messages, opts?) -> {
 }
 llm.stream(messages, opts?) -> Iterable<string>
 llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+openai.request() -> { model, messages, tools, ... } // raw OpenAI channel payload
 llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }
 llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
@@ -621,9 +624,10 @@ shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, tim
                                  truncated, changed, deleted, conflicts, skipped }
 shell.start(command, opts?) -> { id, state: "running" }   // result arrives in the inbox
 shell.status(job_id) / shell.cancel(job_id)
-shell.packages(opts?)       -> { ok, provider, cached, entries }
+shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, effective_packages, verified }
 
 // opts: { project, environment, packages, workdir, env, timeout } // timeout in seconds
+// shell.packages opts: { action?, packages?, project?, verify?, translate_apt? }
 ```
 
 Each call is one command in one sandbox on one project from the files store.
@@ -692,7 +696,7 @@ files.put(project, path, text | { data: base64, handle: "media:...", mime: "..."
 files.meta(project, path) -> { ok, entry }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, truncated }
-files.patch(project, path, opts) -> { ok, entry }
+files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.delete(project, path) -> { ok: true }
 files.projects() -> string[]
@@ -703,7 +707,7 @@ files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." 
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
-files.scratch.patch(name, opts) -> { ok, entry }
+files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 
@@ -761,6 +765,27 @@ Everything crossing the bridge is JSON-encoded. Consequences:
 - `undefined` properties are omitted, while `undefined` array slots and
   `NaN`/`±Infinity` encode as `null`;
 - `json.decode` requires a string and throws on malformed input.
+
+### 6.15 `search`
+
+```ts
+search.engines() -> { engines, default }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+// opts: { engine?, count?, time_range? }
+```
+
+### 6.16 `browser`
+
+```ts
+browser.open(opts?) -> { id, url }
+browser.goto(id, url, opts?) -> { url, title, status }
+browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
+browser.content(id, opts?) -> { html, text, url, title }
+browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
+browser.eval(id, expression, arg?) -> { ok, value }
+browser.close(id) -> { ok }
+```
 
 ---
 
@@ -941,7 +966,7 @@ try {
 }
 ```
 
-An uncaught error crashes the loop and it restarts with exponential backoff (`1s` to `60s`, halting after 5 crashes in 60s); a user-facing
+An uncaught error crashes the loop and it restarts with exponential backoff (`1s` to `60s`, pausing for a 60s cooldown or until hot reload after 5 crashes in 60s); a user-facing
 error is almost always better than a crash loop.
 
 ### Retry with backoff
@@ -1017,7 +1042,7 @@ const reply = llm.chat(messages, { model: info.model });
 ### In Studio
 
 1. Start the runtime and connect Studio (`runtime.studio.enabled`, default on).
-2. Edit the loop in the builder and press **Validate** — it checks the prelude
+2. Edit the loop in **Projects** (and configure agent settings/instructions in **Builder**), then press **Validate** — it checks the prelude
    directive, strips TypeScript annotations, compiles the chunk, and validates
    the agent definition.
 3. **Apply** and open the playground. Each turn streams a trace:
@@ -1082,8 +1107,8 @@ Every starter under `examples/` uses the current prelude version and passes `san
   objects `{}` preserve distinct JSON types, while functions, symbols, and
   cyclic objects cannot cross the bridge.
 - **Capabilities are enforced, not advisory.** A withheld op throws a refusal
-  naming the capability; declare `files`, `net.mail`, `shell.exec`, `net.ssh`,
-  `session.state` and `channel.push` explicitly.
+  naming the capability; declare `files`, `net.search`, `net.browser`, `net.mail`, `shell.exec`, `net.ssh`,
+  `session.state`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
 - **Hooks.** The engine dispatches only `safety.script_filters`,
   `safety.ingress`, `safety.egress`, and `gateway.route` directly; everything
   else inside a session VM is a global convention called by the prelude or your
@@ -1101,7 +1126,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
 |---|---|---|---|
 | `session.inbox` | — | parks | the mail loop |
 | `session.send` | — | yes | reply to the active message; safety + journal |
-| `session.reply` / `send_delta` | — | yes/inline | structured reply / streaming delta |
+| `session.reply` / `send_delta` | — | yes | structured reply / streaming delta |
 | `session.push` / `push_user` | `channel.push` | yes | proactive egress |
 | `session.exit` | — | no | ends the session |
 | `session.skip` | — | inline | skips reply and logs reason |
@@ -1110,7 +1135,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `time.sleep` | — | yields | idle, not blocking |
 | `agent.info` / `config` | — | inline | identity and profile |
 | `agent.send` | `agent.send` | yes | `can_contact` |
-| `agent.reply` / `agent.list` | — | yes/inline | request ownership / contact-scoped |
+| `agent.reply` / `agent.list` | — | yes | request ownership / contact-scoped |
 | `agent.request` | `agent.request` | yes | seconds |
 | `agent.spawn` | `agent.spawn` | yes | spawn template |
 | `scheduler.*` | — | yes | session timers |
@@ -1223,6 +1248,4 @@ different policy, but the engine-side validation is not optional.
 - [Script plugin development](loops-reference.md) — the
   embedded docs' API tables and multimodal matrix.
 - [`examples/`](https://github.com/sandclave/studio/tree/main/examples) — complete starter bot deployments.
-- [`sandclave.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.yaml) — the example deployment (the repo
-  gitignores this file because it is the local instance config; the tracked
-  example pieces live under `examples/`).
+- [`sandclave.example.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.example.yaml) — the annotated example configuration in the runtime repo (the tracked starter deployments live under `examples/`).

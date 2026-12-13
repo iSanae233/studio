@@ -103,7 +103,7 @@ return json.decode(resp);
 | `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | 跨 Go 桥让出，拿到结果后恢复 |
 | `log.*`、`agent.info`、`agent.config`、`tools.list`、`os.env`、`search.engines`、`openai.request`、`json.*` | 快速的宿主调用，不需要卸载到工作池 |
 | `loop()` 返回 | 循环**立刻重启**（跑完的循环不等于退出的会话） |
-| 未捕获的 JS 错误逃出 `loop()` | 循环崩溃并按指数退避（`1s` 到 `60s`）重启；60 秒内崩溃 5 次则中止会话 |
+| 未捕获的 JS 错误逃出 `loop()` | 循环崩溃并按指数退避（`1s` 到 `60s`）重启；60 秒内崩溃 5 次则暂停 60s 冷却（或等待热重载） |
 | `session.exit()` | 会话结束；VM 被销毁；计时器和请求被回收 |
 | `session.skip(reason?)` | 跳过本轮回复但不结束会话；记录一条 `ignored` 审计和 `turn.skip` 追踪，可在事件中心查看 |
 
@@ -205,7 +205,7 @@ session.push_user(uuid, text);                   // 按身份 uuid 发送；能�
 
 ## 4. 状态与持久化
 
-状态有四个地方可以放。挑能熬过你需要的那个事件的最小一个。
+状态有四个持久化位置，外加单轮局部 JS 变量。挑能熬过你需要的那个事件的最小一个。
 
 | 机制 | 作用域 | 熬过热重载 | 熬过重启 | 多实例 | 适用 |
 |---|---|---|---|---|---|
@@ -314,7 +314,7 @@ files.scratch.list();
 | `users` | `user.current`、`user.usage`、`user.has_credential`、`user.get`、`user.list` |
 | `channel.push` | `session.push`、`session.push_user` |
 
-智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state` 和 `channel.push` 必须显式声明。
+智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` 必须显式声明。
 
 不受此表门控的：
 
@@ -336,6 +336,8 @@ files.scratch.list();
 session.inbox() -> Message                  // 挂起
 session.send(text, opts?)                   // 回复当前活跃的消息
 session.send(text, { attachments: parts })
+session.reply(t)                            // 结构化回复
+session.send_delta(text)                    // 流式增量
 session.push(channel, reply_to, text, opts?) // 能力：channel.push
 session.push_user(uuid, text)                // 能力：channel.push；需要身份层
 session.skip(reason?)                        // 干净地跳过回复；在事件中心记录原因
@@ -411,6 +413,7 @@ llm.chat(messages, opts?) -> {
 }
 llm.stream(messages, opts?) -> Iterable<string>
 llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+openai.request() -> { model, messages, tools, ... } // 原始 OpenAI 渠道载荷
 llm.decide(input, questions, opts?) -> { answers, usage, model }
 llm.embed(inputs, opts?) -> { vectors, usage }
 llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
@@ -488,9 +491,10 @@ shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, tim
                                  truncated, changed, deleted, conflicts, skipped }
 shell.start(command, opts?) -> { id, state: "running" }   // 结果会投递到收件箱
 shell.status(job_id) / shell.cancel(job_id)
-shell.packages(opts?)       -> { ok, provider, cached, entries }
+shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, effective_packages, verified }
 
 // opts: { project, environment, packages, workdir, env, timeout } // timeout 以秒为单位
+// shell.packages opts: { action?, packages?, project?, verify?, translate_apt? }
 ```
 
 每次调用都是文件存储里某个项目上、某个沙箱里的一条命令。命令在项目里写的东西结束时会被存下；别的一概活不到下一次调用，而下一次调用可以在任何实例上跑。非零退出码是结果；跑不起来的作业会抛错。远程 SSH 连接改用 `ssh.spawn`、`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close`（需要 `net.ssh`）。完整规则见脚本插件开发参考。
@@ -547,7 +551,7 @@ files.put(project, path, text | { data: base64, handle: "media:...", mime: "..."
 files.meta(project, path) -> { ok, entry }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, truncated }
-files.patch(project, path, opts) -> { ok, entry }
+files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.delete(project, path) -> { ok: true }
 files.projects() -> string[]
@@ -558,7 +562,7 @@ files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." 
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
-files.scratch.patch(name, opts) -> { ok, entry }
+files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 
@@ -607,6 +611,27 @@ json.decode(text) -> value
 - 函数、symbol 和循环引用对象过不去；
 - `undefined` 属性被省略，而 `undefined` 的数组槽位和 `NaN`/`±Infinity` 编码成 `null`；
 - `json.decode` 要求字符串，格式有误时抛错。
+
+### 6.15 `search`
+
+```ts
+search.engines() -> { engines, default }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+// opts: { engine?, count?, time_range? }
+```
+
+### 6.16 `browser`
+
+```ts
+browser.open(opts?) -> { id, url }
+browser.goto(id, url, opts?) -> { url, title, status }
+browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
+browser.content(id, opts?) -> { html, text, url, title }
+browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
+browser.eval(id, expression, arg?) -> { ok, value }
+browser.close(id) -> { ok }
+```
 
 ---
 
@@ -765,7 +790,7 @@ try {
 }
 ```
 
-未捕获的错误会让循环崩溃，并按指数退避（`1s` 到 `60s`）重启，60 秒内崩溃 5 次则中止；给用户看的错误几乎总比崩溃循环好。
+未捕获的错误会让循环崩溃，并按指数退避（`1s` 到 `60s`）重启，60 秒内崩溃 5 次则暂停 60s 冷却（或等待热重载）；给用户看的错误几乎总比崩溃循环好。
 
 ### 带退避的重试
 
@@ -824,7 +849,7 @@ const reply = llm.chat(messages, { model: info.model });
 ### 在 Studio 里
 
 1. 启动运行时并连接 Studio（`runtime.studio.enabled`，默认开启）。
-2. 在构建器里编辑循环，按 **校验** —— 它会检查 prelude 指令、剥掉 TypeScript 注解、编译代码块，并校验智能体定义。
+2. 在**项目工作台**里编辑循环（并在**构建器**里配置智能体设置与指令），按 **校验** —— 它会检查 prelude 指令、剥掉 TypeScript 注解、编译代码块，并校验智能体定义。
 3. **应用** 后打开演练场。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误。
 4. 设置 `runtime.studio.trace_payloads: true` 可以把提示词和回复文本捕获进追踪（默认关闭）。
 
@@ -862,7 +887,7 @@ const reply = llm.chat(messages, { model: info.model });
 - **作用域由引擎侧强制执行。** `store.scopes` 和 `user.get/list` 仅限维护；渠道轮次会被拒绝。
 - **`os` 不是完整的 Node `os` 库。** 只有 `os.env`、`os.time` 和 `os.date`，全部 UTC。没有 `require`、`fs`、`process`、`fetch`、`setTimeout`，也没有套接字库。
 - **过桥的值都做 JSON 编码。** 空数组 `[]` 和空对象 `{}` 保留各自的 JSON 类型，而函数、symbol 和循环引用对象过不了桥。
-- **能力是被强制执行的，不是建议。** 被收回的操作会抛出点名能力的拒绝；`files`、`net.mail`、`shell.exec`、`net.ssh`、`session.state` 和 `channel.push` 要显式声明。
+- **能力是被强制执行的，不是建议。** 被收回的操作会抛出点名能力的拒绝；`files`、`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` 要显式声明。
 - **钩子。** 引擎只直接分发 `safety.script_filters`、`safety.ingress`、`safety.egress` 和 `gateway.route`；会话 VM 里其他一切都是全局约定，由 prelude 或你的循环按名字调用（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
 - **`scheduler.cron` 是个子集。** 日/月/星期的排期请用 `every`/`after` 或引擎触发器。
 - **`http.request` 在拨号器里拒绝私有目的地**（包括重定向跳转），除非部署设了 `net.http.allow_private`。
@@ -873,9 +898,9 @@ const reply = llm.chat(messages, { model: info.model });
 
 | 操作 | 能力 | 阻塞 | 说明 |
 |---|---|---|---|
-| `session.inbox` | — | 挂起 | 邮件循环 |
+| `session.inbox` | — | 挂起 | 收件箱循环 |
 | `session.send` | — | 是 | 回复活跃消息；安全 + 日志 |
-| `session.reply` / `send_delta` | — | 是/内联 | 结构化回复 / 流式增量 |
+| `session.reply` / `send_delta` | — | 是 | 结构化回复 / 流式增量 |
 | `session.push` / `push_user` | `channel.push` | 是 | 主动出站 |
 | `session.exit` | — | 否 | 结束会话 |
 | `session.skip` | — | 内联 | 跳过回复并记录原因 |
@@ -884,7 +909,7 @@ const reply = llm.chat(messages, { model: info.model });
 | `time.sleep` | — | 让出 | 空闲，不阻塞 |
 | `agent.info` / `config` | — | 内联 | 身份与方案 |
 | `agent.send` | `agent.send` | 是 | `can_contact` |
-| `agent.reply` / `agent.list` | — | 是/内联 | 请求归属 / 按联系范围 |
+| `agent.reply` / `agent.list` | — | 是 | 请求归属 / 按联系范围 |
 | `agent.request` | `agent.request` | 是 | 秒 |
 | `agent.spawn` | `agent.spawn` | 是 | 派生模板 |
 | `scheduler.*` | — | 是 | 会话计时器 |
@@ -970,4 +995,4 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 - [完整配置参考](configuration.md) —— 智能体、记忆、能力、触发器、MCP、渠道。
 - [脚本插件开发](loops-reference.md) —— 内置文档里的 API 表和模态支持矩阵。
 - [`examples/`](https://github.com/sandclave/studio/tree/main/examples) —— 完整的起始机器人部署示例。
-- [`sandclave.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.yaml) —— 示例部署（仓库把这个文件 gitignore 掉了，因为它是本地实例配置；纳入版本管理的示例部件在 `examples/` 下）。
+- [`sandclave.example.yaml`](https://github.com/sandclave/sandclave/blob/main/sandclave.example.yaml) —— 运行时仓库中的带注释示例配置（纳入版本管理的起始部署示例位于 `examples/` 下）。

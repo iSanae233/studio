@@ -4,7 +4,7 @@
 
 ## 它是什么
 
-Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具、能执行 Shell 命令、能调度后台任务、能与其他智能体对话，也能通过 Webhook、`ghhook`、`bridge`、Telegram、QQ、飞书/Lark、企业微信、Discord、Slack、邮件以及 OpenAI 兼容客户端为用户提供服务。每个智能体都在 YAML 中声明式定义；默认行为之外的一切都来自可热重载的 TypeScript/JS 插件，这些插件挂接在核心暴露的版本化接口上。
+Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具、能执行 Shell 命令、能调度后台任务、能与其他智能体对话，也能通过 Webhook、`ghhook`、`bridge`、Telegram、QQ、OneBot v11/v12、飞书/Lark、企业微信、Discord、Slack、邮件以及 OpenAI 兼容客户端为用户提供服务。每个智能体都在 YAML 中声明式定义；默认行为之外的一切都来自可热重载的 TypeScript/JS 插件，这些插件挂接在核心暴露的版本化接口上。
 
 ## 设计原则
 
@@ -28,7 +28,7 @@ Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具�
 - **核心与并发**：每个会话一个 actor（`CGO_ENABLED=0`），基于 `wazero` 运行的 `QuickJS-NG` 脚本循环、定时触发器、预算与安全过滤器以及指标收集。
 - **存储与向量检索**：支持 SQLite、Redis 和 PostgreSQL 键值/文档存储与内存易失存储；向量检索支持 pgvector、Qdrant、Redis Stack/RediSearch、PostgreSQL (`vector`) 与 SQLite。
 - **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions、决策模型提供商（`openai-decisions`、`gemini-decisions`、`systemone`，供 `llm.decide()` 使用）与 `rerank`；支持 MCP（沙箱化 stdio / Streamable HTTP）、声明式 HTTP 工具、脚本工具（`tool.def`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力与声明式 Nix 包管理（`shell.packages()`，Windows 原生 `nova-nix`）。
-- **渠道与接入**：支持 Webhook（同步/异步）、GitHub Webhook（`ghhook`）、Telegram、QQ 机器人、飞书/Lark、企业微信、Discord、Slack、邮件（IMAP/SMTP）、`openai` 与 HMAC 签名的 `bridge` 适配器，共享同一监听端口。
+- **渠道与接入**：支持 Webhook（同步/异步）、GitHub Webhook（`ghhook`）、Telegram、QQ 机器人、OneBot v11/v12（`onebot11`、`onebot12`）、飞书/Lark、企业微信、Discord、Slack、邮件（IMAP/SMTP）、`openai` 与 HMAC 签名的 `bridge` 适配器，共享同一监听端口。
 - **运维与多租户**：统一的媒体与文件快照存储、身份与用户配额层、租户共享记忆池、加密凭据存储、仅追加日志平面、带单作业隔离网络栈的分布式远程沙箱执行节点（`sandclave worker`）、区域集群模式以及无头 Studio 管理 API（`/admin/api/`）。
 
 ## 安装指南
@@ -154,10 +154,10 @@ Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tre
 
 | 场景 | 展示内容 |
 | --- | --- |
-| [`qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts) | QQ 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
-| [`qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec) | QQ 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch` |
-| [`telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts) | Telegram 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
-| [`telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec) | Telegram 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch` 与 `browser` |
+| [`qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts) | QQ 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch_page` |
+| [`qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec) | QQ 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、豆包搜索与 `fetch_page` |
+| [`telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts) | Telegram 群聊机器人（FTS5）：SQLite FTS5 关键词召回（`plugin:recency`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch_page` 与 `browse_page` |
+| [`telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec) | Telegram 群聊机器人（Embedding）：`bge-m3` SQLite 向量语义召回（`plugin:semantic`）、分群共享上下文、主动 `[NO_REPLY]` 参与、Google/X 搜索、`fetch_page` 与 `browse_page` |
 
 ```
 ./sandclave validate -config examples/qq-group-bot-fts/sandclave.yaml

@@ -5,6 +5,14 @@ runtime:
     enabled: true
   credentials:
     enabled: false
+plugins:
+  allow_capabilities:
+    - llm.chat
+    - memory
+    - tools
+    - net.http
+    - net.search
+    - session.state
 gateway:
   listen: ":8080"
   channels:
@@ -41,13 +49,14 @@ agents:
       embed_model: bge-m3
     safety: default
     skills:
-      - builtin:fetch
-      - builtin:web_search
+      - web_search
+      - fetch_page
     capabilities:
       - llm.chat
       - memory
       - tools
       - net.http
+      - net.search
       - session.state
     budget:
       tokens_per_day: 0
