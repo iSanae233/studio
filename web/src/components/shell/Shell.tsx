@@ -1,7 +1,8 @@
 // The shell: a command bar (where am I, jump anywhere, which runtime), a
 // compact rail, and a status bar with the runtime's identity. In the desktop
 // app on Windows and Linux the command bar is also the window's title bar.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpCircle, BookOpen, Check, ChevronDown, ExternalLink, Keyboard, Lock, LogOut, Moon, PanelLeft, Plus, RotateCw, Search, ShieldAlert, Settings, Sun, X } from 'lucide-react'
 import { Dot, IconButton, Kbd, Logo, StatusChip, cx } from '@/components/ui'
@@ -61,17 +62,44 @@ function useBreadcrumb(): Crumb[] {
 
 function ConnectionMenu() {
   const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const profiles = useConnections((s) => s.profiles)
   const active = useConnections((s) => s.active)
   const online = useSession((s) => s.online)
   const client = useSession((s) => s.client)
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null)
+      return
+    }
+    const update = () => {
+      const el = ref.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const width = Math.min(320, window.innerWidth - 16)
+      const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+      const top = Math.round(rect.bottom + 6)
+      const maxHeight = Math.max(160, Math.floor(window.innerHeight - top - 8))
+      setPos({ top, left, width, maxHeight })
+    }
+    update()
+    window.addEventListener('resize', update)
+    window.addEventListener('scroll', update, true)
+    return () => {
+      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', update, true)
+    }
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (!ref.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
@@ -114,58 +142,72 @@ function ConnectionMenu() {
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-faint" />
       </button>
-      {open && (
-        <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-80 max-w-[calc(100vw-1rem)] animate-pop-in rounded-card border border-line bg-float p-1 shadow-float">
-          <div className="px-2 pb-1 pt-1.5 text-xs font-medium text-faint">{t('shell.connections')}</div>
-          {profiles.length === 0 && <div className="px-2 py-1.5 text-xs text-muted">{t('shell.noConnections')}</div>}
-          {profiles.map((p) => (
-            <button key={p.name} type="button" role="menuitem" className={item} onClick={() => switchTo(p.name)}>
-              <Dot tone={p.name === active ? 'success' : 'neutral'} />
-              <span className="min-w-0 flex-1">
-                <span className={cx('block truncate', p.name === active && 'font-semibold')}>{p.name}</span>
-                <span className="block truncate font-mono text-xs text-muted">
-                  {p.viaProxy ? t('shell.urlViaProxy', { url: p.url }) : p.url}
+      {open &&
+        pos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{
+              position: 'fixed',
+              top: pos.top,
+              left: pos.left,
+              width: pos.width,
+              maxHeight: pos.maxHeight,
+            }}
+            className="z-[60] animate-pop-in overflow-y-auto rounded-card border border-line bg-float p-1 shadow-float"
+          >
+            <div className="px-2 pb-1 pt-1.5 text-xs font-medium text-faint">{t('shell.connections')}</div>
+            {profiles.length === 0 && <div className="px-2 py-1.5 text-xs text-muted">{t('shell.noConnections')}</div>}
+            {profiles.map((p) => (
+              <button key={p.name} type="button" role="menuitem" className={item} onClick={() => switchTo(p.name)}>
+                <Dot tone={p.name === active ? 'success' : 'neutral'} />
+                <span className="min-w-0 flex-1">
+                  <span className={cx('block truncate', p.name === active && 'font-semibold')}>{p.name}</span>
+                  <span className="block truncate font-mono text-xs text-muted">
+                    {p.viaProxy ? t('shell.urlViaProxy', { url: p.url }) : p.url}
+                  </span>
                 </span>
-              </span>
-              {p.name === active && <Check className="size-3.5 text-success" />}
+                {p.name === active && <Check className="size-3.5 text-success" />}
+              </button>
+            ))}
+            <div className="my-1 border-t border-line" />
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen(false)
+                void confirmDiscardIfDirty().then((ok) => {
+                  if (!ok) return
+                  // Keep the saved profiles; only the active mirror is cleared so
+                  // the welcome screen starts blank.
+                  useConnections.getState().clearActive()
+                  useSession.getState().disconnect()
+                })
+              }}
+            >
+              <Plus className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.useAnotherConnection')}</span>
             </button>
-          ))}
-          <div className="my-1 border-t border-line" />
-          <button
-            type="button"
-            role="menuitem"
-            className={item}
-            onClick={() => {
-              setOpen(false)
-              void confirmDiscardIfDirty().then((ok) => {
-                if (!ok) return
-                // Keep the saved profiles; only the active mirror is cleared so
-                // the welcome screen starts blank.
-                useConnections.getState().clearActive()
-                useSession.getState().disconnect()
-              })
-            }}
-          >
-            <Plus className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.useAnotherConnection')}</span>
-          </button>
-          <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/settings') }}>
-            <Settings className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.connectionSettings')}</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={item}
-            onClick={() => {
-              setOpen(false)
-              void confirmDiscardIfDirty().then((ok) => {
-                if (ok) useSession.getState().lock()
-              })
-            }}
-          >
-            <Lock className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.lockForgetToken')}</span>
-          </button>
-        </div>
-      )}
+            <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/settings') }}>
+              <Settings className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.connectionSettings')}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen(false)
+                void confirmDiscardIfDirty().then((ok) => {
+                  if (ok) useSession.getState().lock()
+                })
+              }}
+            >
+              <Lock className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.lockForgetToken')}</span>
+            </button>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
@@ -189,7 +231,7 @@ function TopBar() {
   const drag = useWindowDrag()
   return (
     <header className="shrink-0 border-b border-line bg-float" {...drag}>
-      <div className={cx('flex h-11 min-w-0 items-center gap-2 overflow-hidden pl-2.5', frameless ? 'pr-0' : 'pr-3')}>
+      <div className={cx('flex h-11 min-w-0 items-center gap-2 pl-2.5', frameless ? 'pr-0' : 'pr-3')}>
         <button
           type="button"
           onClick={toggleRail}
