@@ -143,6 +143,10 @@ export function MultiSelect({
   useEffect(() => {
     if (!open) return
     const onWin = () => updatePos()
+    const onScroll = (e: Event) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return
+      updatePos()
+    }
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null
       if (!target) return
@@ -151,11 +155,11 @@ export function MultiSelect({
       setQuery('')
     }
     window.addEventListener('resize', onWin)
-    window.addEventListener('scroll', onWin, true)
+    window.addEventListener('scroll', onScroll, true)
     document.addEventListener('mousedown', onMouseDown)
     return () => {
       window.removeEventListener('resize', onWin)
-      window.removeEventListener('scroll', onWin, true)
+      window.removeEventListener('scroll', onScroll, true)
       document.removeEventListener('mousedown', onMouseDown)
     }
   }, [open, updatePos])
@@ -278,7 +282,7 @@ export function MultiSelect({
           }}
           className="ml-auto shrink-0 px-0.5 text-faint hover:text-muted"
         >
-          <ChevronDown className="size-3.5" />
+          <ChevronDown className={`size-3.5 transition-transform duration-150 ${open ? 'rotate-180 text-muted' : ''}`} />
         </button>
       </div>
 
@@ -296,7 +300,7 @@ export function MultiSelect({
               width: menuPos.width,
               maxHeight: menuPos.maxHeight,
             }}
-            className="z-[60] overflow-y-auto rounded-ctl border border-line bg-surface p-1 shadow-float"
+            className="z-[60] animate-pop-in overflow-y-auto rounded-card border border-line bg-float p-1 shadow-float"
           >
             {filtered.map((opt) => {
               const checked = selectedSet.has(opt.value)
@@ -307,8 +311,8 @@ export function MultiSelect({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleValue(opt.value)}
                   className={
-                    'flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs transition-colors ' +
-                    (checked ? 'bg-accent/10 text-text' : 'text-text hover:bg-hover')
+                    'flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors ' +
+                    (checked ? 'bg-tone-accent/70 text-text' : 'text-text hover:bg-hover')
                   }
                 >
                   <span

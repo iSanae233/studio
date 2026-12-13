@@ -14,12 +14,9 @@ import {
   type InputHTMLAttributes,
   type ReactElement,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
-import clsx, { type ClassValue } from 'clsx'
-import { extendTailwindMerge } from 'tailwind-merge'
 import { Check, ChevronDown, Copy, Info, Loader2, RotateCw, Search, X, type LucideIcon } from 'lucide-react'
 import { featureOff, errorMessage } from '@/api/client'
 import { copyText, humanCount } from '@/lib/format'
@@ -27,22 +24,12 @@ import { toast, type Tone } from '@/state/ui'
 import { t } from '@/i18n'
 import sandclaveSquareUrl from '../../../../assets/sandclave-square.svg'
 import sandclaveBannerRaw from '../../../../assets/sandclave-banner.svg?raw'
+import { CONTROL, cx } from './control'
+import { Select, ComboInput, type Option, type SelectProps, type ComboOption, type ComboInputProps } from './Select'
 
+export { cx }
+export { Select, ComboInput, type Option, type SelectProps, type ComboOption, type ComboInputProps }
 export type { Tone }
-
-// The theme's own radius, shadow and type-scale names, so a caller's override
-// of them merges like any built-in utility.
-const merge = extendTailwindMerge({
-  extend: { theme: { radius: ['card', 'ctl'], shadow: ['float'], text: ['md'] } },
-})
-
-/**
- * Joins class names; when two utilities set the same property the later one
- * wins, so a caller's className reliably overrides a component's default.
- */
-export function cx(...v: ClassValue[]): string {
-  return merge(clsx(v))
-}
 
 // ---- tones ------------------------------------------------------------------
 
@@ -281,10 +268,6 @@ export function CopyButton({ text, what: whatProp, size = 'sm', className }: { t
 
 // ---- form controls ----------------------------------------------------------
 
-const CONTROL =
-  'h-[30px] w-full rounded-ctl border border-line bg-bg px-2.5 text-base text-text placeholder:text-faint transition-colors duration-100 ' +
-  'hover:border-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-55 disabled:hover:border-line'
-
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   mono?: boolean
   invalid?: boolean
@@ -327,63 +310,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
     />
   )
 })
-
-export type Option = string | { value: string; label: string; disabled?: boolean }
-
-export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange' | 'value'> {
-  value: string
-  onChange: (value: string) => void
-  options: Option[]
-  /** Shown as a first, empty option (e.g. "deployment default"). */
-  placeholder?: string
-  mono?: boolean
-}
-
-export function Select({ value, onChange, options, placeholder, mono, className, ...rest }: SelectProps) {
-  return (
-    <div className={cx('relative', className)}>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={cx(CONTROL, 'cursor-pointer appearance-none pr-8', mono && 'font-mono text-xs', value === '' && placeholder && 'text-faint')}
-        {...rest}
-      >
-        {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((o) => {
-          const opt = typeof o === 'string' ? { value: o, label: o } : o
-          return (
-            <option key={opt.value} value={opt.value} disabled={opt.disabled}>
-              {opt.label}
-            </option>
-          )
-        })}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
-    </div>
-  )
-}
-
-/** A text input that suggests from a list but accepts anything (ids, uuids). */
-export type ComboOption = string | { value: string; label?: string }
-
-export function ComboInput({
-  options,
-  ...rest
-}: InputProps & { options: ReadonlyArray<ComboOption> }) {
-  const id = useId()
-  return (
-    <>
-      <Input list={id} {...rest} />
-      <datalist id={id}>
-        {options.map((o) => {
-          const val = typeof o === 'string' ? o : o.value
-          const lbl = typeof o === 'string' ? undefined : o.label
-          return <option key={val} value={val} label={lbl} />
-        })}
-      </datalist>
-    </>
-  )
-}
 
 export function Checkbox({
   checked,
@@ -1193,7 +1119,7 @@ export function Modal({
       if (inCM && (inCM.querySelector('.cm-tooltip') || inCM.querySelector('.cm-panel'))) {
         return
       }
-      if (document.querySelector('[data-multiselect-open]')) return
+      if (document.querySelector('[data-multiselect-open], [data-dropdown-open]')) return
       e.stopImmediatePropagation()
       if (dismissableRef.current) onCloseRef.current()
     }
