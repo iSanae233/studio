@@ -153,16 +153,31 @@ A dirty Projects tab, Builder, Plugins, or Config editor marks its title with
 inside the app (the rail, the palette, a shortcut, a link, the browser's Back
 button) waits for a "Discard changes?" answer.
 
+In Projects, closing the last tab for an edited bundle asks before discarding
+its changes. Refresh updates lists. **Reload active draft** fetches the active
+agent or package file again. **Save all** lists the targets for multi-item
+batches. An agent can be live even when persistence fails. Resolve the warning
+and save again before leaving. Updated host runtimes provide a bundle revision
+for conflict detection. Earlier runtimes retain their timestamp checks.
+
+In Playground, **Pin** compares the latest turn. A generated Replay scenario
+is a draft. Review missing inputs, inferred matches and tool mocks before
+running it. The scenario's explicit agent takes precedence over the chat
+selection. On narrow layouts use **Threads**, **Inspect** and **Chat** to
+switch panes.
+
 ## Keyboard
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl/⌘+K` (or `Ctrl/⌘+Shift+P`) | Go to: screens, agents and actions |
-| `Alt+1` … `Alt+9` | Overview, Projects, Agents, Playground, Channels, Configuration, Access & Tenancy, Event Center, Logs |
+| `Alt+1` … `Alt+9` | Overview, Projects, Playground, Channels, Configuration, Access & Tenancy, Event Center, Usage, Logs |
 | `Alt+N` | New agent |
 | `Alt+R` | Refresh the current screen |
 | `Ctrl/⌘+S` | Save dirty tabs in Projects; apply in Builder; save in Plugins; validate and save in Config |
-| `Ctrl/⌘+Enter` | Send in Playground; apply pending edits and run in Builder and Projects |
+| `Ctrl/⌘+Enter` | Send from the Playground composer, apply and run in Builder, or confirm saving the active dirty agent before running in Projects |
+| `Ctrl/⌘+F` | Find in Docs or the focused editor |
+| `Ctrl/⌘+=`, `Ctrl/⌘+-`, `Ctrl/⌘+0` | Increase, decrease or reset UI scale |
 | `Ctrl+Space` | Completion in the loop editor |
 | `F1` | Documentation; in Builder, Projects, and Plugins, the Script reference dock |
 | `?` | Keyboard shortcuts reference |
@@ -217,7 +232,7 @@ component built on `Page` from the kit.
 ```bash
 npm run typecheck    # tsc -b
 npm test             # vitest: API client, proxy, script analyzer, topology, screen logic
-npm run check        # typecheck + vitest
+npm run check        # typecheck (including E2E), compile reference examples, run Vitest
 npm run build        # production Vite bundle
 npm run test:e2e     # Playwright end-to-end suite
 ```

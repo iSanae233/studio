@@ -58,11 +58,14 @@ export function ComparePane({
     label: `[${r.source === 'live' ? t('playground.compareSourceLive') : t('playground.compareSourceReplay')}] ${r.label}`,
   }))
 
+  const mixed = baseRun.source !== candRun.source
+  const status = (run: PlaygroundRun) => run.ok && run.source === 'replay' && !run.assertions?.length
+    ? t('playground.noChecks') : t(run.ok ? 'playground.comparePass' : 'playground.compareFail')
   const metrics = [
     {
       label: t('playground.compareStatus'),
-      a: comparison.base.ok ? t('playground.comparePass') : t('playground.compareFail'),
-      b: comparison.cand.ok ? t('playground.comparePass') : t('playground.compareFail'),
+      a: status(baseRun),
+      b: status(candRun),
       delta: '',
       tone: comparison.cand.ok ? 'text-success' : 'text-danger',
     },
@@ -98,6 +101,7 @@ export function ComparePane({
 
   return (
     <div className="@container flex h-full min-h-0 flex-col overflow-y-auto p-2.5">
+      {mixed && <p className="mb-2 text-xs text-muted">{t('playground.mixed')}</p>}
       <div className="grid shrink-0 grid-cols-1 gap-2 border-b border-line pb-2.5 @sm:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1">
           <span className="text-xs font-semibold text-faint">{t('playground.compareBaseline')}</span>
@@ -115,7 +119,7 @@ export function ComparePane({
             <div className="truncate text-[10px] font-medium uppercase tracking-wide text-faint">{m.label}</div>
             <div className="mt-0.5 flex items-baseline justify-between gap-1 font-mono text-xs">
               <span className="truncate text-text">{`${m.a} → ${m.b}`}</span>
-              {m.delta !== '' && <span className={cx('shrink-0 font-semibold', m.tone)}>{m.delta}</span>}
+              {m.delta !== '' && <span className={cx('shrink-0 font-semibold', mixed ? 'text-muted' : m.tone)}>{m.delta}</span>}
             </div>
           </div>
         ))}

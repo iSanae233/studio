@@ -1,5 +1,6 @@
 // Pure helpers for time-travel scrubbing, `sandclave loop test` scenario
 // export, and side-by-side run comparison in the Playground.
+import { parse } from 'yaml'
 import type { LoopTestAssertion, TraceEvent } from '@/api/types'
 import type { Message } from './model'
 
@@ -159,13 +160,22 @@ export function sliceTraceAt(events: TraceEvent[], requestedStep: number): TimeT
 
 /** True when the scenario YAML explicitly specifies a non-empty `agent:` field. */
 export function yamlHasExplicitAgent(yaml: string): boolean {
-  return /^[ \t]*agent[ \t]*:[ \t]*["']?[^\s"'#]+/m.test(yaml)
+  try {
+    const name = parse(yaml)?.agent
+    return typeof name === 'string' && name.trim() !== ''
+  } catch {
+    return false
+  }
+}
+
+function yamlAgent(name: string): string {
+  return /^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(name) && !/^(true|false|null)$/i.test(name) ? name : yamlStr(name)
 }
 
 export function starterScenarioYAML(agent: string): string {
   const target = agent.trim() || 'assistant'
   return [
-    `agent: ${target}`,
+    'agent: ' + yamlAgent(target),
     `messages:`,
     `  - from: tester`,
     `    text: "Hello!"`,
@@ -192,6 +202,7 @@ function extractLLMReplyText(ev: TraceEvent): string {
   try {
     const parsed = JSON.parse(ev.text) as { text?: unknown }
     if (typeof parsed?.text === 'string') return parsed.text
+    if (typeof parsed === 'object') return ''
   } catch {
     /* non-JSON text passes through */
   }
@@ -215,7 +226,8 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
       if (ev.kind === 'turn.start' && ev.text?.trim()) userTexts.push(ev.text)
     }
   }
-  if (userTexts.length === 0) userTexts.push('hello')
+  const missingInput = userTexts.length === 0
+  if (missingInput) userTexts.push('')
 
   const replyTexts: string[] = []
   for (const m of messages) {
@@ -229,11 +241,9 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
 
   const llmEvents = events.filter((ev) => ev.kind === 'op.end' && ev.op === 'llm.chat' && ev.ok)
   const llmMocks: Array<{ match: string; text: string; inTok?: number; outTok?: number; reasTok?: number }> = []
-  const count = Math.max(llmEvents.length, replyTexts.length)
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < llmEvents.length; i++) {
     const ev = llmEvents[i]
-    const evText = ev ? extractLLMReplyText(ev) : ''
-    const txt = evText || replyTexts[i] || 'scenario reply'
+    const txt = extractLLMReplyText(ev)
     const match = matchSnippet(userTexts[Math.min(i, userTexts.length - 1)] ?? '')
     llmMocks.push({
       match,
@@ -249,7 +259,12 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
   )
   const opsUsed = events.filter((ev) => ev.kind === 'op.end' && ev.op).map((ev) => ev.op!)
 
-  const lines: string[] = [`agent: ${target}`, `messages:`]
+  const lines = [
+    '# Generated draft. Review mock outputs and message matching before running.',
+    'agent: ' + yamlAgent(target),
+    ...(missingInput ? ['# TODO: input was not captured. Replace the empty message.'] : []),
+    'messages:',
+  ]
   for (const u of userTexts) {
     lines.push(`  - from: tester`)
     lines.push(`    text: ${yamlStr(u)}`)
@@ -257,6 +272,8 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
   if (llmMocks.length > 0) {
     lines.push(`llm:`)
     for (const m of llmMocks) {
+      if (llmEvents.length !== userTexts.length) lines.push('  # TODO: inferred match. Verify which input triggered this call.')
+      if (!m.text) lines.push('  # TODO: missing LLM output or tool call. Supply a mock.')
       lines.push(`  - match: ${yamlStr(m.match)}`)
       lines.push(`    text: ${yamlStr(m.text)}`)
       if ((m.inTok || 0) + (m.outTok || 0) + (m.reasTok || 0) > 0) {
@@ -271,7 +288,9 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
     lines.push(`tools:`)
     for (const name of toolsUsed) {
       lines.push(`  ${JSON.stringify(name)}:`)
-      lines.push(`    ok: true`)
+      const failed = events.some((ev) => ev.kind === 'op.end' && ev.tool === name && !ev.ok)
+      lines.push('    # TODO: generated tool mock. Replace with expected output.')
+      lines.push('    ok: ' + !failed)
     }
   }
   if (replyTexts.length > 0) {
@@ -297,6 +316,15 @@ export function buildRunFromLiveThread(
   events: TraceEvent[],
   label?: string,
 ): PlaygroundRun {
+  // Compare one turn even if a refresh loaded the entire trace ring.
+  const start = events.findLastIndex((event) => event.kind === 'turn.start')
+  if (start >= 0) events = events.slice(start)
+  else if (events.at(-1)?.turn) {
+    const turn = events.at(-1)?.turn
+    events = events.filter((event) => event.turn === turn)
+  }
+  const lastInput = messages.findLastIndex((message) => message.role === 'you')
+  messages = lastInput >= 0 ? messages.slice(lastInput) : []
   const sends: string[] = []
   for (const m of messages) {
     if (m.role === 'agent' && !m.pending && m.text !== '') sends.push(m.text)
@@ -310,7 +338,7 @@ export function buildRunFromLiveThread(
   const hasErr = events.some((ev) => ev.kind === 'error' || (!ev.ok && !!ev.err))
   return {
     id: `live:${agent}:${thread}:${events.length}:${Date.now()}`,
-    label: label ?? `${agent} · ${thread.slice(0, 8)}`,
+    label: label ?? `${agent} · ${thread.slice(0, 8)} · ${events[0]?.turn || events[0]?.ts || ''}`,
     source: 'live',
     agent,
     createdAt: new Date().toISOString(),

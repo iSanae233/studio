@@ -8,6 +8,13 @@ export function canRestartRuntime(state: State | null | undefined): boolean {
   return Boolean(state && !state.cell && state.can_restart)
 }
 
+type ProcessState = Pick<State, 'instance' | 'started_at' | 'uptime_s'>
+
+export function verifiedRestart(before: ProcessState, after: ProcessState): boolean {
+  if (!before.instance || before.instance !== after.instance) return false
+  return before.started_at > 0 && after.started_at > before.started_at
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -35,8 +42,7 @@ export async function requestRuntimeRestart(onRecovered?: () => void | Promise<v
   })
   if (!confirmed) return false
 
-  const prevStartedAt = runtime?.started_at ?? 0
-  const prevUptime = runtime?.uptime_s ?? 0
+  if (!runtime || useSession.getState().client !== client) return false
   useSession.getState().setRestartingRuntime(true)
 
   try {
@@ -44,7 +50,7 @@ export async function requestRuntimeRestart(onRecovered?: () => void | Promise<v
     toast(t('common.runtimeRestart.restartingToast'), 'neutral')
 
     const deadline = Date.now() + 30_000
-    let sawOffline = false
+    let reachable = false
     await sleep(350)
 
     while (Date.now() < deadline) {
@@ -53,11 +59,9 @@ export async function requestRuntimeRestart(onRecovered?: () => void | Promise<v
         const ctl = new AbortController()
         const timer = setTimeout(() => ctl.abort(), 2000)
         const next = await client.state(ctl.signal).finally(() => clearTimeout(timer))
-        const restarted =
-          (prevStartedAt > 0 && next.started_at !== prevStartedAt) ||
-          next.uptime_s < prevUptime ||
-          sawOffline
-        if (restarted) {
+        if (useSession.getState().client !== client) return false
+        reachable = true
+        if (verifiedRestart(runtime, next)) {
           useSession.getState().setRuntimeState(next)
           await useSession.getState().reloadCatalog()
           await onRecovered?.()
@@ -65,12 +69,12 @@ export async function requestRuntimeRestart(onRecovered?: () => void | Promise<v
           return true
         }
       } catch {
-        sawOffline = true
+        reachable = false
       }
       await sleep(400)
     }
 
-    toast(t('common.runtimeRestart.timeoutToast'), 'warning')
+    toast(t(reachable ? 'common.runtimeRestart.unverified' : 'common.runtimeRestart.timeoutToast'), 'warning')
     return false
   } catch (err) {
     toast(t('common.runtimeRestart.failedToast', { message: errorMessage(err) }), 'danger')

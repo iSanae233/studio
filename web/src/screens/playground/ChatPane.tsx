@@ -331,10 +331,10 @@ export const ChatPane = forwardRef<
   const shownStatus = statusText(status)
 
   return (
-    <Panel flush className="flex h-full min-h-0 flex-col">
+    <Panel flush className="chat-pane flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-line px-3 py-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate text-base font-semibold leading-tight">{agent}</div>
+          <div title={agent} className="truncate text-base font-semibold leading-tight">{agent}</div>
           <div className="flex min-w-0 items-center gap-0.5">
             <span className="truncate font-mono text-xs text-muted" title={thread}>
               {t('playground.threadHeader', { id: shortID(thread) })}
@@ -397,6 +397,13 @@ export const ChatPane = forwardRef<
           )}
           <textarea
             ref={input}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                e.stopPropagation()
+                onSend()
+              }
+            }}
             value={draft}
             onChange={(e) => onDraft(e.target.value)}
             rows={3}

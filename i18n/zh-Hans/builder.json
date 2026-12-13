@@ -141,7 +141,7 @@
   "builder.notAppliedYet": "尚未应用",
   "builder.applyToStart": "应用后即可开始",
   "builder.turnRunning": "还有一轮对话在运行，请停止或等待",
-  "builder.runHint": "{mod}+Enter 应用修改并发送 · 留空则重发上一条消息",
+  "builder.runHint": "{mod}+Enter 应用修改并发送",
   "builder.runEmptyHint": "每次发送都会先应用待处理的修改，保证本轮跑的就是你看到的定义。",
   "builder.runEmptyTitle": "还没有消息",
   "builder.runEmptyNote": "每次发送都会先应用你的修改。",
@@ -225,5 +225,6 @@
   "builder.editLoopInProjects": "在项目工作台编辑循环",
   "builder.loopSourceTitle": "循环源码",
   "builder.loopSourceNewHint": "应用或保存后将生成初始循环；之后可在项目工作台编辑多文件代码。",
-  "builder.loopSourceFileCount": "{n} 个文件"
+  "builder.loopSourceFileCount": "{n} 个文件",
+  "builder.reuse": "再次编辑"
 }

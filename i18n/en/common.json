@@ -85,5 +85,6 @@
   "common.runtimeRestart.restartingToast": "Restarting Sandclave runtime...",
   "common.runtimeRestart.restartedToast": "Sandclave runtime restarted and reconnected.",
   "common.runtimeRestart.timeoutToast": "Restart is taking longer than expected; Studio will reconnect automatically when ready.",
-  "common.runtimeRestart.failedToast": "Runtime restart failed: {message}"
+  "common.runtimeRestart.failedToast": "Runtime restart failed: {message}",
+  "common.runtimeRestart.unverified": "Runtime reachable. Restart could not be verified for this instance."
 }

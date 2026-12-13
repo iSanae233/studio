@@ -148,10 +148,10 @@ Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot
 
 ### Connecting & Using Studio
 
-Sandclave's headless admin plane is enabled by default (`runtime.studio.enabled: true`) under `/admin/api/`. To connect Sandclave Studio:
+Studio endpoints under `/admin/api/studio/` are enabled by default (`runtime.studio.enabled: true`). To connect Sandclave Studio:
 
-1. **Authenticate**: set `ADMIN_TOKEN` (or `runtime.studio.admin_token`) so Studio can sign in over TCP. For local desktop/proxy use, you can also bind a Unix domain socket (`runtime.studio.socket`) or Windows named pipe (`\\.\pipe\sandclave-admin`) without exposing `/admin/api/` on the public listener.
-2. **CORS (web Studio)**: when serving the Studio web app from a different origin than the runtime, list its origin in `runtime.studio.cors_origins` (for example `["http://127.0.0.1:5173"]`).
+1. **Authenticate** with `ADMIN_TOKEN` or configure named tokens under `runtime.admin.operators`. For local desktop or proxy use, set `runtime.admin.socket` to a Unix socket or Windows named pipe. A token is still required.
+2. **Browser connections** through Studio’s local proxy need no CORS changes. For direct access, list the exact origin in `runtime.admin.cors_origins` (for example `["http://127.0.0.1:5173"]`).
 3. **Workbench**:
    - **Projects**: edit multi-file loop bundles in **Editor**, configure models/capabilities/instructions in **Agents**, and inspect the live control-flow graph in **Topology**.
    - **Playground**: chat in **Chat** while following the executing node in **Flow**, inspect op timings/tokens/safety decisions in **Trace**, run deterministic mocked scenarios in **Replay & Eval**, and diff runs in **Compare**.

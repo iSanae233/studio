@@ -202,7 +202,7 @@ export default function Overview() {
               <Banner tone="accent">
                 <div className="flex flex-col gap-2">
                   <div className="font-semibold">{t('overview.onboardTitle')}</div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 [&_button]:h-auto [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:py-1">
                     <Button
                       size="sm"
                       variant={data.modelsCount === 0 ? 'primary' : 'default'}
@@ -245,11 +245,11 @@ export default function Overview() {
                           size="sm"
                           variant={data.modelsCount > 0 && agents.length > 0 && channels.length === 0 ? 'primary' : 'default'}
                           icon={channels.length > 0 ? CheckCircle2 : Circle}
-                          onClick={() => navigate(agents.length > 0 ? '/playground' : '/channels')}
+                          onClick={() => navigate('/playground')}
                         >
                           {t('overview.onboardStepRun')}
                         </Button>
-                        {agents.length > 0 && channels.length === 0 && (
+                        {channels.length === 0 && (
                           <Button size="sm" onClick={() => navigate('/channels')}>
                             {t('nav.channels')}
                           </Button>

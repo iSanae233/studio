@@ -354,10 +354,11 @@ Enter the instance URL (`http://127.0.0.1:8080`, the `gateway.listen` address) a
 
 | Studio route | Does |
 | --- | --- |
+| `POST /admin/api/runtime/restart` | Host only when `can_restart` is true. Confirm with `{"confirm":true}`. HTTP 202 means accepted. Verify a later start time on the same instance. |
 | `GET /admin/api/studio/catalog` | Models, tools, capabilities, safety/memory profiles, prompt keys, prelude version and templates. |
 | `GET /admin/api/studio/agents` · `/{name}` | Agent list; one agent with its YAML, loop, instructions and persisted-file metadata. |
 | `POST /admin/api/studio/agents/validate` | Side-effect-free validation of a posted definition and loop. |
-| `PUT /admin/api/studio/agents/{name}` | Validate, install live (`apply`), optionally persist (`persist`); returns what applied and any persist error. |
+| `PUT /admin/api/studio/agents/{name}` | When supplied, echo `files.revision` as `expect_revision` on persistence. A changed managed profile, loop or prompt yields 409 before staging. Validate, install live (`apply`), optionally persist (`persist`); returns what applied and any persist error. |
 | `DELETE /admin/api/studio/agents/{name}` | Stop its sessions, remove it, and remove only Studio-managed files. `force` overrides live sessions and hand-written profiles. |
 | `POST /admin/api/studio/chat` | One playground turn. Streams SSE (`trace`, `reply`, then `done` or `error`) or returns JSON with `stream: false`. A turn ends with `done` (finished, timed out, or refused by safety); a message that could not be delivered or a loop that failed mid-turn ends with `error` instead, and `stream: false` then answers `ok: false` with the trace. A request that can never start a turn (unknown agent, an `act_as_user` that is not a profile) is refused with 4xx before any stream. |
 | `GET /admin/api/studio/threads` · `POST /threads/{thread}/stop` | Observed threads and a stop request for one live session. |

@@ -328,3 +328,51 @@
 [data-window-drag] :is(button, a, input, select, textarea, label, [role='button'], [role='radio'], [role='menuitem'], [data-window-controls]) {
   --wails-draggable: no-drag;
 }
+
+
+/* Use the actual workspace width in scaled units, including docked layouts. */
+.playground-panes { container: playground / inline-size; }
+@container playground (width < 924px) or (width < 56rem) {
+  .pane-switch { display: flex; }
+  .pane-layout { display: flex; min-width: 0 !important; }
+  .pane-layout > [role=separator], .pane-layout > [data-active=false] { display: none; }
+  .pane-layout > [data-active=true] { flex: 1; }
+}
+
+.docs-reader { container: reader / inline-size; flex-direction: column; }
+@container reader (min-width: 62rem) {
+  .docs-outline { display: flex; }
+  .docs-inline-outline { display: none; }
+}
+@container reader (width < 44rem) {
+  .library-toggle { display: inline-flex; }
+  [data-library=false] > aside, [data-library=true] > div { display: none; }
+  [data-library=true] > aside { width: 100%; }
+}
+
+.agent-list { container: agents / inline-size; }
+.agent-row { grid-template-columns: 1.1fr 1.4fr 1fr 1.2fr auto; }
+@container agents (width < 48rem) {
+  .agent-head { display: none; }
+  .agent-row { grid-template-columns: minmax(0,1fr) auto; gap: .4rem; }
+  .agent-row > :nth-child(-n+4) { grid-column: 1; }
+  .agent-row > :last-child { grid-column: 2; grid-row: 1 / span 4; max-width: 9rem; }
+}
+@container agents (width < 21rem) {
+  .agent-row { display: flex; flex-direction: column; align-items: stretch; }
+  .agent-row > :last-child { justify-content: start; max-width: none; }
+}
+
+.appearance-card { container: appearance / inline-size; }
+@container appearance (width < 21rem) {
+  .preview-rail { display: none; }
+}
+
+.chat-pane { container: chat / size; }
+@container chat (height < 18rem) {
+  .chat-pane > header { padding: 4px 10px; gap: 6px; }
+  .chat-pane > div { padding-block: 4px; }
+  .chat-pane textarea { height: 1.6rem; padding-block: 0; }
+  .chat-pane > div:last-child { max-height: 55%; overflow-y: auto; }
+  .chat-pane > div:last-child > div > div { padding-block: 2px; }
+}

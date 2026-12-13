@@ -63,7 +63,7 @@
   "overview.onboardTitle": "3 步启动第一个机器人",
   "overview.onboardStepModel": "1. 添加模型端点",
   "overview.onboardStepAgent": "2. 创建智能体",
-  "overview.onboardStepRun": "3. 在演练场测试或连接通道",
+  "overview.onboardStepRun": "3. 在演练场测试",
   "overview.onboardDone": "已完成",
   "overview.metaCell": "单元 {id}",
   "overview.metaPlan": "方案 {plan}",

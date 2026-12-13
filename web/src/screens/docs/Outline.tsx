@@ -28,7 +28,7 @@ export function Outline({ outline, active, onPick }: { outline: DocHeading[]; ac
 
   if (outline.length === 0) return null
   return (
-    <aside className="hidden w-[232px] shrink-0 flex-col border-l border-line min-[1200px]:flex" aria-label={t('docs.onThisPage')}>
+    <aside className="hidden w-[232px] shrink-0 flex-col border-l border-line docs-outline" aria-label={t('docs.onThisPage')}>
       <div className="shrink-0 px-4 pb-1.5 pt-4 text-xs font-bold text-faint">{t('docs.onThisPage')}</div>
       {showFilter && (
         <div className="shrink-0 px-3 pb-2">
@@ -79,7 +79,7 @@ export function InlineOutline({ outline, active, onPick }: { outline: DocHeading
 
   if (outline.length === 0) return null
   return (
-    <div className="mb-4 rounded-card border border-line bg-surface min-[1200px]:hidden">
+    <div className="mb-4 rounded-card border border-line bg-surface docs-inline-outline">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

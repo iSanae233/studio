@@ -141,7 +141,7 @@
   "builder.notAppliedYet": "Not applied yet",
   "builder.applyToStart": "apply to start",
   "builder.turnRunning": "a turn is still running; stop it or wait",
-  "builder.runHint": "{mod}+Enter applies edits and sends · empty repeats the last message",
+  "builder.runHint": "{mod}+Enter applies edits and sends",
   "builder.runEmptyHint": "Each send applies pending edits first, so the turn runs the definition you see.",
   "builder.runEmptyTitle": "No messages yet",
   "builder.runEmptyNote": "Each send applies your edits first.",
@@ -225,5 +225,6 @@
   "builder.editLoopInProjects": "Edit loop in Projects",
   "builder.loopSourceTitle": "Loop source",
   "builder.loopSourceNewHint": "A starter loop is created when you apply or save. Open it in Projects to edit multi-file code.",
-  "builder.loopSourceFileCount": "{n} files"
+  "builder.loopSourceFileCount": "{n} files",
+  "builder.reuse": "Reuse"
 }

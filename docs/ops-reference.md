@@ -48,13 +48,13 @@ function handleReply(msg: Message, fileHandle: string): void {
 - **Signature**: `session.reply(reply: ReplySpec): boolean` — [ReplySpec](types-reference.md#replyspec)
 - **Capability**: none · **Execution**: blocking
 
-Finishes the turn with a structured assistant reply (`text`, `tool_calls`, `finish_reason`, `usage`, `reasoning` / `thinking`). At most one reply may be sent per turn; an `llm.forward()` or `llm.chat()` result can be passed directly.
+Finishes the turn with a structured assistant reply (`text`, `tool_calls`, `finish_reason`, `usage`, `reasoning` / `thinking`). At most one reply may be sent per turn; when forwarding an `llm.forward()` or `llm.chat()` result, convert null `tool_calls` to undefined.
 
 ```ts
 // af-prelude-version: 2
 function relayTurn(): void {
   const res = llm.forward();
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 
@@ -505,7 +505,7 @@ function proxyWithSystemPrompt(): void {
     prepend: [{ role: "system", content: "Be concise." }],
     params: { temperature: 0.3, max_tokens: 1024 },
   });
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 

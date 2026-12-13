@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
 import type { Message } from './model'
-import { compareRuns, sliceTraceAt, starterScenarioYAML, traceToScenarioYAML, yamlHasExplicitAgent, type PlaygroundRun } from './replay'
+import { buildRunFromLiveThread, compareRuns, sliceTraceAt, starterScenarioYAML, traceToScenarioYAML, yamlHasExplicitAgent, type PlaygroundRun } from './replay'
 
 const sampleEvents: TraceEvent[] = [
   { seq: 1, ts: '2026-11-22T10:00:00.000Z', agent: 'helper', session: 's1', turn: 't1', kind: 'turn.start', ok: true, text: 'hello tool' },
@@ -80,5 +80,33 @@ describe('playground replay helpers', () => {
     expect(cmp.replyDiff).toEqual([{ index: 0, base: 'Sunny 22C', cand: 'Clear 22C', same: false }])
     expect(cmp.opDiff.filter((r) => r.status === 'removed')).toHaveLength(2)
     expect(cmp.opDiff.some((r) => r.status === 'changed' || r.status === 'same')).toBe(true)
+  })
+})
+
+describe('replay evidence', () => {
+  it('marks missing input and failed tool mocks instead of inventing successes', () => {
+    const yaml = traceToScenarioYAML('helper', [], [
+      { ...sampleEvents[1], text: undefined },
+      { ...sampleEvents[2], ok: false, err: 'failed' },
+    ])
+    expect(yaml).toContain('input was not captured')
+    expect(yaml).toContain('missing LLM output')
+    expect(yaml).toContain('ok: false')
+    expect(yaml).not.toContain('scenario reply')
+    expect(yaml).not.toContain('hello')
+    expect(yamlHasExplicitAgent('extras:\n  agent: nested')).toBe(false)
+  })
+
+  it('pins the latest turn consistently before and after a full ring refresh', () => {
+    const messages: Message[] = ['one', 'old', 'two', 'new'].map((text, id) => ({
+      id, text, role: id % 2 ? 'agent' : 'you', at: new Date(),
+    }))
+    const current = sampleEvents.map((ev) => ({ ...ev, turn: 't2', ts: ev.ts.replace('10:00', '11:00') }))
+    for (const events of [current, [...sampleEvents, ...current]]) {
+      const run = buildRunFromLiveThread('helper', 'thread', messages, events)
+      expect(run.sends).toEqual(['new'])
+      expect(run.durationMs).toBe(220)
+      expect(run.events).toEqual(current)
+    }
   })
 })

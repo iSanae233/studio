@@ -17,7 +17,7 @@
   "projects.unassignedGroup": "Unassigned",
   "projects.saveAll": "Save all",
   "projects.saveAllCount": "Save all ({n})",
-  "projects.savedAll": "Saved {n} changes",
+  "projects.savedAll": "Saved · {n}",
   "projects.validationPassed": "Validation passed",
   "projects.discardMessage": "This project workbench has unsaved edits. Leave without saving them?",
   "projects.noTabTitle": "Select a file from the explorer",
@@ -41,5 +41,17 @@
   "projects.allProjects": "All projects",
   "projects.viewAgents": "Agents",
   "projects.viewEditor": "Editor",
-  "projects.viewTopology": "Topology"
+  "projects.viewTopology": "Topology",
+  "projects.closeDraft": "Discard all unsaved edits to {key}?",
+  "projects.saveRun": "Apply, save and send",
+  "projects.runLive": "Send to live agent {name}",
+  "projects.pickRun": "Open a static agent file to choose a run target.",
+  "projects.saveTargets": "Apply and save these changes? {names}",
+  "projects.noStamp": "File revision unavailable. Reload before saving again.",
+  "projects.partial": "{saved} saved · {pending} pending · {target} — {error}",
+  "projects.reload": "Reload active draft",
+  "projects.refreshLists": "Refresh lists only",
+  "projects.packagesLoad": "Shared packages",
+  "projects.credentialsLoad": "Credential services",
+  "projects.savedInactive": "Saved but not live · {names}"
 }

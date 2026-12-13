@@ -148,10 +148,10 @@ Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tre
 
 ### 连接与使用 Studio
 
-Sandclave 的无头管理面默认开启（`runtime.studio.enabled: true`），挂载在 `/admin/api/` 下。连接 Sandclave Studio：
+Sandclave 的 Studio API 默认开启（`runtime.studio.enabled: true`），挂载在 `/admin/api/studio/` 下。连接 Sandclave Studio：
 
-1. **认证**：设置 `ADMIN_TOKEN`（或 `runtime.studio.admin_token`），以便 Studio 通过 TCP 登录。在本地桌面或代理场景下，也可以绑定 Unix 域套接字（`runtime.studio.socket`）或 Windows 命名管道（`\\.\pipe\sandclave-admin`），无需把 `/admin/api/` 暴露在公网监听端口上。
-2. **CORS（网页版 Studio）**：当 Studio 网页端与运行时不在同一源站时，把前端源站加入 `runtime.studio.cors_origins`（例如 `["http://127.0.0.1:5173"]`）。
+1. **认证**：设置 `ADMIN_TOKEN` 或通过 `runtime.admin.operators` 配置具名令牌。本地桌面或代理可以使用 `runtime.admin.socket` 指定 Unix 域套接字或 Windows 命名管道。仍需要令牌。
+2. **CORS（网页版 Studio）**：通过同源本地代理连接无需修改 CORS。浏览器跨源直连时，将完整源站加入 `runtime.admin.cors_origins`（例如 `["http://127.0.0.1:5173"]`）。
 3. **工作台**：
    - **项目**：在**编辑器**中编辑多文件循环包，在**智能体**中配置模型、能力与指令，并在**拓扑**中查看实时控制流图。
    - **演练场**：在**对话**中发消息并跟随**流程**高亮执行节点，在**追踪**中查看操作耗时、Token 与安全决策，在**回放与评估**中运行确定性模拟场景，并在**对比**中比较不同运行结果。

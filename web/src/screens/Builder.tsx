@@ -199,6 +199,7 @@ function BuilderView({
   const [name, setName] = useState(initialName)
   const isNew = name === ''
   const [detail, setDetail] = useState(initialDetail)
+  const [revision, setRevision] = useState(initialDetail?.files?.revision)
   const [mtime, setMtime] = useState(initialDetail?.files?.mtime ?? 0)
 
   const [form, setForm] = useState<BuilderForm>(() => {
@@ -472,6 +473,7 @@ function BuilderView({
         apply: true,
         persist: isVirtualCell ? true : save,
         force,
+        expect_revision: revision,
         expect_mtime: mtime,
       })
     } catch (err) {
@@ -503,12 +505,11 @@ function BuilderView({
       setForm((f) => ({ ...f, name: draft.name }))
       onAdopt(draft.name, form.spawn)
     }
-    if (fresh) {
-      setDetail(fresh)
-      setMtime(fresh.files?.mtime ?? 0)
-    } else if (res.persisted && res.files?.mtime) {
-      // The reread failed, but the save itself reported the file's new stamp.
-      setMtime(res.files.mtime)
+    if (fresh) setDetail(fresh)
+    // Live-only apply must not adopt a disk change the editor never loaded.
+    if (persisted) {
+      setRevision(res.files?.revision)
+      setMtime(res.files?.mtime ?? fresh?.files?.mtime ?? 0)
     }
     if (!res.applied) {
       // Not a path this screen asks for, but never claim a swap that did not happen.
@@ -725,9 +726,11 @@ function BuilderView({
                 <Button size="sm" onClick={refresh} disabled={locked}>
                   {t('plugins.reloadNow')}
                 </Button>
-                <Button size="sm" variant="primary" onClick={() => void apply(persist, true)} disabled={locked}>
-                  {t('builder.forceSave')}
-                </Button>
+                {(!detail || !detail.files?.managed) && (
+                  <Button size="sm" variant="primary" onClick={() => void apply(persist, true)} disabled={locked}>
+                    {t('builder.forceSave')}
+                  </Button>
+                )}
               </>
             )}
           </div>

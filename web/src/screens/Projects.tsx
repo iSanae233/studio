@@ -15,7 +15,7 @@ import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard }
 import { isPathVisible } from '@/nav'
 import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
 import { useCatalog, useClient, useSession } from '@/state/session'
-import { toast, toastError, useUI } from '@/state/ui'
+import { confirm, toast, toastError, useUI } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
@@ -70,21 +70,13 @@ export default function Projects() {
     [client],
   )
   const { data: allAgents, error: agentsErr, loading: agentsLoad, reload: reloadAgents } = useAsync((s) => client.agents(s), [client])
-  const { data: credentialServices } = useAsync(
-    async (s) => {
-      try {
-        const res = await client.credentials('', s)
-        return (res.credentials ?? []).map((c) => c.service).sort()
-      } catch {
-        return [] as string[]
-      }
-    },
-    [client],
-  )
-  const { data: pluginsData, reload: reloadPlugins } = useAsync(
-    (s) => client.plugins(s).catch(() => null as PluginsList | null),
-    [client],
-  )
+  const credentials = useAsync(async (signal) => {
+    const res = await client.credentials('', signal)
+    return (res.credentials ?? []).map((c) => c.service).sort()
+  }, [client])
+  const credentialServices = credentials.data
+  const plugins = useAsync((signal) => client.plugins(signal), [client])
+  const { data: pluginsData, reload: reloadPlugins } = plugins
 
   const wantAgent = searchParams.get('agent') ?? ''
   const wantSpawn = searchParams.get('spawn') === 'true'
@@ -174,9 +166,9 @@ export default function Projects() {
   const refreshAll = useCallback(() => {
     reloadProjects()
     reloadAgents()
-    reloadPlugins()
-  }, [reloadProjects, reloadAgents, reloadPlugins])
-  useScreenActions({ refresh: refreshAll })
+    reloadPlugins(true)
+    credentials.reload(true)
+  }, [reloadProjects, reloadAgents, reloadPlugins, credentials.reload])
 
   const { projectAgents, projectSpawns, projectPackages } = useMemo(() => {
     const rows = allAgents ?? []
@@ -212,16 +204,20 @@ export default function Projects() {
   )
 
   const handleSelectTab = useCallback(
-    async (tab: ProjectTabInput) => {
+    async (tab: ProjectTabInput, sourceList: PluginsList | undefined = pluginsData) => {
       let resolved: ProjectTabInput = tab
       if (tab.kind === 'package-file') {
         const pkey = packageDraftKey(tab.pkg, tab.file)
         if (!pkgDrafts[pkey]) {
-          const pkg = (pluginsData?.packages ?? []).find((p) => p.name === tab.pkg)
-          const f = (pkg?.files ?? []).find((x) => x.path === tab.file)
+          const pkg = (sourceList?.packages ?? []).find((p) => p.name === tab.pkg)
+          const f = (pkg?.files ?? []).find((x) => x.name === tab.file)
+          if (!f?.mtime) {
+            toast(t('projects.noStamp'), 'warning')
+            return
+          }
           setPkgDrafts((prev) => ({
             ...prev,
-            [pkey]: { pkg: tab.pkg, file: tab.file, source: f?.source ?? '', mtime: f?.mtime, dirty: false },
+            [pkey]: { pkg: tab.pkg, file: tab.file, source: f.source, mtime: f.mtime, dirty: false },
           }))
         }
       } else {
@@ -292,10 +288,29 @@ export default function Projects() {
     }
   }, [wantAgent, wantSpawn, wantOpen, wantFile, wantLine, allAgents, paramProject, ensureAgentDraft, searchParams, setSearchParams])
 
-  const handleCloseTab = (id: string) => {
+  const closeEditor = (id: string) => {
     const next = closeTab(tabs, activeTabId, id)
     setTabs(next.tabs)
     setActiveTabId(next.activeId)
+  }
+
+  const handleCloseTab = async (id: string) => {
+    const tab = tabs.find((item) => item.id === id)
+    if (!tab || busy) return
+    const pkg = tab.kind === 'package-file'
+    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, tab.spawn)
+    const last = pkg || !tabs.some((other) => other.id !== id && other.kind !== 'package-file' &&
+      other.name === tab.name && other.spawn === tab.spawn)
+    if (last) {
+      const dirty = pkg ? pkgDrafts[key]?.dirty : drafts[key]?.dirty
+      if (dirty && !(await confirm({
+        title: t('common.discardTitle'), message: t('projects.closeDraft', { key }),
+        confirmLabel: t('common.discard'), danger: true,
+      }))) return
+      if (pkg) setPkgDrafts(({ [key]: removed, ...rest }) => rest)
+      else setDrafts(({ [key]: removed, ...rest }) => rest)
+    }
+    closeEditor(id)
   }
 
   const activeTab = useMemo(() => tabs.find((t) => t.id === activeTabId) ?? null, [tabs, activeTabId])
@@ -304,7 +319,7 @@ export default function Projects() {
     const out: Record<string, Record<string, string>> = {}
     for (const p of pluginsData?.packages ?? []) {
       const files: Record<string, string> = {}
-      for (const f of p.files ?? []) files[f.path] = f.source
+      for (const f of p.files ?? []) files[f.name] = f.source
       out[p.name] = files
     }
     for (const pd of Object.values(pkgDrafts)) {
@@ -387,20 +402,40 @@ export default function Projects() {
     })
   }
 
-  const saveAll = async () => {
-    const items = orderDirtyDrafts(Object.values(drafts), Object.values(pkgDrafts))
-    if (items.length === 0) return
+  const saving = useRef(false)
+  const saveAll = async (only?: AgentDraft) => {
+    if (busy || saving.current) return false
+    const items = only ? orderDirtyDrafts([only], []) : orderDirtyDrafts(Object.values(drafts), Object.values(pkgDrafts))
+    if (!items.length) return false
+    saving.current = true
+    if (only || items.length > 1) {
+      const names = items.map((item) => item.kind === 'package-file'
+        ? packageDraftKey(item.draft.pkg, item.draft.file)
+        : agentDraftKey(item.draft.name, item.draft.spawn))
+      if (!(await confirm({
+        title: t(only ? 'projects.saveRun' : 'projects.saveAll'),
+        message: t('projects.saveTargets', { names: names.join(', ') }),
+        confirmLabel: t(only ? 'projects.saveRun' : 'projects.saveAll'),
+      }))) {
+        saving.current = false
+        return false
+      }
+    }
     setBusy(true)
     setNotice(null)
     let savedCount = 0
+    const inactive: string[] = []
     try {
       for (const item of items) {
         if (item.kind === 'package-file') {
           const { pkg, file, source, mtime } = item.draft
-          await client.savePackageFile(pkg, file, source, mtime)
+          const list = await client.savePackageFile(pkg, file, source, mtime)
+          const stamp = list.packages?.find((p) => p.name === pkg)?.files?.find((f) => f.name === file)?.mtime
+          if (!stamp) throw new Error(t('projects.noStamp'))
+          plugins.setData(list)
           setPkgDrafts((prev) => {
             const k = packageDraftKey(pkg, file)
-            return prev[k] ? { ...prev, [k]: { ...prev[k], dirty: false } } : prev
+            return prev[k] ? { ...prev, [k]: { ...prev[k], mtime: stamp, dirty: prev[k] !== item.draft } } : prev
           })
           savedCount++
         } else {
@@ -418,24 +453,69 @@ export default function Projects() {
             persist: true,
             force: false,
             expect_mtime: d.mtime,
+            expect_revision: d.revision,
           })
-          if (res.persist_error) {
-            setNotice({ text: res.persist_error, tone: 'warning' })
+          if (!res.persisted || res.persist_error) {
+            throw new Error(res.applied
+              ? t('builder.persistFailed', { error: res.persist_error || res.note || d.name })
+              : res.note || t('builder.notApplied'))
           }
+          if (!res.applied) inactive.push(d.name)
           const akey = agentDraftKey(d.name, d.spawn)
           setDrafts((prev) => {
             const cur = prev[akey]
             if (!cur) return prev
-            return { ...prev, [akey]: { ...cur, dirty: false, mtime: res.files?.mtime ?? cur.mtime } }
+            return { ...prev, [akey]: { ...cur, dirty: cur !== d, revision: res.files?.revision, mtime: res.files?.mtime ?? cur.mtime } }
           })
           savedCount++
         }
       }
+      if (inactive.length) {
+        setNotice({ text: t('projects.savedInactive', { names: inactive.join(', ') }), tone: 'warning' })
+        return false
+      }
       toast(t('projects.savedAll', { n: savedCount }), 'success')
+      return true
+    } catch (err) {
+      const item = items[savedCount]
+      const target = item.kind === 'agent' ? item.draft.name : item.draft.pkg + '/' + item.draft.file
+      setNotice({ text: t('projects.partial', { target, saved: savedCount, pending: items.length - savedCount, error: errorMessage(err) }), tone: 'danger' })
+      return false
+    } finally {
       refreshAll()
       void useSession.getState().reloadCatalog()
+      saving.current = false
+      setBusy(false)
+    }
+  }
+
+  const reloadActive = async () => {
+    if (!activeTab || busy) return
+    const tab = activeTab
+    const pkg = tab.kind === 'package-file'
+    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, tab.spawn)
+    const before = pkg ? pkgDrafts[key] : drafts[key]
+    if (!before || (before.dirty && !await confirm({
+      title: t('projects.reload'), message: t('projects.closeDraft', { key }),
+      confirmLabel: t('common.discard'), danger: true,
+    }))) return
+    setBusy(true)
+    setNotice(null)
+    try {
+      if (pkg) {
+        const list = await client.plugins()
+        const file = list.packages?.find((p) => p.name === tab.pkg)?.files?.find((f) => f.name === tab.file)
+        if (!file) throw new Error(t('projects.noStamp'))
+        plugins.setData(list)
+        setPkgDrafts((prev) => prev[key] === before ? { ...prev, [key]: {
+          ...prev[key], source: file.source, mtime: file.mtime, dirty: false,
+        } } : prev)
+      } else {
+        const fresh = draftFromDetail(await client.agent(tab.name, undefined, { spawn: tab.spawn }), catalog)
+        setDrafts((prev) => prev[key] === before ? { ...prev, [key]: fresh } : prev)
+      }
     } catch (err) {
-      setNotice({ text: errorMessage(err), tone: 'danger' })
+      toastError(err)
     } finally {
       setBusy(false)
     }
@@ -482,6 +562,11 @@ export default function Projects() {
     }
   }
 
+  const createAgent = async (...args: Parameters<typeof client.putAgent>) => {
+    const result = await client.putAgent(...args)
+    if (!result.persisted || result.persist_error) throw new Error(result.persist_error || t('builder.notApplied'))
+  }
+
   const handleCreateProject = async (name: string, description: string, scaffold: boolean) => {
     const defaultModel = catalog.models?.[0] ?? ''
     const prelude = catalog.prelude_version > 0 ? catalog.prelude_version : 2
@@ -499,7 +584,7 @@ export default function Projects() {
         model: sc.worker.model,
         capabilities: sc.worker.capabilities,
       }
-      await client.putAgent(sc.worker.name, {
+      await createAgent(sc.worker.name, {
         agent_yaml: buildYAML(workerForm, null),
         loop: sc.worker.loopFiles[sc.worker.loopEntry],
         loop_files: sc.worker.loopFiles,
@@ -521,7 +606,7 @@ export default function Projects() {
         capabilities: sc.orchestrator.capabilities,
         canContact: sc.orchestrator.canContact.join(', '),
       }
-      await client.putAgent(sc.orchestrator.name, {
+      await createAgent(sc.orchestrator.name, {
         agent_yaml: buildYAML(leadForm, null),
         loop: sc.orchestrator.loopFiles[sc.orchestrator.loopEntry],
         loop_files: sc.orchestrator.loopFiles,
@@ -556,7 +641,7 @@ export default function Projects() {
         capabilities: [...(catalog.default_capabilities ?? ['llm.chat'])],
       }
       const loopSrc = `// af-prelude-version: ${prelude}\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  session.send({ text: msg.text })\n}\n`
-      await client.putAgent(value, {
+      await createAgent(value, {
         agent_yaml: buildYAML(form, null),
         loop: loopSrc,
         instructions: '',
@@ -597,9 +682,9 @@ export default function Projects() {
       return
     }
     if (kind === 'package-file' && newRes.target) {
-      await client.savePackageFile(newRes.target, value, starterModuleSource(value, prelude))
+      const list = await client.savePackageFile(newRes.target, value, starterModuleSource(value, prelude))
       refreshAll()
-      await handleSelectTab({ kind: 'package-file', pkg: newRes.target, file: value })
+      await handleSelectTab({ kind: 'package-file', pkg: newRes.target, file: value }, list)
     }
   }
 
@@ -644,19 +729,26 @@ export default function Projects() {
     [client, tabs, activeTabId, refreshAll],
   )
 
-  const activeRunAgent = useMemo(() => {
-    if (activeTab && activeTab.kind !== 'package-file' && !activeTab.spawn) return activeTab.name
-    return projectAgents[0]?.name ?? ''
-  }, [activeTab, projectAgents])
+  const activeRunAgent = viewMode === 'editor' && activeTab && activeTab.kind !== 'package-file' && !activeTab.spawn ? activeTab.name : ''
+  const runDraft = drafts[agentDraftKey(activeRunAgent, false)]
+  const run = async () => {
+    if (!activeRunAgent || !runDraft || busy || saving.current) return
+    setDock('run')
+    const panel = runPanel.current
+    if (dock !== 'run' || !panel?.message.trim()) {
+      requestAnimationFrame(() => runPanel.current?.focus())
+      return
+    }
+    if (runDraft.dirty && !(await saveAll(runDraft))) return
+    // React may replace the imperative handle on every render. Check the
+    // actual target, thread and message before sending after an async save.
+    const current = runPanel.current
+    if (current?.thread === panel.thread && current.message === panel.message) current.run(activeRunAgent)
+  }
 
   useScreenActions({
     save: () => void saveAll(),
-    send: activeRunAgent
-      ? () => {
-          setDock('run')
-          setTimeout(() => runPanel.current?.run(activeRunAgent), 0)
-        }
-      : undefined,
+    send: activeRunAgent ? () => void run() : undefined,
     refresh: refreshAll,
     help: () => setDock((d) => (d === 'docs' ? '' : 'docs')),
   })
@@ -738,7 +830,8 @@ export default function Projects() {
     }))
     const closedId = tabId({ kind: 'agent-loop', name, spawn, file })
     if (tabs.some((tb) => tb.id === closedId)) {
-      handleCloseTab(closedId)
+      closeEditor(closedId)
+      void handleSelectTab({ kind: 'agent-loop', name, spawn, file: res.entry })
     }
   }
 
@@ -981,7 +1074,7 @@ export default function Projects() {
       packages={projectPackages}
       client={client}
       catalog={catalog}
-      initialAgent={activeRunAgent}
+      initialAgent={projectAgents[0]?.name ?? ''}
       onEnsureDrafts={ensureDrafts}
       onJump={handleTopologyJump}
     />
@@ -995,11 +1088,6 @@ export default function Projects() {
         onSelect={setActiveTabId}
         onClose={handleCloseTab}
       />
-      {notice && (
-        <Banner tone={notice.tone} onClose={() => setNotice(null)} className="mx-3 mt-2">
-          <span className="whitespace-pre-wrap">{notice.text}</span>
-        </Banner>
-      )}
       {editorBody}
       {activeScriptCtx && activeIssues.length > 0 && (
         <div className="shrink-0 border-t border-line bg-bg">
@@ -1051,6 +1139,7 @@ export default function Projects() {
 
   const explorerPane = (
     <Explorer
+      packagesPending={!plugins.data && (plugins.loading || !!plugins.error)}
       agents={projectAgents}
       spawns={projectSpawns}
       packages={projectPackages}
@@ -1076,17 +1165,17 @@ export default function Projects() {
   const rightDock = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-l border-line bg-bg">
       <div className={dock === 'run' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        <RunPanel
-          ref={runPanel}
-          client={client}
-          agent={activeRunAgent}
-          onRun={() => {
-            if (activeRunAgent) runPanel.current?.run(activeRunAgent)
-          }}
-          onOpenPlayground={() => {
-            if (activeRunAgent) void navigate(`/playground?agent=${encodeURIComponent(activeRunAgent)}`)
-          }}
-        />
+        {activeRunAgent ? (
+          <RunPanel
+            key={activeRunAgent}
+            ref={runPanel}
+            client={client}
+            agent={activeRunAgent}
+            onRun={() => void run()}
+            hint={runDraft?.dirty ? t('projects.saveRun') : t('projects.runLive', { name: activeRunAgent })}
+            onOpenPlayground={() => navigate('/playground?agent=' + encodeURIComponent(activeRunAgent))}
+          />
+        ) : <p className="p-3 text-muted">{t('projects.pickRun')}</p>}
       </div>
       <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <DocsPane onOpenDocs={(path) => navigate(path)} />
@@ -1113,7 +1202,8 @@ export default function Projects() {
         )}
         <div className="flex-1" />
         {busy && <Spinner />}
-        <IconButton icon={RefreshCw} label={t('common.refresh')} onClick={refreshAll} disabled={busy} />
+        <IconButton icon={RefreshCw} label={t('projects.refreshLists')} onClick={refreshAll} disabled={busy} />
+        {viewMode === 'editor' && activeTab && <Button size="sm" disabled={busy} onClick={() => void reloadActive()}>{t('projects.reload')}</Button>}
         <Button size="sm" icon={Check} onClick={() => void validateActive()} disabled={busy || !activeTab}>
           {t('builder.validate')}
         </Button>
@@ -1144,6 +1234,18 @@ export default function Projects() {
           onClick={() => setDock((d) => (d === 'docs' ? '' : 'docs'))}
         />
       </header>
+      {notice && (
+        <Banner tone={notice.tone} onClose={() => setNotice(null)} className="mx-3 mt-2">
+          <span className="whitespace-pre-wrap">{notice.text}</span>
+        </Banner>
+      )}
+      {([['projects.packagesLoad', plugins], ['projects.credentialsLoad', credentials]] as const).map(([label, state]) =>
+        state.error ? (
+          <Banner key={label} tone="warning">
+            {t(label)} · {errorMessage(state.error)}
+            <Button size="sm" onClick={() => state.reload(true)}>{t('common.retry')}</Button>
+          </Banner>
+        ) : state.loading ? <span key={label} className="px-3 text-muted">{t(label)} · {t('projects.loading')}</span> : null)}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <AsyncView loading={projLoad} error={projErr} hasData={!!projects} retry={refreshAll} loadingText={t('projects.loading')}>

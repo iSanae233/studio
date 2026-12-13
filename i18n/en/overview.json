@@ -63,7 +63,7 @@
   "overview.onboardTitle": "First bot in 3 steps",
   "overview.onboardStepModel": "1. Add a model endpoint",
   "overview.onboardStepAgent": "2. Create an agent",
-  "overview.onboardStepRun": "3. Test in Playground or connect a channel",
+  "overview.onboardStepRun": "3. Test in Playground",
   "overview.onboardDone": "Done",
   "overview.metaCell": "cell {id}",
   "overview.metaPlan": "plan {plan}",

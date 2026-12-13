@@ -10,7 +10,7 @@ import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import type { TopologyJumpTarget } from '@/lib/topology'
 import { useCatalog, useSession } from '@/state/session'
-import { toast } from '@/state/ui'
+import { confirm, toast } from '@/state/ui'
 import { ChatPane, type ChatPaneHandle } from './ChatPane'
 import { ComparePane } from './ComparePane'
 import { FlowPane } from './FlowPane'
@@ -25,6 +25,8 @@ import { useChatSession } from './useChatSession'
 export const TITLE_KEY = 'playground.title'
 export const SUBTITLE_KEY = 'playground.subtitle'
 
+type Composer = { draft: string; attachments: MediaPart[]; actAs: string }
+
 type MainTab = 'trace' | 'flow' | 'replay' | 'compare'
 
 export function Workspace({ client, agents, reloadAgents }: { client: Client; agents: string[]; reloadAgents: () => void }) {
@@ -37,13 +39,18 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const s = useChatSession(client, agents.includes(wanted) ? wanted : agents[0])
   const { agent, switchAgent } = s
   const [filter, setFilter] = useState<TraceFilter>('All events')
-  const [actAs, setActAs] = useState('')
-  const [draft, setDraft] = useState('')
-  const [attachments, setAttachments] = useState<MediaPart[]>([])
+  const scope = JSON.stringify([agent, s.thread])
+  const [composers, setComposers] = useState<Partial<Record<string, Composer>>>({})
+  const { draft, attachments, actAs } = composers[scope] ?? { draft: '', attachments: [], actAs: '' }
+  const patch = (change: Partial<Composer>) => setComposers((prev) => ({
+    ...prev, [scope]: { draft: '', attachments: [], actAs: '', ...prev[scope], ...change },
+  }))
+  const [pane, setPane] = useState<'threads' | 'inspect' | 'chat'>('chat')
   const [mainTab, setMainTab] = useState<MainTab>('trace')
   const [replayVisited, setReplayVisited] = useState(false)
-  const [scenarioYAML, setScenarioYAML] = useState('')
-  const [yamlTouched, setYamlTouched] = useState(false)
+  const [scenarios, setScenarios] = useState<Partial<Record<string, string>>>({})
+  const scenarioYAML = scenarios[scope]
+  const setScenarioYAML = (value: string) => setScenarios((prev) => ({ ...prev, [scope]: value }))
   const [runs, setRuns] = useState<PlaygroundRun[]>([])
   const [compareA, setCompareA] = useState('')
   const [compareB, setCompareB] = useState('')
@@ -80,19 +87,20 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   }, [agents, agent, switchAgent, setParams])
 
   const pickAgent = (name: string) => {
+    setPane('chat')
     switchAgent(name)
     setParams({ agent: name }, { replace: true })
   }
 
   const newThread = () => {
+    setPane('chat')
     s.newThread()
-    chat.current?.focusComposer()
+    requestAnimationFrame(() => chat.current?.focusComposer())
   }
 
   const send = () => {
     if (!s.send(draft, actAs, attachments)) return
-    setDraft('')
-    setAttachments([])
+    patch({ draft: '', attachments: [] })
     chat.current?.pinToEnd()
   }
 
@@ -115,29 +123,28 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
     toast(t('playground.pinnedToast'), 'success')
   }
 
-  const seedScenarioFromThread = () => {
-    const next = s.events && s.events.length > 0 ? traceToScenarioYAML(agent, s.messages, s.events) : starterScenarioYAML(agent)
+  const replaceScenario = async (next: string) => {
+    if (scenarioYAML !== undefined && scenarioYAML !== next && !await confirm({
+      title: t('playground.replace'), message: t('playground.replaceBody'), confirmLabel: t('common.discard'),
+    })) return
     setScenarioYAML(next)
-    setYamlTouched(true)
+    setReplayVisited(true)
+    setMainTab('replay')
+  }
+
+  const seedScenarioFromThread = () => {
+    if (s.events?.length) void replaceScenario(traceToScenarioYAML(agent, s.messages, s.events))
   }
 
   const openReplayTab = () => {
     setReplayVisited(true)
-    if (!yamlTouched && scenarioYAML.trim() === '') {
-      const next = s.events && s.events.length > 0 ? traceToScenarioYAML(agent, s.messages, s.events) : starterScenarioYAML(agent)
-      setScenarioYAML(next)
+    if (scenarioYAML === undefined) {
+      setScenarioYAML(s.events?.length ? traceToScenarioYAML(agent, s.messages, s.events) : starterScenarioYAML(agent))
     }
     setMainTab('replay')
   }
 
-  const exportThreadToReplay = () => {
-    setReplayVisited(true)
-    seedScenarioFromThread()
-    setMainTab('replay')
-  }
-
   useScreenActions({
-    send,
     refresh: () => {
       // An agent created since this screen opened joins the picker.
       reloadAgents()
@@ -186,6 +193,9 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
       }
     >
       <Panes
+        pane={pane}
+        onPane={setPane}
+        agent={agent}
         left={
           <ThreadsPane
             agents={agents}
@@ -193,16 +203,16 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             onAgent={pickAgent}
             threads={s.threads}
             thread={s.thread}
-            onOpen={(id) => void s.openThread(id)}
+            onOpen={(id) => { setPane('chat'); void s.openThread(id) }}
             actAs={actAs}
-            onActAs={setActAs}
+            onActAs={(actAs) => patch({ actAs })}
             userIDs={users.data ?? []}
             showActAs={!isCellMode}
           />
         }
         center={
           <Panel flush className="flex h-full min-h-0 flex-col">
-            <div role="tablist" className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
+            <div role="tablist" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
               <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
                 {t('playground.tabTrace')}
               </button>
@@ -227,8 +237,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
                   onFilter={setFilter}
                   onRefresh={() => void s.refreshTrace()}
                   refreshing={s.tracing}
-                  onPinRun={pinLiveRun}
-                  onExportScenario={exportThreadToReplay}
+                  onPinRun={s.sending ? undefined : pinLiveRun}
+                  onExportScenario={seedScenarioFromThread}
                 />
               )}
               {mainTab === 'flow' && (
@@ -250,12 +260,10 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
                   <ReplayPane
                     client={client}
                     agent={agent}
-                    agentDetail={agentDetail}
-                    yaml={yamlTouched ? scenarioYAML : scenarioYAML || starterScenarioYAML(agent)}
-                    onYaml={(v) => {
-                      setYamlTouched(true)
-                      setScenarioYAML(v)
-                    }}
+                    key={scope}
+                    yaml={scenarioYAML ?? starterScenarioYAML(agent)}
+                    onYaml={setScenarioYAML}
+                    onReplace={replaceScenario}
                     hasThreadEvents={(s.events?.length ?? 0) > 0}
                     onSeedFromThread={seedScenarioFromThread}
                     onRunRecorded={recordRun}
@@ -270,6 +278,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
         }
         right={
           <ChatPane
+            key={scope}
             ref={chat}
             agent={agent}
             thread={s.thread}
@@ -277,10 +286,11 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             messages={s.messages}
             sending={s.sending}
             stopping={s.stopping}
+            hint={actAs ? t('playground.acting', { user: actAs }) : undefined}
             draft={draft}
-            onDraft={setDraft}
+            onDraft={(draft) => patch({ draft })}
             attachments={attachments}
-            onAttachments={setAttachments}
+            onAttachments={(attachments) => patch({ attachments })}
             onSend={send}
             onStop={() => void s.stop()}
             onDecideApproval={(id, approve) => void s.decideApproval(id, approve)}

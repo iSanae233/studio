@@ -1,9 +1,11 @@
 // Replay & Eval pane: runs an `sandclave loop test` YAML scenario against the
 // runtime's deterministic scenario runner and shows assertion + trace results.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CheckCircle2, FileCode2, Play, Sparkles, XCircle } from 'lucide-react'
 import { errorMessage, type Client } from '@/api/client'
-import type { AgentDetail, LoopTestResult } from '@/api/types'
+import { parse } from 'yaml'
+import { useAsync } from '@/lib/hooks'
+import type { LoopTestResult } from '@/api/types'
 import { Banner, Button, Chip, cx } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
@@ -14,7 +16,7 @@ import { TracePane } from './TracePane'
 export function ReplayPane({
   client,
   agent,
-  agentDetail,
+  onReplace,
   yaml,
   onYaml,
   hasThreadEvents,
@@ -23,7 +25,7 @@ export function ReplayPane({
 }: {
   client: Client
   agent: string
-  agentDetail?: AgentDetail | null
+  onReplace: (value: string) => void
   yaml: string
   onYaml: (next: string) => void
   hasThreadEvents: boolean
@@ -32,12 +34,28 @@ export function ReplayPane({
 }) {
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
-  const [result, setResult] = useState<LoopTestResult | null>(null)
+  const target = useMemo(() => {
+    try {
+      const value = parse(yaml)?.agent
+      return typeof value === 'string' && value.trim() ? value.trim() : agent
+    } catch {
+      return ''
+    }
+  }, [agent, yaml])
+  const [submitted, setSubmitted] = useState('')
+  const [response, setResult] = useState<LoopTestResult | null>(null)
+  const result = submitted === yaml ? response : null
+  const source = result?.agent || target
+  const { data } = useAsync((signal) => client.agent(source, signal), [client, source], { enabled: !!result })
+  const agentDetail = data?.name === source ? data : undefined
   const [traceFilter, setTraceFilter] = useState<TraceFilter>('All events')
 
+  const noChecks = result?.ok && result.assertions.length === 0
   const onRun = async () => {
     if (running) return
     setRunning(true)
+    setSubmitted(yaml)
+    setResult(null)
     setError('')
     try {
       const res = await client.runLoopTest(yamlHasExplicitAgent(yaml) ? { yaml } : { yaml, agent })
@@ -65,12 +83,12 @@ export function ReplayPane({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-2.5 py-2">
         <Button size="sm" icon={Sparkles} disabled={!hasThreadEvents || running} onClick={onSeedFromThread}>
           {t('playground.replayFromThread')}
         </Button>
-        <Button size="sm" icon={FileCode2} disabled={running} onClick={() => onYaml(starterScenarioYAML(agent))}>
+        <Button size="sm" icon={FileCode2} disabled={running} onClick={() => onReplace(starterScenarioYAML(agent))}>
           {t('playground.replayTemplate')}
         </Button>
         <div className="flex-1" />
@@ -80,22 +98,24 @@ export function ReplayPane({
       </div>
 
       <div className="shrink-0 border-b border-line p-2">
+        <div className="mb-1 break-all text-xs text-muted">{t('playground.target', { agent: source || '—' })}</div>
         <CodeEditor value={yaml} onChange={onYaml} language="yaml" lineWrapping className="h-[190px]" />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2.5">
-        {error && <Banner tone="danger">{error}</Banner>}
+      <div className="flex min-h-[140px] flex-1 flex-col overflow-y-auto p-2.5">
+        {submitted !== yaml && (response || error) && <Banner tone="warning">{t('playground.stale')}</Banner>}
+        {submitted === yaml && error && <Banner tone="danger">{error}</Banner>}
 
-        {!result && !error && (
+        {!response && !error && !running && (
           <p className="py-4 text-center text-sm leading-relaxed text-muted">{t('playground.replayNoResult')}</p>
         )}
 
         {result && (
           <div className="flex flex-col gap-3">
-            <Banner tone={result.ok ? 'success' : 'danger'}>
+            <Banner tone={noChecks ? 'neutral' : result.ok ? 'success' : 'danger'}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold">
-                  {result.ok ? t('playground.replayPass', { n: result.assertions.length }) : t('playground.replayFail')}
+                  {noChecks ? t('playground.noChecks') : result.ok ? t('playground.replayPass', { n: result.assertions.length }) : t('playground.replayFail')}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <Chip>{t('playground.replayDuration', { ms: result.duration_ms })}</Chip>

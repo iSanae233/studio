@@ -121,5 +121,15 @@
   "playground.fileTooLarge": "Skipped \"{name}\": file exceeds the {max} attachment limit.",
   "playground.fileReadFailed": "Could not read attachment \"{name}\".",
   "playground.traceViewList": "List",
-  "playground.traceViewMap": "Map"
+  "playground.traceViewMap": "Map",
+  "playground.replace": "Replace this scenario?",
+  "playground.replaceBody": "The current YAML will be discarded.",
+  "playground.stale": "Scenario changed. Run again to see current results.",
+  "playground.target": "Scenario agent · {agent}",
+  "playground.noChecks": "Completed without assertions",
+  "playground.mixed": "Live timings cover the latest turn. Replay uses mocked operations and token usage.",
+  "playground.inspect": "Inspect",
+  "playground.chat": "Chat",
+  "playground.threads": "Threads",
+  "playground.acting": "Acting as {user}"
 }

@@ -1,7 +1,8 @@
 // Shared keyboard shortcut reference grid + global `?` modal.
 import { Button, Kbd, Modal } from '@/components/ui'
 import { t } from '@/i18n'
-import { ALT, MOD, NAV, digitShortcut } from '@/nav'
+import { ALT, MOD, visibleNav, digitShortcut } from '@/nav'
+import { useSession } from '@/state/session'
 import { useUI } from '@/state/ui'
 
 export interface ShortcutItem {
@@ -9,8 +10,9 @@ export interface ShortcutItem {
   what: string
 }
 
-function destinations(): ShortcutItem[] {
-  return NAV.filter((it) => it.digit !== undefined)
+function useDestinations(): ShortcutItem[] {
+  const runtime = useSession((s) => s.runtime)
+  return visibleNav(runtime).filter((it) => it.digit !== undefined)
     .sort((a, b) => (a.digit ?? 0) - (b.digit ?? 0))
     .map((it) => ({ keys: [digitShortcut(it.digit!)], what: t('shell.palette.goTo', { screen: t(it.labelKey) }) }))
 }
@@ -21,6 +23,10 @@ const ACTIONS: { keys: string[]; whatKey: string }[] = [
   { keys: [`${ALT}+R`], whatKey: 'settings.shortcutRefresh' },
   { keys: [`${MOD}+S`], whatKey: 'settings.shortcutSaveWeb' },
   { keys: [`${MOD}+Enter`], whatKey: 'settings.shortcutSend' },
+  { keys: [MOD + '+F'], whatKey: 'docs.find' },
+  { keys: [MOD + '+='], whatKey: 'shell.palette.zoomIn' },
+  { keys: [MOD + '+-'], whatKey: 'shell.palette.zoomOut' },
+  { keys: [MOD + '+0'], whatKey: 'shell.palette.resetScale' },
   { keys: ['Ctrl+Space'], whatKey: 'settings.shortcutCompletion' },
   { keys: ['F1'], whatKey: 'settings.shortcutDocs' },
   { keys: ['?'], whatKey: 'settings.shortcutHelp' },
@@ -55,10 +61,11 @@ function Rows({ title, rows }: { title: string; rows: ShortcutItem[] }) {
 }
 
 export function ShortcutsGrid() {
+  const destinations = useDestinations()
   return (
     <>
       <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
-        <Rows title={t('settings.shortcutViews')} rows={destinations()} />
+        <Rows title={t('settings.shortcutViews')} rows={destinations} />
         <Rows title={t('settings.shortcutActions')} rows={ACTIONS.map((a) => ({ keys: a.keys, what: t(a.whatKey) }))} />
       </div>
       <p className="mt-3 border-t border-line pt-2.5 text-xs leading-snug text-muted">{t('settings.shortcutsBrowserNote', { alt: ALT })}</p>

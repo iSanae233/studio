@@ -17,7 +17,7 @@
   "projects.unassignedGroup": "未分配",
   "projects.saveAll": "全部保存",
   "projects.saveAllCount": "全部保存 ({n})",
-  "projects.savedAll": "已保存 {n} 项修改",
+  "projects.savedAll": "已保存 · {n}",
   "projects.validationPassed": "校验通过",
   "projects.discardMessage": "项目工作台中有未保存的修改，确定不保存就离开吗？",
   "projects.noTabTitle": "从左侧资源管理器选择文件",
@@ -41,5 +41,17 @@
   "projects.allProjects": "全部项目",
   "projects.viewAgents": "智能体",
   "projects.viewEditor": "编辑器",
-  "projects.viewTopology": "拓扑图"
+  "projects.viewTopology": "拓扑图",
+  "projects.closeDraft": "放弃 {key} 的所有未保存修改？",
+  "projects.saveRun": "应用、保存并发送",
+  "projects.runLive": "发送至运行中的智能体 {name}",
+  "projects.pickRun": "打开静态智能体文件以选择运行目标。",
+  "projects.saveTargets": "确认应用并保存以下修改？{names}",
+  "projects.noStamp": "无法获取文件版本。请重新加载后再保存。",
+  "projects.partial": "已保存 {saved} 项 · 待处理 {pending} 项 · {target} — {error}",
+  "projects.reload": "重新加载当前草稿",
+  "projects.refreshLists": "仅刷新列表",
+  "projects.packagesLoad": "共享包",
+  "projects.credentialsLoad": "凭证服务",
+  "projects.savedInactive": "已保存但未生效 · {names}"
 }

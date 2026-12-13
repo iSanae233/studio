@@ -14,10 +14,9 @@ import { useChatSession } from '@/screens/playground/useChatSession'
 import { toast } from '@/state/ui'
 
 export interface RunPanelHandle {
-  /**
-   * Sends the composer's text to `agent`, or repeats the last message when the
-   * composer is empty. False when nothing was sent.
-   */
+  /** Identifies this composer and thread across an asynchronous apply. */
+  thread: string
+  message: string
   run: (agent: string) => boolean
   focus: () => void
 }
@@ -28,11 +27,12 @@ export const RunPanel = forwardRef<
     client: Client
     /** The applied agent; '' before a new agent's first apply. */
     agent: string
-    /** Ctrl+Enter and Send: apply pending edits, then run. */
+    hint?: string
+    /** Ctrl+Enter and Send apply pending edits, then run. */
     onRun: () => void
     onOpenPlayground: () => void
   }
->(function RunPanel({ client, agent, onRun, onOpenPlayground }, handle) {
+>(function RunPanel({ client, agent, hint, onRun, onOpenPlayground }, handle) {
   const s = useChatSession(client, agent, { threads: false })
   const { switchAgent } = s
   const [draft, setDraft] = useState('')
@@ -41,7 +41,7 @@ export const RunPanel = forwardRef<
   // Read by run(), which the builder calls before this panel re-renders.
   const draftRef = useRef(draft)
   draftRef.current = draft
-  const last = useRef('')
+  const [last, setLast] = useState('')
 
   // A new agent's first apply gives the panel something to talk to.
   useEffect(() => {
@@ -51,12 +51,13 @@ export const RunPanel = forwardRef<
   useImperativeHandle(
     handle,
     () => ({
+      thread: s.thread,
+      message: draft,
       run: (target) => {
         // Synchronous: right after a first apply, `agent` has not reached this panel yet.
         switchAgent(target)
-        const typed = draftRef.current
-        const text = typed.trim() !== '' ? typed : last.current
-        if (text === '') {
+        const text = draftRef.current
+        if (!text.trim()) {
           chat.current?.focusComposer()
           return false
         }
@@ -65,14 +66,14 @@ export const RunPanel = forwardRef<
           return false
         }
         if (!s.send(text)) return false
-        last.current = text
-        if (text === typed) setDraft('')
+        setLast(text)
+        setDraft('')
         chat.current?.pinToEnd()
         return true
       },
       focus: () => chat.current?.focusComposer(),
     }),
-    [s, switchAgent],
+    [s, switchAgent, draft],
   )
 
   return (
@@ -92,10 +93,11 @@ export const RunPanel = forwardRef<
           onStop={() => void s.stop()}
           onDecideApproval={(id, approve) => void s.decideApproval(id, approve)}
           loadMedia={(h, sig) => client.mediaBlob(h, sig)}
-          hint={t('builder.runHint', { mod: MOD })}
-          emptyHint={t('builder.runEmptyHint')}
+          hint={hint ?? t('builder.runHint', { mod: MOD })}
+          emptyHint={hint ?? t('builder.runEmptyHint')}
           actions={
             <>
+              {last && !draft && <button type="button" className="text-xs text-accent" onClick={() => { setDraft(last); chat.current?.focusComposer() }}>{t('builder.reuse')}</button>}
               <IconButton icon={Plus} label={t('builder.newThread')} onClick={s.newThread} disabled={agent === ''} />
               <IconButton icon={ExternalLink} label={t('builder.openPlayground')} onClick={onOpenPlayground} disabled={agent === ''} />
             </>

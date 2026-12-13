@@ -26,6 +26,7 @@ export function Explorer({
   agents,
   spawns,
   packages,
+  packagesPending,
   drafts,
   pkgDrafts,
   activeTabId,
@@ -46,6 +47,7 @@ export function Explorer({
   agents: AgentRow[]
   spawns: AgentRow[]
   packages: ScriptPackage[]
+  packagesPending: boolean
   drafts: Record<string, AgentDraft>
   pkgDrafts: Record<string, PackageFileDraft>
   activeTabId: string
@@ -304,7 +306,7 @@ export function Explorer({
           <span>{t('projects.sectionPackages')}</span>
           <IconButton size="sm" icon={Plus} label={t('projects.newPackage')} onClick={onNewPackage} />
         </div>
-        {packages.length === 0 ? (
+        {packagesPending ? null : packages.length === 0 ? (
           <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
         ) : (
           packages.map((pkg) => {
@@ -327,20 +329,20 @@ export function Explorer({
                 {open && (
                   <div className="pb-1">
                     {(pkg.files ?? []).map((f) => {
-                      const tid = tabId({ kind: 'package-file', pkg: pkg.name, file: f.path })
-                      const d = pkgDrafts[packageDraftKey(pkg.name, f.path)]
+                      const tid = tabId({ kind: 'package-file', pkg: pkg.name, file: f.name })
+                      const d = pkgDrafts[packageDraftKey(pkg.name, f.name)]
                       return (
                         <button
                           key={tid}
                           type="button"
-                          onClick={() => onSelectTab({ kind: 'package-file', pkg: pkg.name, file: f.path })}
+                          onClick={() => onSelectTab({ kind: 'package-file', pkg: pkg.name, file: f.name })}
                           className={cx(
                             'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
                             activeTabId === tid ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
                           )}
                         >
                           <FileCode2 className="size-3.5 shrink-0" />
-                          <span className="min-w-0 flex-1 truncate font-mono">{f.path}</span>
+                          <span className="min-w-0 flex-1 truncate font-mono">{f.name}</span>
                           {d?.dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" />}
                         </button>
                       )

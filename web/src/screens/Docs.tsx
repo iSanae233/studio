@@ -44,6 +44,8 @@ function Viewer({ pages }: { pages: DocPage[] }) {
   const params = useParams()
   const [search, setSearch] = useSearchParams()
   const navigate = useNavigate()
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  useEffect(() => setLibraryOpen(false), [params.slug, search])
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(-1)
   const scroller = useRef<HTMLDivElement>(null)
@@ -240,73 +242,78 @@ function Viewer({ pages }: { pages: DocPage[] }) {
   const next = !notFound && index < pages.length - 1 ? pages[index + 1] : undefined
 
   return (
-    <div className="flex h-full min-h-0">
-      <Sidebar current={page} asset={assetPath} query={query} onQuery={setQuery} onAsset={openAsset} />
-      <div className="relative flex min-w-0 flex-1">
-        {/* The page stays mounted under a contract file so closing it returns to the same place. */}
-        <div className="flex min-w-0 flex-1" inert={overlayOpen}>
-          <div className="relative flex min-w-0 flex-1">
-            {!notFound && (
-              <FindBar
-                open={findOpen}
-                query={findQuery}
-                caseSensitive={findCase}
-                count={findCount}
-                active={findActive}
-                inputRef={findInputRef}
-                onQuery={setFindQuery}
-                onToggleCase={() => setFindCase((c) => !c)}
-                onPrev={() => stepFind(-1)}
-                onNext={() => stepFind(1)}
-                onClose={closeFind}
-              />
-            )}
-            <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
-              <article className="mx-auto w-full max-w-[860px] px-8 pb-16 pt-5">
-                {notFound ? (
-                  <EmptyState
-                    title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
-                    guidance={t('docs.pageNotFoundHint')}
-                    actionLabel={t('docs.backToOverview')}
-                    onAction={() => navigate(docPath(pages[0].slug))}
-                    className="min-h-[320px]"
-                  />
-                ) : (
-                  <>
-                    <div className="mb-4 flex items-center gap-2">
-                      <Chip tone="accent">{t(page.sectionKey)}</Chip>
-                      <span className="min-w-0 flex-1 truncate text-xs text-muted">{docTitle(page)}</span>
-                      <Button size="sm" variant="ghost" icon={Search} title={t('docs.findTitle', { mod: MOD })} onClick={openFind}>
-                        {t('docs.find')}
-                      </Button>
-                    </div>
-                    {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
-                    <InlineOutline outline={outline} active={active} onPick={pickHeading} />
-                    {source === undefined ? (
-                      <p className="text-sm text-muted">{t('docs.unreadable')}</p>
-                    ) : (
-                      <div ref={articleBodyRef}>
-                        <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
+    <div className="docs-reader flex h-full min-h-0">
+      <Button size="sm" className="library-toggle hidden self-start" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
+        {t('docs.title')} {libraryOpen ? '▴' : '▾'}
+      </Button>
+      <div className="flex min-h-0 flex-1" data-library={libraryOpen}>
+        <Sidebar current={page} asset={assetPath} query={query} onQuery={setQuery} onAsset={openAsset} />
+        <div className="relative flex min-w-0 flex-1">
+          {/* The page stays mounted under a contract file so closing it returns to the same place. */}
+          <div className="flex min-w-0 flex-1" inert={overlayOpen}>
+            <div className="relative flex min-w-0 flex-1">
+              {!notFound && (
+                <FindBar
+                  open={findOpen}
+                  query={findQuery}
+                  caseSensitive={findCase}
+                  count={findCount}
+                  active={findActive}
+                  inputRef={findInputRef}
+                  onQuery={setFindQuery}
+                  onToggleCase={() => setFindCase((c) => !c)}
+                  onPrev={() => stepFind(-1)}
+                  onNext={() => stepFind(1)}
+                  onClose={closeFind}
+                />
+              )}
+              <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
+                <article className="mx-auto w-full max-w-[860px] px-[min(4%,32px)] pb-16 pt-5">
+                  {notFound ? (
+                    <EmptyState
+                      title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
+                      guidance={t('docs.pageNotFoundHint')}
+                      actionLabel={t('docs.backToOverview')}
+                      onAction={() => navigate(docPath(pages[0].slug))}
+                      className="min-h-[320px]"
+                    />
+                  ) : (
+                    <>
+                      <div className="mb-4 flex flex-wrap items-center gap-2">
+                        <Chip tone="accent">{t(page.sectionKey)}</Chip>
+                        <span className="min-w-0 flex-1 truncate text-xs text-muted">{docTitle(page)}</span>
+                        <Button size="sm" variant="ghost" icon={Search} title={t('docs.findTitle', { mod: MOD })} onClick={openFind}>
+                          {t('docs.find')}
+                        </Button>
                       </div>
-                    )}
-                    {(prev || next) && (
-                      <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
-                        {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
-                        {next ? <PagerLink page={next} dir="next" /> : <span />}
-                      </nav>
-                    )}
-                  </>
-                )}
-              </article>
+                      {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
+                      <InlineOutline outline={outline} active={active} onPick={pickHeading} />
+                      {source === undefined ? (
+                        <p className="text-sm text-muted">{t('docs.unreadable')}</p>
+                      ) : (
+                        <div ref={articleBodyRef}>
+                          <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
+                        </div>
+                      )}
+                      {(prev || next) && (
+                        <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
+                          {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
+                          {next ? <PagerLink page={next} dir="next" /> : <span />}
+                        </nav>
+                      )}
+                    </>
+                  )}
+                </article>
+              </div>
             </div>
+            {!notFound && <Outline outline={outline} active={active} onPick={pickHeading} />}
           </div>
-          {!notFound && <Outline outline={outline} active={active} onPick={pickHeading} />}
+          {assetPath !== '' && (
+            <div className="absolute inset-0 z-10 flex animate-fade-in flex-col bg-bg">
+              <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} line={assetLine} findRef={assetFindRef} onClose={closeAsset} />
+            </div>
+          )}
         </div>
-        {assetPath !== '' && (
-          <div className="absolute inset-0 z-10 flex animate-fade-in flex-col bg-bg">
-            <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} line={assetLine} findRef={assetFindRef} onClose={closeAsset} />
-          </div>
-        )}
       </div>
     </div>
   )

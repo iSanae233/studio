@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Deterministic mock of Sandclave's /admin/api for Playwright E2E tests.
 import http from 'node:http'
+import { parse } from 'yaml'
 
 const host = '127.0.0.1'
 const port = Number(process.env.MOCK_ADMIN_PORT || 18089)
@@ -22,7 +23,7 @@ const SAMPLE_YAML = `model: gpt-4o-mini
 safety: default
 memory: conversational
 capabilities:
-  - llm
+  - llm.chat
 `
 
 const threadsByAgent = new Map()
@@ -117,7 +118,7 @@ function makeChatTrace(agent, thread, text) {
   return [
     {
       seq: 1,
-      ts: nowISO(-30),
+      ts: nowISO(-68),
       agent,
       session,
       thread,
@@ -127,14 +128,17 @@ function makeChatTrace(agent, thread, text) {
       text,
     },
     {
-      seq: 2,
+      seq: 2, ts: nowISO(-64), agent, session, thread, turn, kind: 'op.start', op: 'llm.chat',
+    },
+    {
+      seq: 3,
       ts: nowISO(-22),
       agent,
       session,
       thread,
       turn,
-      kind: 'op.call',
-      op: 'af.llm.chat',
+      kind: 'op.end',
+      op: 'llm.chat',
       model: 'gpt-4o-mini',
       ok: true,
       duration_ms: 42,
@@ -143,7 +147,7 @@ function makeChatTrace(agent, thread, text) {
       messages: 1,
     },
     {
-      seq: 3,
+      seq: 4,
       ts: nowISO(-5),
       agent,
       session,
@@ -154,7 +158,7 @@ function makeChatTrace(agent, thread, text) {
       text: `Echo (${agent}): ${text}`,
     },
     {
-      seq: 4,
+      seq: 5,
       ts: nowISO(0),
       agent,
       session,
@@ -162,9 +166,7 @@ function makeChatTrace(agent, thread, text) {
       turn,
       kind: 'turn.end',
       ok: true,
-      duration_ms: 48,
-      tokens_in: 18,
-      tokens_out: 14,
+      duration_ms: 68,
     },
   ]
 }
@@ -247,8 +249,8 @@ const server = http.createServer(async (req, res) => {
       catalog: {
         models: ['gpt-4o-mini', 'claude-3-5-sonnet'],
         tools: ['web_search'],
-        capabilities: ['llm', 'memory', 'tools', 'exec', 'kv'],
-        default_capabilities: ['llm', 'memory'],
+        capabilities: ['llm.chat', 'memory', 'tools', 'shell.exec', 'session.state'],
+        default_capabilities: ['llm.chat', 'memory'],
         safety_profiles: ['default', 'strict', 'none'],
         memory_profiles: ['conversational'],
         prompt_keys: ['system'],
@@ -273,7 +275,7 @@ const server = http.createServer(async (req, res) => {
           loop: 'loops/helper.ts',
           spawn: false,
           persistent: false,
-          capabilities: ['llm'],
+          capabilities: ['llm.chat'],
           persisted: true,
           sessions: 0,
         },
@@ -295,7 +297,7 @@ const server = http.createServer(async (req, res) => {
         safety: 'default',
         memory: 'conversational',
         skills: [],
-        capabilities: ['llm'],
+        capabilities: ['llm.chat'],
         can_contact: [],
         persistent: false,
         credentials: [],
@@ -314,7 +316,7 @@ const server = http.createServer(async (req, res) => {
       spawn: false,
       persistent: false,
       model: 'gpt-4o-mini',
-      capabilities: ['llm'],
+      capabilities: ['llm.chat'],
       skills: [],
       sessions: 0,
     })
@@ -370,24 +372,34 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/admin/api/studio/loop/test' && req.method === 'POST') {
     const body = await readBody(req)
-    const agent = body.agent || 'helper'
+    let scenario
+    try {
+      scenario = parse(body.yaml)
+    } catch {
+      sendJSON(res, 400, { error: 'Invalid scenario YAML' })
+      return
+    }
+    const agent = scenario?.agent || body.agent || 'helper'
     const events = [
       { seq: 1, ts: nowISO(-25), agent, session: 'replay-sess', kind: 'turn.start', ok: true, text: 'scenario input' },
       {
-        seq: 2,
-        ts: nowISO(-15),
+        seq: 2, ts: nowISO(-24), agent, session: 'replay-sess', kind: 'op.start', op: 'llm.chat',
+      },
+      {
+        seq: 3,
+        ts: nowISO(-3),
         agent,
         session: 'replay-sess',
-        kind: 'op.call',
-        op: 'af.llm.chat',
+        kind: 'op.end',
+        op: 'llm.chat',
         model: 'gpt-4o-mini',
         ok: true,
         duration_ms: 21,
         tokens_in: 12,
         tokens_out: 10,
       },
-      { seq: 3, ts: nowISO(-5), agent, session: 'replay-sess', kind: 'reply', ok: true, text: `Replay output for ${agent}` },
-      { seq: 4, ts: nowISO(0), agent, session: 'replay-sess', kind: 'turn.end', ok: true, duration_ms: 24, tokens_in: 12, tokens_out: 10 },
+      { seq: 4, ts: nowISO(-1), agent, session: 'replay-sess', kind: 'reply', ok: true, text: `Replay output for ${agent}` },
+      { seq: 5, ts: nowISO(0), agent, session: 'replay-sess', kind: 'turn.end', ok: true, duration_ms: 24 },
     ]
     sendJSON(res, 200, {
       ok: true,
@@ -398,16 +410,20 @@ const server = http.createServer(async (req, res) => {
         model: 'gpt-4o-mini',
         duration_ms: 24,
         sends: [`Replay output for ${agent}`],
-        ops: ['af.llm.chat'],
-        assertions: [
-          { kind: 'send_contains', index: 0, expected: 'Replay output', actual: `Replay output for ${agent}`, ok: true },
-        ],
+        ops: ['llm.chat'],
+        assertions: scenario?.expect_contains?.length ? [
+          { kind: 'expect_contains', index: 0, expected: 'Replay output', actual: `Replay output for ${agent}`, ok: true },
+        ] : [],
         events,
       },
     })
     return
   }
 
+  if (p === '/admin/api/credentials' && req.method === 'GET') {
+    sendJSON(res, 200, { credentials: [] })
+    return
+  }
   if (p === '/admin/api/users' && req.method === 'GET') {
     sendJSON(res, 200, { day: '2026-11-22', users: [] })
     return

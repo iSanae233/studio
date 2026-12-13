@@ -67,7 +67,7 @@ ReAct 风格的循环会调 LLM，可选地调工具：用 `memory.recall` 取�
 
 ### 内置脚本 API 参考
 
-下面所有命名空间在加载时注入并冻结为只读；智能体缺少所需能力时，受能力门控的操作会在调用时直接报错。按操作查阅说明与示例请见[操作 API 与示例](ops-reference.md)，完整接口与类型定义示例见[类型定义与示例](types-reference.md)，完整的 TypeScript 声明见 [ts/af.d.ts](ts/af.d.ts)（文档和编辑器里都有）。
+下面所有命名空间在加载时注入并冻结为只读；智能体缺少所需能力时，受能力门控的操作会在调用时直接报错。按操作查阅说明与示例请见[操作 API 与示例](ops-reference.md)，完整接口与类型定义示例见[类型定义与示例](types-reference.md)，完整的 TypeScript 声明见 [ts/af.d.ts](../ts/af.d.ts)（文档和编辑器里都有）。
 
 #### `session` —— 核心
 

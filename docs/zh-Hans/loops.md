@@ -4,7 +4,7 @@
 
 完整的起始机器人部署示例在 [`examples/`](https://github.com/sandclave/studio/tree/main/examples)。
 
-内置的 TypeScript 类型声明在 [ts/af.d.ts](ts/af.d.ts)；从本页打开就能在编辑器里查看 API 全貌。
+内置的 TypeScript 类型声明在 [ts/af.d.ts](../ts/af.d.ts)；从本页打开就能在编辑器里查看 API 全貌。
 
 ## 目录
 

@@ -82,6 +82,9 @@ describe('translated guides', () => {
         if (tr === undefined) continue
         const a = parse(englishSource(f) ?? '')
         const b = parse(tr)
+        // Shared contracts sit one directory above a translated guide.
+        expect(b.links.filter((href) => /^(ts|openapi)\//.test(href))).toEqual([])
+        b.links = b.links.map((href) => href.replace(/^\.\.\/(?=ts\/|openapi\/)/, '')).sort()
         const name = `${lang}/${f}`
         if (JSON.stringify(a.headings) !== JSON.stringify(b.headings)) wrong.push(`${name}: headings (${b.headings.length} vs ${a.headings.length})`)
         if (a.blocks.length !== b.blocks.length) wrong.push(`${name}: ${b.blocks.length} code blocks vs ${a.blocks.length}`)

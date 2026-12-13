@@ -557,7 +557,7 @@ export function buildProjectTopology(input: {
       for (const imp of modGraph.imports) {
         if (imp.kind !== 'package') continue
         const pkg = pkgByName.get(imp.to)
-        const pkgFile = pkg?.files?.[0]?.path || 'index.ts'
+        const pkgFile = pkg?.files?.[0]?.name || 'index.ts'
         addNode(nodes, {
           id: `pkg:${imp.to}`,
           kind: 'package',
@@ -754,7 +754,7 @@ export function buildLoopTopology(input: {
       })
     } else {
       const pkg = pkgByName.get(imp.to)
-      const pkgFile = pkg?.files?.[0]?.path || 'index.ts'
+      const pkgFile = pkg?.files?.[0]?.name || 'index.ts'
       addNode(nodes, {
         id: `pkg:${imp.to}`,
         kind: 'package',

@@ -93,6 +93,7 @@ export interface AgentJSON {
 }
 
 export interface AgentFiles {
+  revision?: string
   mode: string
   profile_path: string
   loop_path: string
@@ -292,6 +293,7 @@ export interface AgentRequest {
   apply: boolean
   persist: boolean
   force: boolean
+  expect_revision?: string
   expect_mtime: number
 }
 

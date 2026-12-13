@@ -224,13 +224,13 @@ function handleChatResponse(res: ChatResponse): void {
   if (res.tool_calls && res.tool_calls.length > 0) {
     log.info("model requested " + res.tool_calls.length + " tool calls");
   }
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 
 ### `ReplySpec`
 
-Structured reply payload accepted by [`session.reply`](ops-reference.md#sessionreply). Both `reasoning` and its alias `thinking` are supported so a [`ChatResponse`](types-reference.md#chatresponse) can be passed directly.
+Structured reply payload accepted by [`session.reply`](ops-reference.md#sessionreply). Both `reasoning` and its alias `thinking` are supported. When forwarding a [`ChatResponse`](types-reference.md#chatresponse), convert null `tool_calls` to undefined.
 
 ```ts
 // af-prelude-version: 2
@@ -1471,7 +1471,7 @@ function deliverToChat(item: RouterInboxItem, key: string): void {
     key,
     message: item.message,
   };
-  af.op(op);
+  af.op({ ...op });
 }
 ```
 

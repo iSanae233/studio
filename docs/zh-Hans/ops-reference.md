@@ -2,7 +2,7 @@
 
 本页提供 Sandclave Prelude v2 中每个全局操作、路由器辅助方法及支持块钩子的完整说明与示例。所有脚本必须以 `// af-prelude-version: 2` 开头。TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行；阻塞操作会挂起会话协程而不占用系统线程，内联操作和纯 JS 辅助函数则不会让出执行权。
 
-接口与类型别名详情见[类型定义与示例](types-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，原始声明见 [ts/af.d.ts](ts/af.d.ts)。
+接口与类型别名详情见[类型定义与示例](types-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，原始声明见 [ts/af.d.ts](../ts/af.d.ts)。
 
 ## `session`
 
@@ -48,13 +48,13 @@ function handleReply(msg: Message, fileHandle: string): void {
 - **签名**：`session.reply(reply: ReplySpec): boolean` — [ReplySpec](types-reference.md#replyspec)
 - **能力要求**：无 · **执行方式**：阻塞
 
-以结构化助手消息结束当前轮次（支持 `text`、`tool_calls`、`finish_reason`、`usage`、`reasoning` / `thinking`）。每轮最多调用一次；可直接传入 `llm.forward()` 或 `llm.chat()` 的返回值。
+以结构化助手消息结束当前轮次（支持 `text`、`tool_calls`、`finish_reason`、`usage`、`reasoning` / `thinking`）。每轮最多调用一次；传入 `llm.forward()` 或 `llm.chat()` 的返回值前将 `tool_calls` 的 `null` 转为 `undefined`。
 
 ```ts
 // af-prelude-version: 2
 function relayTurn(): void {
   const res = llm.forward();
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 
@@ -505,7 +505,7 @@ function proxyWithSystemPrompt(): void {
     prepend: [{ role: "system", content: "Be concise." }],
     params: { temperature: 0.3, max_tokens: 1024 },
   });
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 

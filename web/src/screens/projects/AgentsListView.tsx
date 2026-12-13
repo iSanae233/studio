@@ -5,7 +5,7 @@ import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Panel, SearchBo
 import { t } from '@/i18n'
 import { pathTail } from '@/lib/format'
 
-const GRID = 'grid grid-cols-[minmax(10.5rem,1.1fr)_minmax(8rem,1.4fr)_minmax(9rem,1fr)_minmax(12rem,1fr)_8.25rem] items-center gap-3'
+const GRID = 'agent-row grid items-center gap-3'
 
 export function AgentsListView({
   rows,
@@ -73,20 +73,13 @@ export function AgentsListView({
     return (
       <div
         key={(isSpawn ? 'spawn:' : 'agent:') + row.name}
-        role="button"
-        tabIndex={0}
         onClick={open}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            open()
-          }
-        }}
-        className={`${GRID} min-w-[50rem] cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
+        className={`${GRID} cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
       >
         <div className="min-w-0 overflow-hidden">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-base font-medium">{row.name}</span>
+            <button type="button" title={row.name} className="truncate text-base font-medium hover:underline"
+              onClick={(e) => { e.stopPropagation(); open() }}>{row.name}</button>
             {row.project && <Chip tone="neutral" className="shrink">{row.project}</Chip>}
           </div>
           <div className="truncate text-xs text-muted">{row.model || t('agents.defaultModel')}</div>
@@ -116,7 +109,7 @@ export function AgentsListView({
           )}
           {!isSpawn && row.persistent && <Chip tone="success">{t('agents.daemon')}</Chip>}
         </div>
-        <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center justify-end" onClick={(e) => e.stopPropagation()}>
           <IconButton icon={FileCode2} label={t('agents.editLoop', { name: row.name })} onClick={openLoop} />
           {!isSpawn && (
             <IconButton icon={FlaskConical} label={t('agents.chatWith', { name: row.name })} onClick={() => onChat(row.name)} />
@@ -198,8 +191,8 @@ export function AgentsListView({
             ) : (
               <>
                 {agents.length > 0 && (
-                  <Panel flush className="overflow-x-auto">
-                    <div className={`${GRID} min-w-[50rem] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
+                  <Panel flush className="agent-list">
+                    <div className={`${GRID} agent-head border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
                       <span className="truncate">{t('agents.colAgent')}</span>
                       <span className="truncate">{t('agents.colLoop')}</span>
                       <span className="truncate">{t('agents.colCapabilities')}</span>
@@ -211,8 +204,8 @@ export function AgentsListView({
                 )}
                 {spawn.length > 0 && (
                   <Section title={t('agents.spawnTitle')} subtitle={t('agents.spawnSubtitle')}>
-                    <Panel flush className="overflow-x-auto">
-                      <div className={`${GRID} min-w-[50rem] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
+                    <Panel flush className="agent-list">
+                      <div className={`${GRID} agent-head border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
                         <span className="truncate">{t('agents.colSpawn')}</span>
                         <span className="truncate">{t('agents.colLoop')}</span>
                         <span className="truncate">{t('agents.colCapabilities')}</span>

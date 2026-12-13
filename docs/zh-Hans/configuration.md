@@ -219,7 +219,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 ### 用户 API
 
-引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 [openapi/users.yaml](openapi/users.yaml)。
+引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 [openapi/users.yaml](../openapi/users.yaml)。
 
 - **注册** —— `POST /v1/users/register` 创建资料，并*只返回一次*它的 API 令牌。`runtime.users.registration: invite` 改为仅限邀请，邀请码由操作员从管理 API 发放（`POST /admin/api/users/invites`）。
 - **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。平台会验证发送者身份的渠道（`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`）记为已验证，声称身份渠道（`onebot11`、`onebot12`、`email`）同样可通过 `/link <code>` 关联；仅 `webhook` 和 `github` 不可关联。
@@ -308,10 +308,11 @@ make desktop
 
 | Studio 路由 | 作用 |
 | --- | --- |
+| `POST /admin/api/runtime/restart` | 仅限提供 `can_restart` 的宿主实例。确认后发送 `{"confirm":true}`。202 表示已接受，需检查同一实例的新启动时间。 |
 | `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本和模板。 |
 | `GET /admin/api/studio/agents` · `/{name}` | 智能体列表；单个智能体连同其 YAML、循环、指令和持久化文件元数据。 |
 | `POST /admin/api/studio/agents/validate` | 对提交的定义和循环做无副作用校验。 |
-| `PUT /admin/api/studio/agents/{name}` | 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |
+| `PUT /admin/api/studio/agents/{name}` | 若返回 `files.revision`，持久化时回传 `expect_revision`。配置、循环或提示词文件冲突会返回 409。 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |
 | `DELETE /admin/api/studio/agents/{name}` | 停止它的会话、移除它，并只移除 Studio 管理的文件。`force` 可越过活跃会话和手写方案。 |
 | `POST /admin/api/studio/chat` | 演练场的一轮。流式 SSE（`trace`、`reply`，然后 `done` 或 `error`），或 `stream: false` 时返回 JSON。一轮以 `done` 结束（完成、超时或被安全拦截）；投递不出去的消息或中途失败的循环以 `error` 结束，此时 `stream: false` 返回 `ok: false` 连同追踪。根本起不了一轮的请求（未知智能体、不是资料的 `act_as_user`）在任何流开始前就以 4xx 拒绝。 |
 | `GET /admin/api/studio/threads` · `POST /threads/{thread}/stop` | 已观察的对话串，以及对某个活跃会话的停止请求。 |

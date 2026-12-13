@@ -76,8 +76,11 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     await page.getByRole('tab', { name: 'Replay & Eval' }).click()
     await page.getByRole('button', { name: 'Run scenario' }).click()
     await expect(page.getByText('All assertions passed (1)')).toBeVisible()
-    await expect(page.getByText('send_contains: Replay output')).toBeVisible()
+    await expect(page.getByText('expect_contains: Replay output')).toBeVisible()
     await expect(page.getByText('Replay output for helper')).toBeVisible()
+
+    await expect(page.getByText('22 tok', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('1 ops', { exact: true }).first()).toBeVisible()
 
     // Open Compare tab and verify side-by-side comparison.
     await page.getByRole('tab', { name: /Compare \(2\)/ }).click()
@@ -87,6 +90,8 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     await expect(page.getByText('Tokens')).toBeVisible()
     await expect(page.getByText('Replies')).toBeVisible()
     await expect(page.getByText('Execution diff')).toBeVisible()
+    await expect(page.getByText('18→14 → 12→10')).toBeVisible()
+    await expect(page.getByTitle('llm.chat · gpt-4o-mini · 21ms')).toBeVisible()
     expect(errors).toEqual([])
   })
 
@@ -127,10 +132,201 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     // Verify i18n language switch in Settings renders localized Safety UI labels.
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('radio', { name: '简体中文' }).click()
-    await page.goto(`${base}/configuration/safety`)
+    await page.goto('/#/configuration/safety')
     await expect(page.getByRole('heading', { name: '自定义脚本过滤器' })).toBeVisible()
     await expect(page.getByText('入站, 出站', { exact: true })).toBeVisible()
     await expect(page.getByText('放行').first()).toBeVisible()
     expect(errors).toEqual([])
   })
+})
+
+test('Projects keeps failed and newer edits pending, and guards the last tab', async ({ page }) => {
+  await connectToMock(page)
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  const writes: string[] = []
+  await page.route('**/*agents/helper*', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    writes.push(route.request().postData() ?? '')
+    if (writes.length === 1) {
+      return route.fulfill({ json: { ok: true, applied: true, persisted: false, persist_error: 'Disk full' } })
+    }
+    await pending
+    await route.fulfill({ json: { ok: true, applied: true, persisted: true, files: { revision: 'v2', mtime: 2 } } })
+  })
+  await page.goto('/#/projects')
+  await page.getByRole('button', { name: 'Edit loop for helper' }).click()
+  const editor = page.locator('.cm-content').first()
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('\n// draft')
+  const save = page.getByRole('button', { name: 'Save all (1)' })
+  await save.click()
+  await expect(page.getByText(/Disk full/)).toBeVisible()
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect.poll(() => writes.length).toBe(2)
+  await editor.click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(' later')
+  await page.keyboard.press('Control+s')
+  release()
+  await expect(save).toBeEnabled()
+  expect(writes).toHaveLength(2)
+  expect(writes[1]).not.toContain('later')
+  await page.getByRole('button', { name: 'Close', exact: true }).first().click()
+  await expect(page.getByText(/Discard all unsaved edits/)).toBeVisible()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await save.click()
+  await expect.poll(() => writes.length).toBe(3)
+  expect(writes[2]).toContain('later')
+  expect(JSON.parse(writes[2]).expect_revision).toBe('v2')
+})
+
+test('Projects uses the updated package stamp and reports an external conflict', async ({ page }) => {
+  await connectToMock(page)
+  let stamp = 1700000000000000000
+  const sent: number[] = []
+  await page.route('**/*plugins**', async (route) => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().url().endsWith('/files/sample.ts')).toBe(true)
+      sent.push(route.request().postDataJSON().mtime)
+      if (sent.at(-1) !== stamp) return route.fulfill({ status: 409, json: { error: 'External change' } })
+      stamp += 1000000000
+    }
+    return route.fulfill({ json: { ok: true, editable: true, packages: [
+      { name: 'example', managed: true, files: [{ name: 'sample.ts', path: '/mock/packages/example/sample.ts', source: 'export const a=1', mtime: stamp }] },
+    ] } })
+  })
+  await page.goto('/#/projects')
+  await page.getByText('example', { exact: true }).click()
+  await page.getByText('sample.ts', { exact: true }).click()
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) stamp += 1000000000
+    await page.locator('.cm-content').first().click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.insertText('//test')
+    await page.getByRole('button', { name: 'Save all (1)' }).click()
+    if (i < 2) await expect(page.getByRole('button', { name: 'Save all', exact: true })).toBeDisabled()
+  }
+  expect(sent[1]).toBe(1700000001000000000)
+  await expect(page.getByText(/External change/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save all (1)' })).toBeEnabled()
+})
+
+test('Replay isolates live chat, stale results and scenarios without assertions', async ({ page }) => {
+  await connectToMock(page)
+  await page.goto('/#/projects')
+  await page.getByRole('button', { name: 'Chat with helper' }).press('Enter')
+  await expect(page).toHaveURL(/playground/)
+  const message = page.getByLabel('Message the agent')
+  await message.fill('unsent')
+  await page.getByRole('tab', { name: 'Replay & Eval' }).click()
+  const editor = page.locator('.cm-content').first()
+  const run = page.getByRole('button', { name: 'Run scenario' })
+  let calls = 0
+  page.on('request', (r) => { if (r.url().endsWith('/chat')) calls++ })
+  await editor.click()
+  await page.keyboard.press('Control+Enter')
+  await expect(message).toHaveValue('unsent')
+  await run.click()
+  await expect(page.getByText('All assertions passed (1)')).toBeVisible()
+  await editor.click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.insertText('agent: [')
+  await expect(page.getByText(/Scenario changed/)).toBeVisible()
+  await run.click()
+  await expect(page.getByText(/Invalid scenario YAML/)).toBeVisible()
+  await expect(page.getByText(/All assertions passed/)).toHaveCount(0)
+  await editor.click()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.insertText('agent: other\nmessages: [{text: "hey"}]')
+  await run.click()
+  await expect(page.getByText('Completed without assertions')).toBeVisible()
+  await expect(page.getByText('Replay output for other')).toBeVisible()
+  expect(calls).toBe(0)
+  await page.getByRole('button', { name: 'New thread' }).click()
+  await expect(message).toHaveValue('')
+  await expect(page.getByText('Scenario agent · helper')).toBeVisible()
+})
+
+test('250% scale keeps Chat, Docs and project actions accessible', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await connectToMock(page)
+  for (let i = 0; i < 15; i++) await page.keyboard.press('Control+=')
+  await page.goto('/#/playground?agent=helper')
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 0.95 })
+  await page.getByRole('button', { name: 'Inspect', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Trace' })).toBeVisible()
+  await page.goto('/#/docs')
+  await expect(page.getByRole('button', { name: 'Find', exact: true })).toBeInViewport()
+  await expect(page.locator('article')).toBeVisible()
+  await page.goto('/#/projects')
+  const chat = page.getByRole('button', { name: 'Chat with helper' })
+  await chat.focus()
+  await expect(chat).toBeInViewport()
+})
+
+test('Projects confirms only the active draft before sending and never repeats implicitly', async ({ page }) => {
+  await connectToMock(page)
+  const calls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/chat')) calls.push('chat')
+  })
+  await page.route('**/*agents/helper*', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    calls.push('save')
+    return route.fulfill({ json: { ok: true, applied: true, persisted: true, files: { mtime: 3 } } })
+  })
+  await page.goto('/#/projects')
+  await page.getByRole('button', { name: 'Edit loop for helper' }).click()
+  await page.locator('.cm-content').first().click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('\n// edit')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  const composer = page.getByLabel('Message the agent')
+  await composer.fill('try this')
+  await composer.press('Control+Enter')
+  await expect(page.getByRole('dialog')).toContainText('agent:helper')
+  expect(calls).toEqual([])
+  await page.getByRole('dialog').getByRole('button', { name: 'Apply, save and send' }).click()
+  await expect(page.getByText('Echo (helper): try this')).toBeVisible()
+  await composer.press('Control+Enter')
+  await expect(composer).toHaveValue('')
+  expect(calls).toEqual(['save', 'chat'])
+})
+
+test('agent switches isolate the pending chat draft, identity and scenario', async ({ page }) => {
+  await connectToMock(page)
+  await page.route('**/*agents', async (route) => {
+    const res = await route.fetch()
+    const data = await res.json()
+    data.agents.push({ ...data.agents[0], name: 'other' })
+    await route.fulfill({ response: res, json: data })
+  })
+  await page.goto('/#/playground?agent=helper')
+  const message = page.getByLabel('Message the agent')
+  await message.fill('private draft')
+  await page.getByPlaceholder('profile uuid').fill('test-user')
+  await page.getByRole('tab', { name: 'Replay & Eval' }).click()
+  await expect(page.getByText('Scenario agent · helper')).toBeVisible()
+  await page.goto('/#/playground?agent=other')
+  await expect(page.getByText('Scenario agent · other')).toBeVisible()
+  await expect(message).toHaveValue('')
+  await expect(page.getByPlaceholder('profile uuid')).toHaveValue('')
+})
+
+test('Projects distinguishes unavailable services from empty lists and retries them', async ({ page }) => {
+  await connectToMock(page)
+  for (const service of ['plugins', 'credentials']) {
+    await page.route('**/*' + service + '*', (route) =>
+      route.fulfill({ status: 503, json: { error: service + ' unavailable' } }), { times: 1 })
+  }
+  await page.goto('/#/projects')
+  for (const service of ['plugins', 'credentials']) {
+    const failure = page.getByRole('status').filter({ hasText: service + ' unavailable' })
+    await expect(failure).toBeVisible()
+    await failure.getByRole('button', { name: 'Retry' }).click()
+    await expect(failure).toHaveCount(0)
+  }
 })

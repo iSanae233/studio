@@ -1,7 +1,7 @@
 // Appearance: the palette and light/dark mode. Both apply in place and are
 // saved in this browser.
 import { Check, Monitor, Moon, RotateCcw, Sun, type LucideIcon } from 'lucide-react'
-import { Button, Chip, Section, Segmented, cx } from '@/components/ui'
+import { Button, Section, Segmented, cx } from '@/components/ui'
 import { PALETTES, SCALE_MAX, SCALE_MIN, SCALE_PRESETS, SCALE_STEP, useAppearance, type Mode, type Palette } from '@/state/appearance'
 import { MOD } from '@/nav'
 import { t } from '@/i18n'
@@ -18,7 +18,7 @@ function PalettePreview({ palette, theme }: { palette: Palette; theme: 'light' |
     <span data-palette={palette} data-theme={theme} aria-hidden className="block overflow-hidden rounded-ctl border border-line bg-bg">
       <span className="flag-stripe block h-[3px]" />
       <span className="flex gap-2 p-2">
-        <span className="flex w-12 shrink-0 flex-col gap-1.5 rounded-md bg-float p-1.5">
+        <span className="preview-rail flex w-12 shrink-0 flex-col gap-1.5 rounded-md bg-float p-1.5">
           <span className="h-1.5 rounded-full bg-accent" />
           <span className="h-1.5 w-4/5 rounded-full bg-line" />
           <span className="h-1.5 w-3/5 rounded-full bg-line" />
@@ -72,12 +72,13 @@ export function AppearanceSection() {
     <Section
       title={t('settings.appearance')}
       subtitle={t('settings.appearanceHint')}
-      action={<Chip tone="accent">{t('settings.savedAutomatically')}</Chip>}
+      className="appearance-card"
     >
       <div className="flex flex-col gap-4">
+        <span className="text-xs text-muted">{t('settings.savedAutomatically')}</span>
         <div>
           <FieldLabel>{t('settings.colorTheme')}</FieldLabel>
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-3">
             {PALETTES.map((p) => {
               const active = p.id === palette
               return (

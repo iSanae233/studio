@@ -85,5 +85,6 @@
   "common.runtimeRestart.restartingToast": "正在重启 Sandclave 运行时...",
   "common.runtimeRestart.restartedToast": "Sandclave 运行时已重启并重新连接。",
   "common.runtimeRestart.timeoutToast": "重启耗时超出预期；就绪后 Studio 将自动重连。",
-  "common.runtimeRestart.failedToast": "运行时重启失败：{message}"
+  "common.runtimeRestart.failedToast": "运行时重启失败：{message}",
+  "common.runtimeRestart.unverified": "运行时可访问，无法确认此实例是否已重启。"
 }

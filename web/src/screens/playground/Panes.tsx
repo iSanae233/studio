@@ -1,8 +1,5 @@
-// The Playground's three-pane workspace. The kit's Split is two panes with one
-// pixel-sized side; nesting two of them lets the chat collapse to nothing in a
-// narrow window. Here the side panes hold their dragged widths while there is
-// room and give way down to a floor before the chat does, and the whole row
-// scrolls sideways once even the floors do not fit.
+// Keep all panes mounted when switching compact views so drafts, traces
+// and scroll positions survive resizing and UI scaling.
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { t } from '@/i18n'
 import { useStored } from '@/lib/hooks'
@@ -53,7 +50,12 @@ function Handle({ onDrag, onNudge, onReset }: { onDrag: (clientX: number) => voi
   )
 }
 
-export function Panes({ left, center, right }: { left: ReactNode; center: ReactNode; right: ReactNode }) {
+type Pane = 'threads' | 'inspect' | 'chat'
+
+export function Panes({ left, center, right, pane, onPane, agent }: {
+  left: ReactNode; center: ReactNode; right: ReactNode
+  pane: Pane; onPane: (next: Pane) => void; agent: string
+}) {
   // Same key space and encoding as the kit's Split, so the sizes survive reloads.
   const [l, setL] = useStored<number>('sandclave-studio:split:playground.left', LEFT.initial)
   const [r, setR] = useStored<number>('sandclave-studio:split:playground.chat', RIGHT.initial)
@@ -71,16 +73,25 @@ export function Panes({ left, center, right }: { left: ReactNode; center: ReactN
   const sizeRight = (v: number) => setR(Math.round(clamp(v, RIGHT.min, Math.min(RIGHT.max, room(leftEl.current)))))
 
   return (
-    <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
+    <div className="playground-panes flex min-h-0 flex-1 flex-col">
+      <div className="pane-switch mb-2 hidden flex-wrap items-center gap-1">
+        {(['threads', 'inspect', 'chat'] as const).map((item) => (
+          <button key={item} type="button" aria-pressed={pane === item} onClick={() => onPane(item)}
+            className="rounded-ctl px-2 py-1 text-sm hover:bg-hover aria-pressed:bg-accent aria-pressed:text-on-primary">
+            {t('playground.' + item)}
+          </button>
+        ))}
+        <span title={agent} className="min-w-0 flex-1 truncate text-right text-sm">{agent}</span>
+      </div>
       <div
         ref={root}
-        className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)]"
+        className="pane-layout grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]"
         style={{
           minWidth: LEFT.min + CENTER_MIN + RIGHT.min + 2 * HANDLE,
           gridTemplateColumns: `minmax(${LEFT.min}px, ${lw}px) ${HANDLE}px minmax(${CENTER_MIN}px, 1fr) ${HANDLE}px minmax(${RIGHT.min}px, ${rw}px)`,
         }}
       >
-        <div ref={leftEl} className="flex min-h-0 min-w-0 flex-col">
+        <div ref={leftEl} data-active={pane === 'threads'} className="flex min-h-0 min-w-0 flex-col">
           {left}
         </div>
         <Handle
@@ -88,13 +99,13 @@ export function Panes({ left, center, right }: { left: ReactNode; center: ReactN
           onNudge={(dx) => sizeLeft((leftEl.current?.offsetWidth ?? lw) + dx)}
           onReset={() => setL(LEFT.initial)}
         />
-        <div className="flex min-h-0 min-w-0 flex-col">{center}</div>
+        <div data-active={pane === 'inspect'} className="flex min-h-0 min-w-0 flex-col">{center}</div>
         <Handle
           onDrag={(x) => root.current && sizeRight(root.current.getBoundingClientRect().right - x - HANDLE / 2)}
           onNudge={(dx) => sizeRight((rightEl.current?.offsetWidth ?? rw) - dx)}
           onReset={() => setR(RIGHT.initial)}
         />
-        <div ref={rightEl} className="flex min-h-0 min-w-0 flex-col">
+        <div ref={rightEl} data-active={pane === 'chat'} className="flex min-h-0 min-w-0 flex-col">
           {right}
         </div>
       </div>

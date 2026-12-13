@@ -1,6 +1,6 @@
 # 类型定义与示例
 
-本页列出 [ts/af.d.ts](ts/af.d.ts) 中导出的每一个 `interface` 与 `type` 别名的说明及 TypeScript 使用示例。所有脚本均使用 Prelude v2（`// af-prelude-version: 2`）；TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行。
+本页列出 [ts/af.d.ts](../ts/af.d.ts) 中导出的每一个 `interface` 与 `type` 别名的说明及 TypeScript 使用示例。所有脚本均使用 Prelude v2（`// af-prelude-version: 2`）；TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行。
 
 每个全局操作的使用方法见[操作 API 与示例](ops-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)。
 
@@ -224,13 +224,13 @@ function handleChatResponse(res: ChatResponse): void {
   if (res.tool_calls && res.tool_calls.length > 0) {
     log.info("model requested " + res.tool_calls.length + " tool calls");
   }
-  session.reply(res);
+  session.reply({ ...res, tool_calls: res.tool_calls ?? undefined });
 }
 ```
 
 ### `ReplySpec`
 
-[`session.reply`](ops-reference.md#sessionreply) 接受的结构化回复载荷。同时支持 `reasoning` 与其别名 `thinking`，因此可直接传入 [`ChatResponse`](types-reference.md#chatresponse)。
+[`session.reply`](ops-reference.md#sessionreply) 接受的结构化回复载荷。同时支持 `reasoning` 与其别名 `thinking`。传入前请将空的 `tool_calls` 从 `null` 转为 `undefined`，参见 [`ChatResponse`](types-reference.md#chatresponse)。
 
 ```ts
 // af-prelude-version: 2
@@ -1471,7 +1471,7 @@ function deliverToChat(item: RouterInboxItem, key: string): void {
     key,
     message: item.message,
   };
-  af.op(op);
+  af.op({ ...op });
 }
 ```
 

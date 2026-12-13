@@ -26,6 +26,7 @@ export interface AgentDraft {
   yaml: string
   rawDirty: boolean
   dirty: boolean
+  revision?: string
   mtime: number
 }
 
@@ -137,6 +138,7 @@ export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDra
     yaml,
     rawDirty: false,
     dirty: false,
+    revision: detail.files?.revision,
     mtime: detail.files?.mtime ?? 0,
   }
 }

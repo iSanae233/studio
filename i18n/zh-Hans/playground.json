@@ -121,5 +121,15 @@
   "playground.fileTooLarge": "已跳过“{name}”：文件超过 {max} 附件大小限制。",
   "playground.fileReadFailed": "无法读取附件“{name}”。",
   "playground.traceViewList": "列表",
-  "playground.traceViewMap": "拓扑"
+  "playground.traceViewMap": "拓扑",
+  "playground.replace": "替换当前场景？",
+  "playground.replaceBody": "当前 YAML 将被丢弃。",
+  "playground.stale": "场景已修改，请重新运行以查看最新结果。",
+  "playground.target": "场景智能体 · {agent}",
+  "playground.noChecks": "已完成，未设置断言",
+  "playground.mixed": "实时数据仅包含最近一轮。回放使用模拟操作和用量。",
+  "playground.inspect": "检查",
+  "playground.chat": "聊天",
+  "playground.threads": "会话",
+  "playground.acting": "当前身份 {user}"
 }
