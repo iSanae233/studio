@@ -1,8 +1,9 @@
 // Appearance: the palette and light/dark mode. Both apply in place and are
 // saved in this browser.
-import { Check, Monitor, Moon, Sun, type LucideIcon } from 'lucide-react'
-import { Chip, Section, Segmented, cx } from '@/components/ui'
-import { PALETTES, useAppearance, type Mode, type Palette } from '@/state/appearance'
+import { Check, Monitor, Moon, RotateCcw, Sun, type LucideIcon } from 'lucide-react'
+import { Button, Chip, Section, Segmented, cx } from '@/components/ui'
+import { PALETTES, SCALE_MAX, SCALE_MIN, SCALE_PRESETS, SCALE_STEP, useAppearance, type Mode, type Palette } from '@/state/appearance'
+import { MOD } from '@/nav'
 import { t } from '@/i18n'
 import { FieldLabel, useShownTheme } from './parts'
 
@@ -60,8 +61,11 @@ const MODES: { value: Mode; labelKey: string; icon: LucideIcon }[] = [
 export function AppearanceSection() {
   const mode = useAppearance((s) => s.mode)
   const palette = useAppearance((s) => s.palette)
+  const scale = useAppearance((s) => s.scale)
   const setMode = useAppearance((s) => s.setMode)
   const setPalette = useAppearance((s) => s.setPalette)
+  const setScale = useAppearance((s) => s.setScale)
+  const resetScale = useAppearance((s) => s.resetScale)
   const shown = useShownTheme()
 
   return (
@@ -128,6 +132,45 @@ export function AppearanceSection() {
             <span className="text-xs text-muted">
               {mode === 'system' ? t('settings.followingSystem', { mode: shown }) : t('settings.systemFollows')}
             </span>
+          </div>
+        </div>
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <FieldLabel>{t('settings.interfaceScale')}</FieldLabel>
+            <span className="font-mono text-xs tabular-nums text-text">{scale}%</span>
+          </div>
+          <div className="flex flex-col gap-2.5 rounded-ctl border border-line bg-surface2 p-3">
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-xs text-muted">{SCALE_MIN}%</span>
+              <input
+                type="range"
+                min={SCALE_MIN}
+                max={SCALE_MAX}
+                step={SCALE_STEP}
+                value={scale}
+                aria-label={t('settings.interfaceScale')}
+                onChange={(e) => setScale(Number(e.target.value))}
+                className="h-1.5 flex-1 cursor-pointer accent-accent"
+              />
+              <span className="font-mono text-xs text-muted">{SCALE_MAX}%</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SCALE_PRESETS.map((preset) => (
+                <Button
+                  key={preset}
+                  size="sm"
+                  variant={scale === preset ? 'primary' : 'default'}
+                  onClick={() => setScale(preset)}
+                >
+                  {preset}%
+                </Button>
+              ))}
+              <div className="flex-1" />
+              <Button size="sm" icon={RotateCcw} disabled={scale === SCALE_MIN} onClick={() => resetScale()}>
+                {t('settings.interfaceScaleReset')}
+              </Button>
+            </div>
+            <span className="text-xs text-muted">{t('settings.interfaceScaleHint', { mod: MOD })}</span>
           </div>
         </div>
       </div>

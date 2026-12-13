@@ -73,5 +73,17 @@
   "common.selectPlaceholder": "Select or type…",
   "common.addCustom": "Add \"{value}\"",
   "common.noMatches": "No matching options",
-  "common.removeItem": "Remove {item}"
+  "common.removeItem": "Remove {item}",
+  "common.runtimeRestart.button": "Restart runtime",
+  "common.runtimeRestart.paletteTitle": "Restart Sandclave runtime",
+  "common.runtimeRestart.paletteHint": "Drain active turns and restart the host Sandclave process",
+  "common.runtimeRestart.connectionNote": "Drains active turns, reloads configuration, and restarts the host runtime process.",
+  "common.runtimeRestart.confirmTitle": "Restart Sandclave runtime?",
+  "common.runtimeRestart.confirmBody": "This drains active turns, closes current listeners, and restarts the host Sandclave process. Studio will wait and reconnect automatically.",
+  "common.runtimeRestart.confirmBodyDirty": "You have unsaved edits on this screen; they will stay in this tab while the host Sandclave process drains active turns and restarts. Continue?",
+  "common.runtimeRestart.confirmAction": "Restart runtime",
+  "common.runtimeRestart.restartingToast": "Restarting Sandclave runtime...",
+  "common.runtimeRestart.restartedToast": "Sandclave runtime restarted and reconnected.",
+  "common.runtimeRestart.timeoutToast": "Restart is taking longer than expected; Studio will reconnect automatically when ready.",
+  "common.runtimeRestart.failedToast": "Runtime restart failed: {message}"
 }

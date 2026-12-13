@@ -50,9 +50,9 @@ var version = "dev"
 var onReadyHooks []func(context.Context)
 
 // wantFrameless decides whether the window drops the native title bar. On
-// Windows it does: its white caption bar clashes with the app's own top bar,
-// which then carries the minimise, maximise and close buttons and drags the
-// window. Linux and macOS keep the title bar the desktop draws.
+// Windows and Linux it does: a native caption bar clashes with the app's own
+// top bar, which then carries the minimise, maximise and close buttons and drags
+// the window. macOS keeps the title bar the desktop draws.
 // SANDCLAVE_STUDIO_FRAMELESS=1 or 0 overrides either way.
 func wantFrameless() bool {
 	switch os.Getenv("SANDCLAVE_STUDIO_FRAMELESS") {
@@ -61,7 +61,7 @@ func wantFrameless() bool {
 	case "0", "false", "no":
 		return false
 	}
-	return goruntime.GOOS == "windows"
+	return goruntime.GOOS == "windows" || goruntime.GOOS == "linux"
 }
 
 // wantLinuxGPUPolicy chooses WebKitGTK's hardware acceleration policy on Linux.

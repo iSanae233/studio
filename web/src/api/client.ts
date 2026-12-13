@@ -235,6 +235,10 @@ export class Client {
     return this.json('GET', '/admin/api/state', undefined, signal)
   }
 
+  restartRuntime(signal?: AbortSignal): Promise<{ ok: boolean; restarting: boolean }> {
+    return this.json('POST', '/admin/api/runtime/restart', { confirm: true }, signal)
+  }
+
   async catalog(signal?: AbortSignal): Promise<T.Catalog> {
     const r = await this.json<{ catalog: T.Catalog }>('GET', '/admin/api/studio/catalog', undefined, signal)
     return r.catalog

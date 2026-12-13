@@ -2,12 +2,13 @@
 // seconds while open.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, CheckCircle2, Circle, FileCode2, FlaskConical, Pencil, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Circle, FileCode2, FlaskConical, Pencil, RotateCcw, RotateCw, Sparkles } from 'lucide-react'
 import type { Metrics, State, StateAgent, StateChannel } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { AsyncView, Banner, Button, Chip, IconButton, Meter, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
 import { useAlive, useAsync, useScreenActions } from '@/lib/hooks'
 import { humanBytes, humanCount, humanDuration, orDash, shortID } from '@/lib/format'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { t, useLang } from '@/i18n'
 import { projectLoopPath } from '@/nav'
 import { useClient, useSession } from '@/state/session'
@@ -73,6 +74,7 @@ export default function Overview() {
   const isVirtualCell = st?.cell?.mode === 'virtual'
   const tgManagedEnabled = Boolean(st?.cell?.telegram_managed?.enabled)
   const guidedTour = useUI((s) => s.guidedTour)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
   const [creatingStarter, setCreatingStarter] = useState(false)
   const alive = useAlive()
   const meta = useMemo(() => {
@@ -176,6 +178,16 @@ export default function Overview() {
       banner={data && error ? <Banner tone="warning">{t('overview.refreshFailed', { message: errorMessage(error) })}</Banner> : null}
       actions={
         <>
+          {canRestartRuntime(st) && (
+            <Button
+              size="sm"
+              icon={RotateCcw}
+              loading={restartingRuntime}
+              onClick={() => void requestRuntimeRestart(() => reload())}
+            >
+              {t('common.runtimeRestart.button')}
+            </Button>
+          )}
           <IconButton icon={RotateCw} label={t('common.refresh')} onClick={() => reload()} />
         </>
       }

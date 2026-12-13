@@ -34,13 +34,13 @@ directory adds only the thin Go shell for what a browser tab cannot do.
     `macos-keychain` via `/usr/bin/security`, `linux-secret-service` via
     `secret-tool`) so remembered tokens are stored outside plaintext
     `localStorage`.
-- **No native title bar on Windows.** The window is frameless there and the
-  app's top bar is the title bar: its empty space drags the window, a
+- **No native title bar on Windows and Linux.** The window is frameless there
+  and the app's top bar is the title bar: its empty space drags the window, a
   double-click maximises, and minimise / maximise / close sit at its right end
   (`../web/src/components/shell/WindowControls.tsx`). The login and
-  reconnecting screens get a thin strip with the same buttons. Linux and macOS
-  keep the title bar their desktop draws. `SANDCLAVE_STUDIO_FRAMELESS=1` or `0`
-  overrides either way.
+  reconnecting screens get a thin strip with the same buttons. macOS keeps the
+  title bar the desktop draws. `SANDCLAVE_STUDIO_FRAMELESS=1` or `0` overrides
+  either way.
 - **Linux WebKitGTK rendering guard (`webkit_linux.go`).** Defaults to software
   rendering (`WebviewGpuPolicyNever` + Skia/DMABUF CPU env vars) on Linux to
   avoid Mesa EGL/Gallium teardown crashes; override via `SANDCLAVE_STUDIO_GPU`.

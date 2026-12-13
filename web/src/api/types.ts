@@ -810,6 +810,8 @@ export interface State {
   uptime_s: number
   config_path: string
   config_epoch: string
+  config_store?: 'file' | 'database' | 'cell' | string
+  can_restart?: boolean
   instance: string
   region: string
   topology: string
@@ -854,6 +856,7 @@ export interface ConfigResult {
   error: string
   mtime: number
   note: string
+  restart_required?: boolean
 }
 
 export interface Quota {

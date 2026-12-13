@@ -1,4 +1,4 @@
-// The window's title bar, drawn by the page. The desktop app on Windows has no
+// The window's title bar, drawn by the page. The desktop app on Windows and Linux has no
 // native title bar (it clashed with the app's own top bar), so the top bar
 // drags the window, a double-click on its empty space maximises, and these
 // buttons minimise, maximise and close. In a browser, and in a desktop window
@@ -27,7 +27,7 @@ function ControlButton({ label, onClick, danger, children }: { label: string; on
       aria-label={label}
       onClick={onClick}
       className={cx(
-        'flex h-full w-[46px] items-center justify-center text-muted transition-colors',
+        'flex h-full w-[2.875rem] items-center justify-center text-muted transition-colors',
         danger ? 'hover:bg-[#c42b1c] hover:text-white' : 'hover:bg-hover hover:text-text',
       )}
     >
@@ -54,10 +54,10 @@ export function WindowControls() {
         <Minus className="size-4" strokeWidth={1.4} />
       </ControlButton>
       <ControlButton label={t(maximised ? 'shell.window.restore' : 'shell.window.maximise')} onClick={desktopWindow.toggleMaximise}>
-        {maximised ? <RestoreIcon className="size-[15px]" /> : <Square className="size-[13px]" strokeWidth={1.4} />}
+        {maximised ? <RestoreIcon className="size-[0.9375rem]" /> : <Square className="size-[0.8125rem]" strokeWidth={1.4} />}
       </ControlButton>
       <ControlButton label={t('shell.window.close')} onClick={desktopWindow.close} danger>
-        <X className="size-[17px]" strokeWidth={1.3} />
+        <X className="size-[1.0625rem]" strokeWidth={1.3} />
       </ControlButton>
     </div>
   )

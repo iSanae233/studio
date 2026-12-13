@@ -119,5 +119,8 @@
   "settings.updateReasonReadonly": "Installed in a read-only location ({platform}). Upgrade via your package manager or download from GitHub Releases.",
   "settings.updateReasonMissingAsset": "No auto-update package is published for {platform}/{arch} on this release.",
   "settings.updatesBlockedUnsupportedPlatform": "Automatic self-update is not supported on this platform ({platform}/{arch}). Download the latest release manually.",
-  "settings.updatesBlockedUnknownExecutable": "Studio could not locate its own executable path cleanly to replace it. Download the latest release manually."
+  "settings.updatesBlockedUnknownExecutable": "Studio could not locate its own executable path cleanly to replace it. Download the latest release manually.",
+  "settings.interfaceScale": "Interface scale",
+  "settings.interfaceScaleReset": "Reset",
+  "settings.interfaceScaleHint": "Scales typography and controls across Studio (100%–250%). Shortcuts: {mod}+= / {mod}+- / {mod}+0."
 }

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCw, Search, Send, type LucideIcon } from 'lucide-react'
+import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCcw, RotateCw, Search, Send, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { Kbd, cx } from '@/components/ui'
-import { ACCESS_TABS, ALT, CONFIG_TABS, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
+import { ACCESS_TABS, ALT, CONFIG_TABS, MOD, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
 import { useAppearance } from '@/state/appearance'
 import { useSession } from '@/state/session'
 import { confirmDiscardIfDirty, useUI } from '@/state/ui'
@@ -90,8 +91,21 @@ export function CommandPalette() {
       { title: t('shell.newAgent'), hint: t('shell.palette.newAgentHint'), shortcut: `${ALT}+N`, icon: Plus, run: () => useUI.getState().setNewAgent(true) },
       { title: t('shell.palette.refresh'), hint: t('shell.palette.refreshHint'), shortcut: `${ALT}+R`, icon: RotateCw, run: () => useUI.getState().actions.refresh?.() },
       { title: t('shell.toggleTheme'), hint: t('shell.palette.toggleThemeHint'), icon: Moon, run: () => useAppearance.getState().toggle() },
+      { title: t('shell.palette.zoomIn'), hint: t('shell.palette.zoomInHint'), shortcut: `${MOD}+=`, icon: ZoomIn, run: () => useAppearance.getState().zoomIn() },
+      { title: t('shell.palette.zoomOut'), hint: t('shell.palette.zoomOutHint'), shortcut: `${MOD}+-`, icon: ZoomOut, run: () => useAppearance.getState().zoomOut() },
+      { title: t('shell.palette.resetScale'), hint: t('shell.palette.resetScaleHint'), shortcut: `${MOD}+0`, icon: RotateCcw, run: () => useAppearance.getState().resetScale() },
       { title: t('shell.toggleRail'), hint: t('shell.palette.toggleRailHint'), icon: PanelLeft, run: () => useUI.getState().toggleRail() },
       { title: t('shell.palette.shortcuts'), hint: t('shell.palette.shortcutsHint'), shortcut: '?', icon: Keyboard, run: () => useUI.getState().setShortcuts(true) },
+      ...(canRestartRuntime(runtime)
+        ? [
+            {
+              title: t('common.runtimeRestart.paletteTitle'),
+              hint: t('common.runtimeRestart.paletteHint'),
+              icon: RotateCcw,
+              run: () => void requestRuntimeRestart(),
+            },
+          ]
+        : []),
       ...(hideInvite ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/access/users?invite=1') }]),
       ...(cloudManaged
         ? []

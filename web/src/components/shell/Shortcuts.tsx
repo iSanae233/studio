@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { modalOpen } from '@/components/ui'
 import { visibleNav } from '@/nav'
+import { useAppearance } from '@/state/appearance'
 import { useSession } from '@/state/session'
 import { useUI } from '@/state/ui'
 
@@ -22,6 +23,21 @@ export function Shortcuts() {
       const mod = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
 
+      if (mod && !e.altKey && (e.key === '=' || e.key === '+')) {
+        e.preventDefault()
+        useAppearance.getState().zoomIn()
+        return
+      }
+      if (mod && !e.altKey && e.key === '-') {
+        e.preventDefault()
+        useAppearance.getState().zoomOut()
+        return
+      }
+      if (mod && !e.altKey && !e.shiftKey && e.key === '0') {
+        e.preventDefault()
+        useAppearance.getState().resetScale()
+        return
+      }
       if (mod && !e.altKey && (key === 'k' || (e.shiftKey && key === 'p'))) {
         if (ui.dialog || ui.newAgentOpen || ui.shortcutsOpen) return
         e.preventDefault()

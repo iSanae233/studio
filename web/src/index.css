@@ -149,21 +149,21 @@
 
   /* One type scale for the whole app. Tailwind's defaults are replaced so a
      stray text-sm cannot reintroduce a size the scale does not have. */
-  --text-xs: 11px;
+  --text-xs: 0.6875rem;
   --text-xs--line-height: 1.45;
-  --text-sm: 12px;
+  --text-sm: 0.75rem;
   --text-sm--line-height: 1.5;
-  --text-base: 13px;
+  --text-base: 0.8125rem;
   --text-base--line-height: 1.5;
-  --text-md: 14px;
+  --text-md: 0.875rem;
   --text-md--line-height: 1.45;
-  --text-lg: 16px;
+  --text-lg: 1rem;
   --text-lg--line-height: 1.35;
-  --text-xl: 20px;
+  --text-xl: 1.25rem;
   --text-xl--line-height: 1.25;
 
-  --radius-card: 6px;
-  --radius-ctl: 5px;
+  --radius-card: 0.375rem;
+  --radius-ctl: 0.3125rem;
   --shadow-float: var(--af-shadow);
 
   --animate-fade-in: fade-in 120ms ease-out;
@@ -189,7 +189,7 @@
     background: var(--af-bg);
     color: var(--af-text);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.45;
     font-feature-settings: 'cv11', 'ss01', 'calt';
     -webkit-font-smoothing: antialiased;
@@ -270,14 +270,14 @@
 
   /* Rendered Markdown (the documentation viewer and inline guides). */
   .prose-af {
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     line-height: 1.65;
     color: var(--af-text);
   }
-  .prose-af h1 { font-size: 20px; font-weight: 650; margin: 0 0 12px; letter-spacing: -0.01em; }
-  .prose-af h2 { font-size: 16px; font-weight: 650; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--af-line); }
-  .prose-af h3 { font-size: 14px; font-weight: 650; margin: 22px 0 8px; }
-  .prose-af h4 { font-size: 13px; font-weight: 650; margin: 18px 0 6px; color: var(--af-muted); }
+  .prose-af h1 { font-size: 1.25rem; font-weight: 650; margin: 0 0 12px; letter-spacing: -0.01em; }
+  .prose-af h2 { font-size: 1rem; font-weight: 650; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--af-line); }
+  .prose-af h3 { font-size: 0.875rem; font-weight: 650; margin: 22px 0 8px; }
+  .prose-af h4 { font-size: 0.8125rem; font-weight: 650; margin: 18px 0 6px; color: var(--af-muted); }
   .prose-af p { margin: 0 0 12px; }
   .prose-af ul, .prose-af ol { margin: 0 0 12px; padding-left: 22px; }
   .prose-af ul { list-style: disc; }
@@ -285,20 +285,20 @@
   .prose-af li { margin: 3px 0; }
   .prose-af a { color: var(--af-accent); text-decoration: none; }
   .prose-af a:hover { text-decoration: underline; }
-  .prose-af code { font-size: 12px; background: var(--af-surface2); border-radius: 4px; padding: 1px 4px; }
-  .prose-af pre { background: var(--af-bg); border: 1px solid var(--af-line); border-radius: 6px; padding: 12px 14px; overflow: auto; margin: 0 0 14px; }
-  .prose-af pre code { background: none; border: 0; padding: 0; color: var(--af-text); font-size: 12px; line-height: 1.6; }
+  .prose-af code { font-size: 0.75rem; background: var(--af-surface2); border-radius: 4px; padding: 1px 4px; }
+  .prose-af pre { background: var(--af-bg); border: 1px solid var(--af-line); border-radius: 0.375rem; padding: 12px 14px; overflow: auto; margin: 0 0 14px; }
+  .prose-af pre code { background: none; border: 0; padding: 0; color: var(--af-text); font-size: 0.75rem; line-height: 1.6; }
   .prose-af blockquote { margin: 0 0 12px; padding: 4px 14px; border-left: 2px solid var(--af-line); color: var(--af-muted); }
   .prose-af blockquote p:last-child { margin: 0; }
-  .prose-af table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 12.5px; display: block; overflow-x: auto; }
+  .prose-af table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 0.78125rem; display: block; overflow-x: auto; }
   .prose-af th { text-align: left; font-weight: 600; color: var(--af-muted); border-bottom: 1px solid var(--af-line); padding: 6px 10px; white-space: nowrap; }
   .prose-af td { border-bottom: 1px solid var(--af-line); padding: 6px 10px; vertical-align: top; }
   .prose-af hr { border: 0; border-top: 1px solid var(--af-line); margin: 20px 0; }
   .prose-af strong { font-weight: 650; }
-  .prose-af.compact { font-size: 12.5px; line-height: 1.55; }
-  .prose-af.compact h1 { font-size: 16px; }
-  .prose-af.compact h2 { font-size: 14px; margin-top: 20px; }
-  .prose-af.compact h3 { font-size: 13px; }
+  .prose-af.compact { font-size: 0.78125rem; line-height: 1.55; }
+  .prose-af.compact h1 { font-size: 1rem; }
+  .prose-af.compact h2 { font-size: 0.875rem; margin-top: 20px; }
+  .prose-af.compact h3 { font-size: 0.8125rem; }
   .prose-af mark[data-doc-find] {
     background: color-mix(in srgb, var(--af-warning) 30%, transparent);
     color: inherit;

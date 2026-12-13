@@ -34,6 +34,8 @@ interface SessionState {
   runtime: State | null
   /** True while a remembered connection is being restored on load. */
   restoring: boolean
+  /** True while a guarded runtime restart is draining and reconnecting. */
+  restartingRuntime: boolean
   /** What the reconnect in progress is doing, for the waiting screen. */
   restoreStep: string
   /** Why the last automatic reconnect failed; the welcome screen shows it once. */
@@ -57,6 +59,8 @@ interface SessionState {
   reloadCatalog: () => Promise<void>
   /** Probes /admin/api/state immediately and updates online/runtime state. */
   ping: () => Promise<boolean>
+  setRestartingRuntime: (restarting: boolean) => void
+  setRuntimeState: (runtime: State) => void
 }
 
 /** How long a connection attempt may take, as on the welcome screen. */
@@ -85,6 +89,7 @@ export const useSession = create<SessionState>((set, get) => ({
   online: false,
   runtime: null,
   restoring: false,
+  restartingRuntime: false,
   restoreStep: '',
   restoreError: '',
   restoreCause: undefined,
@@ -195,7 +200,7 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   ping: async () => {
-    const { client, online } = get()
+    const { client, online, restartingRuntime } = get()
     if (!client) return false
     if (pingInFlight) return pingInFlight
     let run: Promise<boolean> | null = null
@@ -206,12 +211,12 @@ export const useSession = create<SessionState>((set, get) => ({
         const runtime = await client.state(ctl.signal)
         if (get().client !== client) return false
         set({ online: true, runtime })
-        if (!online) toast(t('connection.reachableAgain'), 'success')
+        if (!online && !restartingRuntime) toast(t('connection.reachableAgain'), 'success')
         return true
       } catch (err) {
         if (get().client !== client) return false
         set({ online: false })
-        if (online) toast(t('connection.unreachable', { message: errorMessage(err) }), 'danger')
+        if (online && !restartingRuntime) toast(t('connection.unreachable', { message: errorMessage(err) }), 'danger')
         return false
       } finally {
         clearTimeout(timer)
@@ -221,6 +226,10 @@ export const useSession = create<SessionState>((set, get) => ({
     pingInFlight = run
     return run
   },
+
+  setRestartingRuntime: (restartingRuntime) => set({ restartingRuntime }),
+
+  setRuntimeState: (runtime) => set({ runtime, online: true }),
 }))
 
 /** The connected client. Screens render only while connected, so this is non-null there. */

@@ -73,5 +73,17 @@
   "common.selectPlaceholder": "选择或输入…",
   "common.addCustom": "添加“{value}”",
   "common.noMatches": "没有匹配项",
-  "common.removeItem": "移除 {item}"
+  "common.removeItem": "移除 {item}",
+  "common.runtimeRestart.button": "重启运行时",
+  "common.runtimeRestart.paletteTitle": "重启 Sandclave 运行时",
+  "common.runtimeRestart.paletteHint": "排空活动轮次并重启宿主 Sandclave 进程",
+  "common.runtimeRestart.connectionNote": "排空活动轮次、重新加载配置并重启宿主运行时进程。",
+  "common.runtimeRestart.confirmTitle": "重启 Sandclave 运行时？",
+  "common.runtimeRestart.confirmBody": "此操作会排空活动轮次、关闭当前监听器并重启宿主 Sandclave 进程。Studio 将等待并自动重连。",
+  "common.runtimeRestart.confirmBodyDirty": "当前页面有未保存的修改；它们会保留在此标签页中，同时宿主 Sandclave 进程会排空活动轮次并重启。确定继续吗？",
+  "common.runtimeRestart.confirmAction": "重启运行时",
+  "common.runtimeRestart.restartingToast": "正在重启 Sandclave 运行时...",
+  "common.runtimeRestart.restartedToast": "Sandclave 运行时已重启并重新连接。",
+  "common.runtimeRestart.timeoutToast": "重启耗时超出预期；就绪后 Studio 将自动重连。",
+  "common.runtimeRestart.failedToast": "运行时重启失败：{message}"
 }

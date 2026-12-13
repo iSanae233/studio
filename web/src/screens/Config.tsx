@@ -5,7 +5,7 @@
 // boot-equivalent validation and its atomic, backed-up save.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, Eye, Pencil, RotateCw, Save, Undo2 } from 'lucide-react'
+import { Check, Eye, Pencil, RotateCcw, RotateCw, Save, Undo2 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
 import { ApiError, errorMessage } from '@/api/client'
 import { AsyncView, Banner, Button, CopyButton, Page, Panel, Segmented, Select, Tabs, type Tone } from '@/components/ui'
@@ -13,6 +13,7 @@ import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t, type Params } from '@/i18n'
 import { useAsync, useAlive, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
 import { copyText } from '@/lib/format'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { MOD } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
@@ -36,6 +37,8 @@ interface Notice {
   text?: string
   /** The save was refused because the file changed on disk. */
   conflict?: boolean
+  /** The saved change needs a runtime restart to take effect. */
+  restartPrompt?: boolean
 }
 
 function noticeText(n: Notice): string {
@@ -46,13 +49,17 @@ const FRAGMENT_SCREENS = [
   { labelKey: 'config.screenAgents', path: '/projects' },
   { labelKey: 'config.screenChannels', path: '/channels' },
   { labelKey: 'config.screenModels', path: '/configuration/models' },
+  { labelKey: 'config.screenMemory', path: '/configuration/memory' },
   { labelKey: 'config.screenSafety', path: '/configuration/safety' },
+  { labelKey: 'config.screenPlugins', path: '/configuration/plugins' },
 ]
 
 export default function Config() {
   const client = useClient()
   const navigate = useNavigate()
   const configDir = useSession((s) => s.runtime?.config_path ?? '')
+  const runtimeState = useSession((s) => s.runtime)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
   const [selectedFile, setSelectedFile] = useState<string>('')
   const { data, error, loading, refreshing, reload } = useAsync(
     (signal) => client.config(signal, selectedFile || undefined),
@@ -171,7 +178,12 @@ export default function Config() {
         return
       }
       setDoc((d) => (d ? { ...d, original: raw, mtime: r.mtime > 0 ? r.mtime : d.mtime } : d))
-      setNotice(r.note ? { tone: 'success', text: r.note } : { tone: 'success', key: 'config.saved' })
+      const needsRestart = r.restart_required !== false
+      setNotice(
+        r.note
+          ? { tone: needsRestart ? 'warning' : 'success', text: r.note, restartPrompt: needsRestart }
+          : { tone: needsRestart ? 'warning' : 'success', key: 'config.saved', restartPrompt: needsRestart },
+      )
       void useSession.getState().reloadCatalog()
       // The masked view shows the file on disk, which just changed. Only the
       // view is taken from this read, so typing meanwhile is never undone.
@@ -270,7 +282,19 @@ export default function Config() {
       )}
       {notice && (
         <Banner tone={notice.tone} onClose={() => setNotice(null)}>
-          {shownNotice}
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{shownNotice}</span>
+            {notice.restartPrompt && canRestartRuntime(runtimeState) && (
+              <Button
+                size="sm"
+                icon={RotateCcw}
+                loading={restartingRuntime}
+                onClick={() => void requestRuntimeRestart(() => reloadFile(true))}
+              >
+                {t('common.runtimeRestart.button')}
+              </Button>
+            )}
+          </span>
           {(notice.conflict || badLine !== null) && (
             <span className="mt-2 flex flex-wrap gap-2">
               {badLine !== null && (

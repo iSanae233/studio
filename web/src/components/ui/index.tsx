@@ -94,7 +94,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       disabled={disabled || loading}
       className={cx(
         'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl border transition-[background-color,filter,opacity] duration-100',
-        size === 'sm' ? 'h-7 px-2.5 text-sm' : 'h-[30px] px-3 text-base',
+        size === 'sm' ? 'h-7 px-2.5 text-sm' : 'h-[1.875rem] px-3 text-base',
         BTN_VARIANT[variant],
         'disabled:opacity-50',
         className,
@@ -129,7 +129,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       disabled={disabled || loading}
       className={cx(
         'inline-flex shrink-0 items-center justify-center rounded-ctl text-muted transition-colors duration-100 hover:bg-hover active:bg-pressed disabled:opacity-40',
-        size === 'sm' ? 'size-6' : 'size-[30px]',
+        size === 'sm' ? 'size-6' : 'size-[1.875rem]',
         tone === 'danger' ? 'hover:text-danger' : 'hover:text-text',
         className,
       )}
@@ -197,7 +197,7 @@ export function SplitButton({
   }, [disabled])
 
   const half =
-    'inline-flex h-[30px] items-center justify-center bg-accent text-on-primary transition-[filter,opacity] duration-100 hover:brightness-105 active:brightness-95 disabled:opacity-50'
+    'inline-flex h-[1.875rem] items-center justify-center bg-accent text-on-primary transition-[filter,opacity] duration-100 hover:brightness-105 active:brightness-95 disabled:opacity-50'
   return (
     <div ref={ref} className={cx('relative inline-flex shrink-0', className)}>
       <button type="button" disabled={disabled} onClick={onClick} className={cx(half, 'min-w-0 flex-1 gap-1.5 whitespace-nowrap rounded-l-ctl pl-3 pr-2.5 text-base font-medium')}>
@@ -330,7 +330,7 @@ export function Checkbox({
 }) {
   return (
     <label className={cx('group flex min-w-0 select-none items-start gap-2', disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer', className)}>
-      <span className="relative mt-[2px] flex size-[15px] shrink-0 items-center justify-center">
+      <span className="relative mt-[2px] flex size-[0.9375rem] shrink-0 items-center justify-center">
         <input
           type="checkbox"
           checked={checked}
@@ -485,7 +485,7 @@ export function Chip({ tone = 'neutral', children, className, title }: { tone?: 
     <span
       title={title}
       className={cx(
-        'inline-flex h-[18px] max-w-full shrink-0 items-center truncate rounded bg-surface2 px-1.5 font-mono text-xs leading-none',
+        'inline-flex h-[1.125rem] max-w-full shrink-0 items-center truncate rounded bg-surface2 px-1.5 font-mono text-xs leading-none',
         CHIP_TEXT[tone],
         className,
       )}
@@ -527,7 +527,7 @@ export function Chips({ items, tone = 'neutral', max }: { items: string[]; tone?
 /** A keyboard shortcut drawn as a keycap. */
 export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <kbd className={cx('inline-flex h-[18px] shrink-0 items-center rounded border border-line bg-surface2 px-1.5 font-mono text-xs leading-none text-muted', className)}>
+    <kbd className={cx('inline-flex h-[1.125rem] shrink-0 items-center rounded border border-line bg-surface2 px-1.5 font-mono text-xs leading-none text-muted', className)}>
       {children}
     </kbd>
   )
@@ -739,7 +739,7 @@ export function Page({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {!isEmbedded ? (
         <header className="shrink-0 border-b border-line px-5 py-2.5">
-          <div className="flex min-h-[30px] items-center gap-2">
+          <div className="flex min-h-[1.875rem] items-center gap-2">
             <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
             {subtitle && <Hint text={subtitle} />}
             <div className="flex-1" />
@@ -752,7 +752,7 @@ export function Page({
         hasSubHeader && (
           <header className="shrink-0 border-b border-line bg-surface/20 px-5 py-2">
             {(meta || actions || subtitle) && (
-              <div className="flex min-h-[30px] flex-wrap items-center gap-2">
+              <div className="flex min-h-[1.875rem] flex-wrap items-center gap-2">
                 {meta && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
                 {subtitle && <Hint text={subtitle} />}
                 <div className="flex-1" />

@@ -3,12 +3,13 @@
 // start, so every row says whether it is live or waiting for a restart.
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { FolderOpen, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { FolderOpen, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { ApiError, errorMessage } from '@/api/client'
 import type { Channel, ChannelList } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, EmptyState, IconButton, Page, Panel, StatusChip } from '@/components/ui'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import { openFolder, useDesktopShell } from '@/lib/desktop'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { useClient, useSession } from '@/state/session'
 import { confirm, info, toast } from '@/state/ui'
 import { t } from '@/i18n'
@@ -473,6 +474,9 @@ export default function Channels() {
   }
   const editable = list?.editable ?? false
   const pending = channels.filter((ch) => !ch.live).length
+  const needsRestart = Boolean(list?.restart_required) || pending > 0
+  const runtimeState = useSession((s) => s.runtime)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
 
   const applyList = (next: ChannelList) =>
     setData((prev) => ({
@@ -569,6 +573,16 @@ export default function Channels() {
               {t('channels.openEvents')}
             </Button>
           )}
+          {list.restart_required && canRestartRuntime(runtimeState) && (
+            <Button
+              size="sm"
+              icon={RotateCcw}
+              loading={restartingRuntime}
+              onClick={() => void requestRuntimeRestart(() => refresh())}
+            >
+              {t('common.runtimeRestart.button')}
+            </Button>
+          )}
         </span>
       </Banner>,
     )
@@ -622,8 +636,8 @@ export default function Channels() {
             <>
               <span className="font-mono text-xs text-faint">{t('channels.count', { n: channels.length })}</span>
               {!editable && <Chip tone="warning">{t('channels.readOnlyChip')}</Chip>}
-              <StatusChip tone={pending > 0 ? 'warning' : 'success'}>
-                {pending === 0 ? t('channels.allLive') : t('channels.pendingRestart', { n: pending })}
+              <StatusChip tone={needsRestart ? 'warning' : 'success'}>
+                {!needsRestart ? t('channels.allLive') : pending > 0 ? t('channels.pendingRestart', { n: pending }) : t('channels.restartNeeded')}
               </StatusChip>
             </>
           )}

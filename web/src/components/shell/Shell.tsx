@@ -1,6 +1,6 @@
 // The shell: a command bar (where am I, jump anywhere, which runtime), a
 // compact rail, and a status bar with the runtime's identity. In the desktop
-// app on Windows the command bar is also the window's title bar.
+// app on Windows and Linux the command bar is also the window's title bar.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowUpCircle, BookOpen, Check, ChevronDown, ExternalLink, Keyboard, Lock, LogOut, Moon, PanelLeft, Plus, RotateCw, Search, ShieldAlert, Settings, Sun, X } from 'lucide-react'
@@ -104,7 +104,7 @@ function ConnectionMenu() {
         aria-haspopup="menu"
         aria-expanded={open}
         title={client?.displayURL}
-        className="flex h-[30px] max-w-56 items-center gap-2 rounded-ctl px-2.5 hover:bg-hover"
+        className="flex h-[1.875rem] max-w-56 items-center gap-2 rounded-ctl px-2.5 hover:bg-hover"
       >
         <Dot tone={online ? 'success' : 'danger'} pulse={!online} />
         <span className="min-w-0 flex-1 truncate text-left text-sm text-muted">
@@ -184,7 +184,7 @@ function TopBar() {
   const desktop = useDesktopShell()
   const updateStatus = useUpdater((s) => s.status)
   const dismissedVersion = useUpdater((s) => s.dismissedVersion)
-  // In the desktop app on Windows this bar is also the window's title bar.
+  // In the desktop app on Windows and Linux this bar is also the window's title bar.
   const frameless = useFramelessWindow()
   const drag = useWindowDrag()
   return (
@@ -195,7 +195,7 @@ function TopBar() {
           onClick={toggleRail}
           title={t('shell.toggleRail')}
           aria-label={t('shell.toggleRail')}
-          className="group relative flex size-[30px] shrink-0 items-center justify-center rounded-ctl hover:bg-hover"
+          className="group relative flex size-[1.875rem] shrink-0 items-center justify-center rounded-ctl hover:bg-hover"
         >
           <Logo size={22} className="transition-opacity group-hover:opacity-0" />
           <PanelLeft className="absolute size-4 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
@@ -222,14 +222,14 @@ function TopBar() {
         <button
           type="button"
           onClick={() => setPalette(true)}
-          className="hidden h-[30px] w-64 items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left hover:border-faint md:flex"
+          className="hidden h-[1.875rem] w-64 items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left hover:border-faint md:flex"
         >
           <Search className="size-3.5 shrink-0 text-faint" />
           <span className="min-w-0 flex-1 truncate text-base text-faint">{t('shell.goToHint')}</span>
           <Kbd>{MOD}+K</Kbd>
         </button>
         {desktop && updateStatus?.update_available && updateStatus.latest_version && updateStatus.latest_version !== dismissedVersion && (
-          <div className="hidden h-[30px] items-center overflow-hidden rounded-ctl border border-accent/40 bg-tone-accent text-xs font-medium text-accent transition hover:border-accent sm:inline-flex">
+          <div className="hidden h-[1.875rem] items-center overflow-hidden rounded-ctl border border-accent/40 bg-tone-accent text-xs font-medium text-accent transition hover:border-accent sm:inline-flex">
             <button
               type="button"
               onClick={() => navigate('/settings')}
@@ -313,7 +313,7 @@ function Rail() {
   if (collapsed) return null
   const visible = visibleNav(runtime)
   return (
-    <nav className="flex w-[200px] shrink-0 flex-col border-r border-line bg-float px-2 pb-2 pt-1" aria-label={t('shell.screens')}>
+    <nav className="flex w-[12.5rem] shrink-0 flex-col border-r border-line bg-float px-2 pb-2 pt-1" aria-label={t('shell.screens')}>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {SECTIONS.map((section) => {
           const items = visible.filter((it) => it.section === section)

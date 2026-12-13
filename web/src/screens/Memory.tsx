@@ -3,7 +3,7 @@
 // sandclave starts, so every entry says whether it is live or waiting for a
 // restart.
 import { useRef, useState, type ReactNode } from 'react'
-import { BookOpen, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { BookOpen, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { docPath } from './docs/helpers'
 import { ApiError, errorMessage } from '@/api/client'
@@ -11,6 +11,7 @@ import type { MemoryBackend, MemoryList, MemoryProfile } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, IconButton, Page, Section } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { useClient, useSession } from '@/state/session'
 import { confirm, info, toast } from '@/state/ui'
 import { LiveChip, useMounted } from './safety/parts'
@@ -112,6 +113,8 @@ export default function Memory() {
 
   const restart = list?.restart_required ?? false
   const pendingNote = list ? (restart ? list.saved_note || list.note : list.saved_note) : ''
+  const runtimeState = useSession((s) => s.runtime)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
 
   return (
     <Page
@@ -155,7 +158,23 @@ export default function Memory() {
             {!editable ? (
               <Banner tone="warning">{list.note || t('memory.readOnlyBanner')}</Banner>
             ) : (
-              pendingNote && <Banner tone={restart ? 'warning' : 'success'}>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
+              pendingNote && (
+                <Banner tone={restart ? 'warning' : 'success'}>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</span>
+                    {restart && canRestartRuntime(runtimeState) && (
+                      <Button
+                        size="sm"
+                        icon={RotateCcw}
+                        loading={restartingRuntime}
+                        onClick={() => void requestRuntimeRestart(() => refresh())}
+                      >
+                        {t('common.runtimeRestart.button')}
+                      </Button>
+                    )}
+                  </span>
+                </Banner>
+              )
             )}
           </>
         ) : undefined

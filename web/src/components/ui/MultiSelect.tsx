@@ -191,7 +191,7 @@ export function MultiSelect({
           inputRef.current?.focus()
         }}
         className={
-          'flex min-h-[30px] w-full flex-wrap items-center gap-1 rounded-ctl border border-line bg-bg px-1.5 py-1 text-text transition-colors duration-100 ' +
+          'flex min-h-[1.875rem] w-full flex-wrap items-center gap-1 rounded-ctl border border-line bg-bg px-1.5 py-1 text-text transition-colors duration-100 ' +
           (disabled
             ? 'cursor-not-allowed opacity-55'
             : 'cursor-text hover:border-faint focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20')
@@ -327,12 +327,12 @@ export function MultiSelect({
                     <span className="flex items-center gap-1.5">
                       <span className={mono ? 'truncate font-mono' : 'truncate'}>{opt.label ?? opt.value}</span>
                       {opt.badge && (
-                        <span className="shrink-0 rounded border border-line bg-bg px-1 py-px text-[10px] text-muted">
+                        <span className="shrink-0 rounded border border-line bg-bg px-1 py-px text-[0.625rem] text-muted">
                           {opt.badge}
                         </span>
                       )}
                     </span>
-                    {opt.hint && <span className="block truncate text-[11px] text-muted">{opt.hint}</span>}
+                    {opt.hint && <span className="block truncate text-[0.6875rem] text-muted">{opt.hint}</span>}
                   </span>
                 </button>
               )

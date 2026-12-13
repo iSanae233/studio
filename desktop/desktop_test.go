@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sync"
 	"testing"
 )
@@ -180,6 +181,22 @@ func TestPingReportsFramelessAndCloseRuns(t *testing.T) {
 	}
 	if !<-closed {
 		t.Fatal("close did not run")
+	}
+}
+
+func TestWantFrameless(t *testing.T) {
+	t.Setenv("SANDCLAVE_STUDIO_FRAMELESS", "1")
+	if !wantFrameless() {
+		t.Fatal("expected wantFrameless() = true when SANDCLAVE_STUDIO_FRAMELESS=1")
+	}
+	t.Setenv("SANDCLAVE_STUDIO_FRAMELESS", "0")
+	if wantFrameless() {
+		t.Fatal("expected wantFrameless() = false when SANDCLAVE_STUDIO_FRAMELESS=0")
+	}
+	t.Setenv("SANDCLAVE_STUDIO_FRAMELESS", "")
+	wantDefault := goruntime.GOOS == "windows" || goruntime.GOOS == "linux"
+	if got := wantFrameless(); got != wantDefault {
+		t.Fatalf("wantFrameless() = %v, want %v on %s", got, wantDefault, goruntime.GOOS)
 	}
 }
 

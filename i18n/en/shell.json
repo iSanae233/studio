@@ -69,5 +69,11 @@
   "shell.virtualCells": "Virtual Cells",
   "shell.cells": "Cells",
   "shell.adminInspection": "Admin inspection",
-  "shell.backToVirtualCells": "Back to Virtual Cells"
+  "shell.backToVirtualCells": "Back to Virtual Cells",
+  "shell.palette.zoomIn": "Zoom in interface",
+  "shell.palette.zoomInHint": "Increase Studio UI scale by 10% (up to 250%)",
+  "shell.palette.zoomOut": "Zoom out interface",
+  "shell.palette.zoomOutHint": "Decrease Studio UI scale by 10% (down to 100%)",
+  "shell.palette.resetScale": "Reset interface scale",
+  "shell.palette.resetScaleHint": "Restore Studio UI scale to 100%"
 }

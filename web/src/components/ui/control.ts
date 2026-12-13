@@ -16,5 +16,5 @@ export function cx(...v: ClassValue[]): string {
 }
 
 export const CONTROL =
-  'h-[30px] w-full rounded-ctl border border-line bg-bg px-2.5 text-base text-text placeholder:text-faint transition-colors duration-100 ' +
+  'h-[1.875rem] w-full rounded-ctl border border-line bg-bg px-2.5 text-base text-text placeholder:text-faint transition-colors duration-100 ' +
   'hover:border-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-55 disabled:hover:border-line'

@@ -3,12 +3,13 @@
 // bind when sandclave starts, so every entry says whether it is live or
 // waiting for a restart.
 import { useRef, useState, type ReactNode } from 'react'
-import { Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { ApiError, errorMessage } from '@/api/client'
 import type { SafetyClassifier, SafetyList, SafetyProfile, SafetyScriptFilter } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, IconButton, Page, Section, type Tone } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { useClient, useSession } from '@/state/session'
 import { confirm, info, toast } from '@/state/ui'
 import { ClassifierEditor } from './safety/ClassifierEditor'
@@ -167,11 +168,12 @@ export default function Safety() {
       if (!mounted.current) return
       applied(
         next,
-        kind === 'profile'
-          ? t('safety.profileDeleted')
-          : kind === 'script_filter'
-            ? t('safety.scriptDeleted')
-            : t('safety.classifierDeleted'),
+        next.saved_note ||
+          (kind === 'profile'
+            ? t('safety.profileDeleted')
+            : kind === 'script_filter'
+              ? t('safety.scriptDeleted')
+              : t('safety.classifierDeleted')),
       )
     } catch (err) {
       // An entry that is still referenced, or a config that changed on disk
@@ -184,6 +186,8 @@ export default function Safety() {
 
   const restart = list?.restart_required ?? false
   const pendingNote = list ? (restart ? list.saved_note || list.note || t('safety.pendingDefault') : list.saved_note) : ''
+  const runtimeState = useSession((s) => s.runtime)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
 
   return (
     <Page
@@ -221,7 +225,23 @@ export default function Safety() {
             {!editable ? (
               <Banner tone="warning">{list.note || t('safety.readOnlyBanner')}</Banner>
             ) : (
-              pendingNote && <Banner tone={restart ? 'warning' : 'success'}>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</Banner>
+              pendingNote && (
+                <Banner tone={restart ? 'warning' : 'success'}>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span>{restart ? t('safety.restartRequiredNote', { note: pendingNote }) : pendingNote}</span>
+                    {restart && canRestartRuntime(runtimeState) && (
+                      <Button
+                        size="sm"
+                        icon={RotateCcw}
+                        loading={restartingRuntime}
+                        onClick={() => void requestRuntimeRestart(() => refresh())}
+                      >
+                        {t('common.runtimeRestart.button')}
+                      </Button>
+                    )}
+                  </span>
+                </Banner>
+              )
             )}
           </>
         ) : undefined

@@ -119,5 +119,8 @@
   "settings.updateReasonReadonly": "安装在只读位置（{platform}），请通过包管理器升级，或从 GitHub Releases 下载。",
   "settings.updateReasonMissingAsset": "此版本没有发布 {platform}/{arch} 的自动更新包。",
   "settings.updatesBlockedUnsupportedPlatform": "当前平台（{platform}/{arch}）暂不支持自动原地更新，请手动下载最新版本。",
-  "settings.updatesBlockedUnknownExecutable": "Studio 无法可靠定位自身可执行文件路径进行替换，请手动下载最新版本。"
+  "settings.updatesBlockedUnknownExecutable": "Studio 无法可靠定位自身可执行文件路径进行替换，请手动下载最新版本。",
+  "settings.interfaceScale": "界面缩放",
+  "settings.interfaceScaleReset": "重置",
+  "settings.interfaceScaleHint": "按比例缩放 Studio 全局字体与控件（100%–250%）。快捷键：{mod}+= / {mod}+- / {mod}+0。"
 }

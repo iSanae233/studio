@@ -69,5 +69,11 @@
   "shell.virtualCells": "虚拟单元",
   "shell.cells": "单元",
   "shell.adminInspection": "管理员巡检",
-  "shell.backToVirtualCells": "返回虚拟单元"
+  "shell.backToVirtualCells": "返回虚拟单元",
+  "shell.palette.zoomIn": "放大界面",
+  "shell.palette.zoomInHint": "将 Studio 界面缩放比例提高 10%（最高 250%）",
+  "shell.palette.zoomOut": "缩小界面",
+  "shell.palette.zoomOutHint": "将 Studio 界面缩放比例降低 10%（最低 100%）",
+  "shell.palette.resetScale": "重置界面缩放",
+  "shell.palette.resetScaleHint": "将 Studio 界面缩放比例恢复为 100%"
 }

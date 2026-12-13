@@ -1,9 +1,10 @@
 // Connection: which runtime this tab talks to, how, what this browser has
 // saved about it, and the other saved connections.
-import { ArrowLeftRight, Lock, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Lock, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { transportOf, type Client } from '@/api/client'
 import { Button, Chip, CopyButton, Dot, IconButton, KV, Section, StatusChip } from '@/components/ui'
 import { humanDuration, orDash, shortID } from '@/lib/format'
+import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { tokenFor, useConnections, type Profile } from '@/state/connections'
 import { useClient, useSession } from '@/state/session'
 import { confirm, confirmDiscardIfDirty } from '@/state/ui'
@@ -73,6 +74,8 @@ async function forget(p: Profile, isActive: boolean) {
 export function ConnectionSection() {
   const client = useClient()
   const online = useSession((s) => s.online)
+  const restartingRuntime = useSession((s) => s.restartingRuntime)
+
   const rt = useSession((s) => s.runtime)
   const profiles = useConnections((s) => s.profiles)
   const active = useConnections((s) => s.active)
@@ -165,6 +168,20 @@ export function ConnectionSection() {
           </Button>
           <span className="text-xs text-muted">{t('settings.lockNote')}</span>
         </div>
+
+        {canRestartRuntime(rt) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-surface2 px-3 py-2.5">
+            <Button
+              variant="danger"
+              icon={RotateCcw}
+              loading={restartingRuntime}
+              onClick={() => void requestRuntimeRestart()}
+            >
+              {t('common.runtimeRestart.button')}
+            </Button>
+            <span className="text-xs text-muted">{t('common.runtimeRestart.connectionNote')}</span>
+          </div>
+        )}
 
         <div>
           <FieldLabel>{t('settings.savedConnections')}</FieldLabel>
