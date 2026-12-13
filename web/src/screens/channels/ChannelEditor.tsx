@@ -867,7 +867,7 @@ export function ChannelEditor({
                     <Banner tone="success">{t('channels.telegram.claimReady', { username: claimState.bot_username || '' })}</Banner>
                     <div className="flex flex-wrap items-center gap-2">
                       {claimState.bot_username && <Chip tone="accent">@{claimState.bot_username}</Chip>}
-                      {claimState.channel?.path && <span className="font-mono text-xs text-muted">{claimState.channel.path}</span>}
+                      {claimState.channel?.path && <span className="min-w-0 break-all font-mono text-xs text-muted">{claimState.channel.path}</span>}
                       {claimState.bot_username && (
                         <a
                           href={`https://t.me/${claimState.bot_username}`}
@@ -888,13 +888,13 @@ export function ChannelEditor({
                       size={148}
                       label={t('channels.telegram.qrLabel')}
                       fallback={
-                        <div className="flex h-[148px] w-[148px] shrink-0 items-center justify-center rounded-ctl border border-line bg-surface p-2 text-center text-xs text-muted">
+                        <div className="flex min-h-[148px] w-[148px] shrink-0 items-center justify-center break-words rounded-ctl border border-line bg-surface p-2 text-center text-xs text-muted">
                           {t('channels.telegram.qrTooLong')}
                         </div>
                       }
                     />
                     <div className="flex min-w-0 flex-1 flex-col gap-2">
-                      <div className="text-sm font-medium text-text">
+                      <div className="break-words text-sm font-medium text-text">
                         {claimState?.status === 'expired'
                           ? t('channels.telegram.claimExpired')
                           : claimState?.status === 'failed'
@@ -933,7 +933,7 @@ export function ChannelEditor({
                         </div>
                       )}
                     </div>
-                    {existing?.path && <div className="mt-1 font-mono text-text">{existing.path}</div>}
+                    {existing?.path && <div className="mt-1 min-w-0 break-all font-mono text-text">{existing.path}</div>}
                   </div>
                 ) : (
                   <Field label={t('channels.field.telegramMode')} hint={t('channels.hint.telegramMode')}>
@@ -981,7 +981,7 @@ export function ChannelEditor({
                       <div className="flex flex-col gap-1.5 border-t border-line/60 pt-2 text-xs">
                         <div className="flex flex-wrap items-center gap-2">
                           <Chip tone="accent">@{botInfo.username}</Chip>
-                          <span className="font-mono text-faint">#{botInfo.bot_id}</span>
+                          <span className="min-w-0 break-all font-mono text-faint">#{botInfo.bot_id}</span>
                           <StatusChip tone={botInfo.privacy_mode_enabled ? 'warning' : 'success'}>
                             {botInfo.privacy_mode_enabled
                               ? t('channels.telegram.privacyOn')
@@ -1056,7 +1056,7 @@ export function ChannelEditor({
                 <div className="flex flex-col gap-1.5 border-t border-line/60 pt-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2">
                     {qqInfo.username && <Chip tone="accent">{qqInfo.username}</Chip>}
-                    <span className="font-mono text-faint">AppID {qqInfo.app_id}</span>
+                    <span className="min-w-0 break-all font-mono text-faint">AppID {qqInfo.app_id}</span>
                     <StatusChip tone="success">{t('channels.qq.connected')}</StatusChip>
                     {typeof qqInfo.shards === 'number' && qqInfo.shards > 0 && (
                       <Chip>{t('channels.qq.shards', { n: qqInfo.shards })}</Chip>
@@ -1119,8 +1119,8 @@ export function ChannelEditor({
               {feishuInfo && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
                   {feishuInfo.app_name && <Chip tone="accent">{feishuInfo.app_name}</Chip>}
-                  <span className="font-mono text-faint">{feishuInfo.app_id}</span>
-                  {feishuInfo.open_id && <span className="font-mono text-faint">{feishuInfo.open_id}</span>}
+                  <span className="min-w-0 break-all font-mono text-faint">{feishuInfo.app_id}</span>
+                  {feishuInfo.open_id && <span className="min-w-0 break-all font-mono text-faint">{feishuInfo.open_id}</span>}
                   <StatusChip tone="success">{t('channels.feishu.connected')}</StatusChip>
                 </div>
               )}
@@ -1194,7 +1194,7 @@ export function ChannelEditor({
               {discordInfo && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
                   <Chip tone="accent">@{discordInfo.username}</Chip>
-                  <span className="font-mono text-faint">#{discordInfo.bot_id}</span>
+                  <span className="min-w-0 break-all font-mono text-faint">#{discordInfo.bot_id}</span>
                   <StatusChip tone="success">{t('channels.discord.connected')}</StatusChip>
                 </div>
               )}
@@ -1245,7 +1245,7 @@ export function ChannelEditor({
                 <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
                   {slackInfo.team && <Chip tone="accent">{slackInfo.team}</Chip>}
                   {slackInfo.user && <Chip>@{slackInfo.user}</Chip>}
-                  {slackInfo.user_id && <span className="font-mono text-faint">{slackInfo.user_id}</span>}
+                  {slackInfo.user_id && <span className="min-w-0 break-all font-mono text-faint">{slackInfo.user_id}</span>}
                   <StatusChip tone="success">{t('channels.slack.connected')}</StatusChip>
                 </div>
               )}
@@ -1302,7 +1302,7 @@ export function ChannelEditor({
               {onebot11Info && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
                   {onebot11Info.nickname && <Chip tone="accent">{onebot11Info.nickname}</Chip>}
-                  {onebot11Info.user_id > 0 && <span className="font-mono text-faint">#{onebot11Info.user_id}</span>}
+                  {onebot11Info.user_id > 0 && <span className="min-w-0 break-all font-mono text-faint">#{onebot11Info.user_id}</span>}
                   {onebot11Info.app_name && <Chip>{onebot11Info.app_name}</Chip>}
                   <StatusChip tone="success">{t('channels.onebot.connected')}</StatusChip>
                 </div>
@@ -1358,7 +1358,7 @@ export function ChannelEditor({
               {onebot12Info && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
                   {onebot12Info.impl && <Chip tone="accent">{onebot12Info.impl}</Chip>}
-                  {onebot12Info.version && <span className="font-mono text-faint">v{onebot12Info.version}</span>}
+                  {onebot12Info.version && <span className="min-w-0 break-all font-mono text-faint">v{onebot12Info.version}</span>}
                   {onebot12Info.onebot_version && <Chip>OB{onebot12Info.onebot_version}</Chip>}
                   <StatusChip tone="success">{t('channels.onebot.connected')}</StatusChip>
                 </div>

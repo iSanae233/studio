@@ -60,4 +60,12 @@ describe('computeMenuPosition', () => {
     const pos = computeMenuPosition({ top: 680, bottom: 710, left: 40, width: 320 }, 800)
     expect(pos).toEqual({ bottom: 124, left: 40, width: 320, maxHeight: 260 })
   })
+
+  it('clamps left and width within viewportWidth when provided', () => {
+    const pos = computeMenuPosition({ top: 100, bottom: 130, left: 260, width: 320 }, 800, 360)
+    expect(pos).toEqual({ top: 134, left: 32, width: 320, maxHeight: 260 })
+
+    const narrow = computeMenuPosition({ top: 100, bottom: 130, left: 40, width: 500 }, 800, 300)
+    expect(narrow).toEqual({ top: 134, left: 8, width: 284, maxHeight: 260 })
+  })
 })

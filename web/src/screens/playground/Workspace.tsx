@@ -170,7 +170,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
 
   const tabClass = (active: boolean) =>
     cx(
-      'rounded-ctl px-2.5 py-1 text-xs font-medium transition-colors',
+      'shrink-0 whitespace-nowrap rounded-ctl px-2.5 py-1 text-xs font-medium transition-colors',
       active ? 'bg-surface2 text-text' : 'text-muted hover:bg-hover hover:text-text',
     )
 
@@ -202,7 +202,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
         }
         center={
           <Panel flush className="flex h-full min-h-0 flex-col">
-            <div role="tablist" className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+            <div role="tablist" className="flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
               <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
                 {t('playground.tabTrace')}
               </button>

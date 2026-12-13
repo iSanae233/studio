@@ -166,7 +166,7 @@ export function UserDetail({
           <div className="min-w-0 flex-1">
             <div className="truncate text-md font-semibold leading-tight">{title}</div>
             <div className="mt-0.5 flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-xs text-muted">{id}</span>
+              <span className="truncate font-mono text-xs text-muted" title={id}>{id}</span>
               <CopyButton text={id} what={t('users.whatUserId')} />
             </div>
           </div>

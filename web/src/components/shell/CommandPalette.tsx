@@ -198,7 +198,7 @@ export function CommandPalette() {
           <Kbd>Esc</Kbd>
         </div>
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          {shown.length === 0 && <div className="px-3 py-6 text-center text-sm text-muted">{t('shell.palette.noMatchQuery', { query })}</div>}
+          {shown.length === 0 && <div className="break-words px-3 py-6 text-center text-sm text-muted">{t('shell.palette.noMatchQuery', { query })}</div>}
           {shown.map((c, i) => (
             <button
               key={c.title}
@@ -218,7 +218,7 @@ export function CommandPalette() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-3 border-t border-line px-3.5 py-1.5 font-mono text-xs text-faint">
+        <div className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-1.5 font-mono text-xs text-faint">
           <span className="inline-flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> {t('shell.palette.move')}</span>
           <span className="inline-flex items-center gap-1"><Kbd>Enter</Kbd> {t('shell.palette.run')}</span>
           <span className="ml-auto">{t('shell.palette.count', { shown: shown.length, total: commands.length })}</span>

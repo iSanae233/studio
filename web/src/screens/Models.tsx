@@ -23,12 +23,12 @@ interface ModelsData {
 
 // Fixed and fractional tracks only: every row is its own grid, so a
 // content-sized track would stop the columns lining up.
-const GRID = 'grid grid-cols-[minmax(170px,1fr)_minmax(200px,1.5fr)_minmax(160px,1.2fr)_150px_124px_96px] items-center gap-3'
+const GRID = 'grid grid-cols-[minmax(11rem,1fr)_minmax(13rem,1.5fr)_minmax(10rem,1.2fr)_minmax(10rem,0.9fr)_minmax(8.5rem,0.8fr)_6.25rem] items-center gap-3'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="text-xs font-semibold text-faint">{label}</span>
+      <span className="shrink-0 text-xs font-semibold text-faint">{label}</span>
       <span className="truncate font-mono text-sm text-muted">{children}</span>
     </span>
   )
@@ -37,7 +37,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function ModelSettings({ m }: { m: Model }) {
   const tools = m.server_tools ?? []
   const plain = !m.timeout && !(m.retry > 0) && !(m.max_tokens > 0) && !m.thinking && tools.length === 0
-  if (plain) return <span className="font-mono text-xs text-faint">{t('models.providerDefaults')}</span>
+  if (plain) return <span className="truncate font-mono text-xs text-faint">{t('models.providerDefaults')}</span>
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {m.timeout && <Fact label={t('models.fact.timeout')}>{m.timeout}</Fact>}
@@ -247,13 +247,13 @@ export default function Models() {
           />
         ) : (
           <Panel flush className="overflow-x-auto">
-            <div className="min-w-[990px]">
+            <div className="min-w-[65rem]">
               <div className={`${GRID} border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
-                <span>{t('models.col.model')}</span>
-                <span>{t('models.col.endpoint')}</span>
-                <span>{t('models.col.settings')}</span>
-                <span>{t('models.col.apiKey')}</span>
-                <span>{t('models.col.state')}</span>
+                <span className="truncate">{t('models.col.model')}</span>
+                <span className="truncate">{t('models.col.endpoint')}</span>
+                <span className="truncate">{t('models.col.settings')}</span>
+                <span className="truncate">{t('models.col.apiKey')}</span>
+                <span className="truncate">{t('models.col.state')}</span>
                 <span />
               </div>
               {models.map((m) => {
@@ -261,14 +261,14 @@ export default function Models() {
                 const result = results[m.name]
                 return (
                   <div key={m.name} className={`${GRID} border-b border-line/70 px-3 py-2 last:border-b-0`}>
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2 overflow-hidden">
                       <span className="truncate text-base font-semibold" title={m.name}>
                         {m.name}
                       </span>
                       <Chip tone="accent">{m.provider}</Chip>
                       {m.shared && <Chip>{t('models.sharedChip')}</Chip>}
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 overflow-hidden">
                       <div className="truncate font-mono text-xs" title={m.model}>
                         {m.model}
                       </div>
@@ -277,7 +277,7 @@ export default function Models() {
                       </div>
                     </div>
                     <ModelSettings m={m} />
-                    <div className="min-w-0">
+                    <div className="min-w-0 overflow-hidden">
                       {m.key_source === 'user' ? (
                         <Chip tone="accent">
                           {m.credential ? t('models.key.userCredential', { service: m.credential }) : t('models.keySource.user')}
@@ -288,7 +288,7 @@ export default function Models() {
                         <Chip tone="warning">{t('models.key.notSet')}</Chip>
                       )}
                     </div>
-                    <div className="flex min-w-0 flex-col items-start gap-1">
+                    <div className="flex min-w-0 flex-col items-start gap-1 overflow-hidden">
                       <span title={state.title}>
                         <StatusChip tone={state.tone}>{state.label}</StatusChip>
                       </span>

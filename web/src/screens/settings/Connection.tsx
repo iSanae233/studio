@@ -192,10 +192,10 @@ export function ConnectionSection() {
               {profiles.map((p) => {
                 const isActive = p.name === active
                 return (
-                  <div key={p.name} className="flex min-h-10 items-center gap-2.5 border-b border-line/70 px-3 py-1.5 last:border-b-0">
+                  <div key={p.name} className="flex min-h-10 flex-wrap items-center gap-2.5 border-b border-line/70 px-3 py-1.5 last:border-b-0">
                     <Dot tone={isActive ? 'success' : 'neutral'} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className={'truncate text-base ' + (isActive ? 'font-semibold' : '')}>{p.name}</span>
                         {isActive && <Chip tone="success">{t('shell.activeConnection')}</Chip>}
                       </div>
@@ -203,19 +203,21 @@ export function ConnectionSection() {
                         {p.url}
                       </div>
                     </div>
-                    <Chip>{transportLabel(p.url, p.viaProxy)}</Chip>
-                    <TokenChip state={tokenState(p)} />
-                    {!isActive && (
-                      <Button
-                        size="sm"
-                        icon={ArrowLeftRight}
-                        onClick={() => void switchTo(p.name)}
-                        title={tokenState(p) === 'none' ? t('settings.switchNeedsToken') : t('settings.switchReconnect')}
-                      >
-                        {t('settings.switch')}
-                      </Button>
-                    )}
-                    <IconButton icon={Trash2} label={t('settings.forgetName', { name: p.name })} tone="danger" onClick={() => void forget(p, isActive)} />
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <Chip>{transportLabel(p.url, p.viaProxy)}</Chip>
+                      <TokenChip state={tokenState(p)} />
+                      {!isActive && (
+                        <Button
+                          size="sm"
+                          icon={ArrowLeftRight}
+                          onClick={() => void switchTo(p.name)}
+                          title={tokenState(p) === 'none' ? t('settings.switchNeedsToken') : t('settings.switchReconnect')}
+                        >
+                          {t('settings.switch')}
+                        </Button>
+                      )}
+                      <IconButton icon={Trash2} label={t('settings.forgetName', { name: p.name })} tone="danger" onClick={() => void forget(p, isActive)} />
+                    </div>
                   </div>
                 )
               })}

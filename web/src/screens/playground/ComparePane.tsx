@@ -112,7 +112,7 @@ export function ComparePane({
       <div className="mt-2.5 grid shrink-0 grid-cols-1 gap-1.5 @xs:grid-cols-2 @md:grid-cols-3">
         {metrics.map((m) => (
           <div key={m.label} className="min-w-0 rounded-ctl border border-line bg-bg/60 px-2 py-1.5">
-            <div className="text-[10px] font-medium uppercase tracking-wide text-faint">{m.label}</div>
+            <div className="truncate text-[10px] font-medium uppercase tracking-wide text-faint">{m.label}</div>
             <div className="mt-0.5 flex items-baseline justify-between gap-1 font-mono text-xs">
               <span className="truncate text-text">{`${m.a} → ${m.b}`}</span>
               {m.delta !== '' && <span className={cx('shrink-0 font-semibold', m.tone)}>{m.delta}</span>}

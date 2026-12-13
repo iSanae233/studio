@@ -157,9 +157,9 @@ export default function Workers() {
                     key: 'name',
                     title: t('workers.colName'),
                     render: (w) => (
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{orDash(w.name)}</span>
-                        <span className="font-mono text-xs text-muted">{shortID(w.id)}</span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="min-w-0 truncate font-semibold" title={w.name || undefined}>{orDash(w.name)}</span>
+                        <span className="shrink-0 font-mono text-xs text-muted">{shortID(w.id)}</span>
                       </div>
                     ),
                   },
@@ -206,9 +206,9 @@ export default function Workers() {
                     key: 'name',
                     title: t('workers.colTokenName'),
                     render: (tok) => (
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{tok.name}</span>
-                        <span className="font-mono text-xs text-muted">{tok.id}</span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="min-w-0 truncate font-semibold" title={tok.name}>{tok.name}</span>
+                        <span className="min-w-0 truncate font-mono text-xs text-muted" title={tok.id}>{tok.id}</span>
                       </div>
                     ),
                   },

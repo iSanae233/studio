@@ -318,6 +318,7 @@ export function Checkbox({
   hint,
   disabled,
   mono,
+  wrap,
   className,
 }: {
   checked: boolean
@@ -326,6 +327,7 @@ export function Checkbox({
   hint?: ReactNode
   disabled?: boolean
   mono?: boolean
+  wrap?: boolean
   className?: string
 }) {
   return (
@@ -341,9 +343,9 @@ export function Checkbox({
         <Check className="pointer-events-none relative size-3 text-on-primary opacity-0 peer-checked:opacity-100" strokeWidth={3} />
       </span>
       {(label || hint) && (
-        <span className="min-w-0">
-          {label && <span className={cx('block truncate text-base text-text', mono && 'font-mono text-xs')}>{label}</span>}
-          {hint && <span className="block text-xs text-muted">{hint}</span>}
+        <span className="min-w-0 flex-1">
+          {label && <span className={cx('block text-base text-text', wrap ? 'break-words' : 'truncate', mono && 'font-mono text-xs')}>{label}</span>}
+          {hint && <span className="block break-words text-xs text-muted">{hint}</span>}
         </span>
       )}
     </label>
@@ -362,7 +364,7 @@ export function Segmented<V extends string>({
   className?: string
 }) {
   return (
-    <div className={cx('inline-flex rounded-ctl border border-line bg-bg p-0.5', className)} role="tablist">
+    <div className={cx('inline-flex max-w-full overflow-x-auto rounded-ctl border border-line bg-bg p-0.5', className)} role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -373,7 +375,7 @@ export function Segmented<V extends string>({
           title={o.title}
           onClick={() => onChange(o.value)}
           className={cx(
-            'h-6 rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-100 disabled:opacity-40',
+            'h-6 shrink-0 whitespace-nowrap rounded-[6px] px-2.5 text-xs font-medium transition-colors duration-100 disabled:opacity-40',
             o.value === value ? 'bg-accent text-on-primary' : 'text-muted hover:bg-hover hover:text-text',
           )}
         >
@@ -420,11 +422,11 @@ export function Field({
   }
   return (
     <div className={cx('flex min-w-0 flex-col gap-1', className)}>
-      <label htmlFor={labelFor} className="text-xs font-medium text-muted">
+      <label htmlFor={labelFor} className="min-w-0 break-words text-xs font-medium text-muted">
         {label}
       </label>
       {control}
-      {error ? <span className="text-xs text-danger">{error}</span> : hint ? <span className="text-xs leading-snug text-faint">{hint}</span> : null}
+      {error ? <span className="min-w-0 break-words text-xs text-danger">{error}</span> : hint ? <span className="min-w-0 break-words text-xs leading-snug text-faint">{hint}</span> : null}
     </div>
   )
 }
@@ -483,14 +485,14 @@ const CHIP_TEXT: Record<Tone, string> = {
 export function Chip({ tone = 'neutral', children, className, title }: { tone?: Tone; children: ReactNode; className?: string; title?: string }) {
   return (
     <span
-      title={title}
+      title={title ?? (typeof children === 'string' ? children : undefined)}
       className={cx(
-        'inline-flex h-[1.125rem] max-w-full shrink-0 items-center truncate rounded bg-surface2 px-1.5 font-mono text-xs leading-none',
+        'inline-flex h-[1.125rem] min-w-0 max-w-full shrink-0 items-center overflow-hidden rounded bg-surface2 px-1.5 font-mono text-xs leading-none',
         CHIP_TEXT[tone],
         className,
       )}
     >
-      {children}
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   )
 }
@@ -498,9 +500,9 @@ export function Chip({ tone = 'neutral', children, className, title }: { tone?: 
 /** A state: a coloured dot and a word. No pill — the dot carries the colour. */
 export function StatusChip({ tone = 'neutral', children, pulse, className }: { tone?: Tone; children: ReactNode; pulse?: boolean; className?: string }) {
   return (
-    <span className={cx('inline-flex shrink-0 items-center gap-1.5 text-sm leading-none text-muted', className)}>
+    <span className={cx('inline-flex min-w-0 max-w-full shrink-0 items-center gap-1.5 whitespace-nowrap text-sm leading-none text-muted', className)}>
       <span className={cx('size-1.5 shrink-0 rounded-full', TONE_DOT[tone], pulse && 'animate-pulse')} />
-      {children}
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   )
 }
@@ -548,7 +550,7 @@ export function Avatar({ letter, size = 30, className }: { letter: string; size?
 
 /** A card. `flush` removes the padding for lists and tables that draw their own. */
 export function Panel({ children, className, flush }: { children: ReactNode; className?: string; flush?: boolean }) {
-  return <div className={cx('rounded-card border border-line bg-surface', !flush && 'p-3', className)}>{children}</div>
+  return <div className={cx('min-w-0 rounded-card border border-line bg-surface', !flush && 'p-3', className)}>{children}</div>
 }
 
 /** A titled card: heading, optional one-line explanation and a trailing action. */
@@ -652,10 +654,10 @@ export function EmptyState({
 }) {
   return (
     <div className={cx('flex flex-1 items-center justify-center py-12', className)}>
-      <div className="flex max-w-sm flex-col items-center gap-1.5 text-center">
+      <div className="flex w-full min-w-0 max-w-sm flex-col items-center gap-1.5 text-center">
         {icon}
-        <div className="text-md font-semibold">{title}</div>
-        {guidance && <div className="whitespace-pre-wrap text-sm leading-relaxed text-muted">{guidance}</div>}
+        <div className="max-w-full break-words text-md font-semibold">{title}</div>
+        {guidance && <div className="max-w-full whitespace-pre-wrap break-words text-sm leading-relaxed text-muted">{guidance}</div>}
         {actionLabel && onAction && (
           <Button variant="primary" className="mt-3" onClick={onAction}>
             {actionLabel}
@@ -670,9 +672,9 @@ export function EmptyState({
 export function KV({ label, value, copy, className }: { label: string; value: ReactNode; copy?: string; className?: string }) {
   return (
     <div className={cx('min-w-0', className)}>
-      <div className="text-xs text-muted">{label}</div>
+      <div className="truncate text-xs text-muted" title={label}>{label}</div>
       <div className="flex min-w-0 items-center gap-1">
-        <span className="truncate font-mono text-xs text-text">{value}</span>
+        <span className="min-w-0 truncate font-mono text-xs text-text" title={typeof value === 'string' ? value : undefined}>{value}</span>
         {copy && <CopyButton text={copy} what={label} />}
       </div>
     </div>
@@ -690,7 +692,7 @@ export function Hint({ text, className }: { text: ReactNode; className?: string 
       <Info className="size-3.5" strokeWidth={2} />
       <span
         role="tooltip"
-        className="pointer-events-none absolute -left-2 top-[calc(100%+6px)] z-50 hidden w-max max-w-80 rounded-ctl border border-line bg-float px-2.5 py-1.5 text-sm font-normal leading-snug text-text shadow-float group-hover:block group-focus:block"
+        className="pointer-events-none absolute -left-2 top-[calc(100%+6px)] z-50 hidden w-max max-w-80 whitespace-normal break-words rounded-ctl border border-line bg-float px-2.5 py-1.5 text-sm font-normal leading-snug text-text shadow-float group-hover:block group-focus:block"
       >
         {text}
       </span>
@@ -739,11 +741,11 @@ export function Page({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {!isEmbedded ? (
         <header className="shrink-0 border-b border-line px-5 py-2.5">
-          <div className="flex min-h-[1.875rem] items-center gap-2">
+          <div className="flex min-h-[1.875rem] flex-wrap items-center gap-2">
             <h1 className="min-w-0 truncate text-lg font-semibold">{title}</h1>
             {subtitle && <Hint text={subtitle} />}
             <div className="flex-1" />
-            {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+            {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
           </div>
           {meta && <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
           {banner && <div className="mt-2 flex flex-col gap-2 empty:hidden">{banner}</div>}
@@ -756,7 +758,7 @@ export function Page({
                 {meta && <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-faint">{meta}</div>}
                 {subtitle && <Hint text={subtitle} />}
                 <div className="flex-1" />
-                {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+                {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
               </div>
             )}
             {banner && <div className="mt-2 flex flex-col gap-2 empty:hidden">{banner}</div>}
@@ -845,12 +847,19 @@ export function Table<R>({
   if (rows.length === 0 && empty !== undefined) {
     return <div className="px-3 py-6 text-center text-sm text-muted">{empty}</div>
   }
+  const hasAnyWidth = columns.some((c) => c.width !== undefined)
+  const minWidthRem = hasAnyWidth
+    ? columns.reduce((sum, c) => sum + (typeof c.width === 'number' ? c.width / 16 : c.width === undefined ? 8.5 : 0), 0)
+    : 0
   return (
     <div className={cx('min-w-0 overflow-x-auto', className)}>
-      <table className="w-full table-fixed border-collapse text-sm">
+      <table
+        className="w-full table-fixed border-collapse text-sm"
+        style={minWidthRem > 0 ? { minWidth: `${minWidthRem}rem` } : undefined}
+      >
         <colgroup>
           {columns.map((c) => (
-            <col key={c.key} style={c.width !== undefined ? { width: c.width } : undefined} />
+            <col key={c.key} style={c.width !== undefined ? { width: typeof c.width === 'number' ? `${c.width / 16}rem` : c.width } : undefined} />
           ))}
         </colgroup>
         <thead>
@@ -858,8 +867,9 @@ export function Table<R>({
             {columns.map((c) => (
               <th
                 key={c.key}
+                title={typeof c.title === 'string' ? c.title : undefined}
                 className={cx(
-                  'border-b border-line px-3 py-1.5 text-xs font-medium text-faint',
+                  'truncate border-b border-line px-3 py-1.5 text-xs font-medium text-faint',
                   c.align === 'right' ? 'text-right' : 'text-left',
                 )}
               >
@@ -945,11 +955,11 @@ export function StatTile({
 }) {
   return (
     <div className={cx('flex min-w-0 flex-col rounded-card border border-line bg-surface px-3 py-2.5', className)}>
-      <div className="truncate text-xs font-medium text-muted">{label}</div>
+      <div className="truncate text-xs font-medium text-muted" title={label}>{label}</div>
       <div className={cx('mt-0.5 truncate text-xl font-semibold tabular-nums', tone === 'neutral' || tone === 'accent' ? 'text-text' : TONE_TEXT[tone])}>{value}</div>
       {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
       {spark && <Sparkline values={spark} className="mt-1.5" />}
-      {footer && <div className="mt-1.5">{footer}</div>}
+      {footer && <div className="mt-1.5 min-w-0">{footer}</div>}
     </div>
   )
 }
@@ -970,8 +980,8 @@ export function Meter({
 }) {
   if (limit <= 0) {
     return (
-      <span className={cx('inline-flex items-center gap-1.5', className)}>
-        <span className="font-mono text-xs">{format(used)}</span>
+      <span className={cx('inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5', className)}>
+        <span className="truncate font-mono text-xs">{format(used)}</span>
         <Chip>{t('common.unlimited')}</Chip>
       </span>
     )
@@ -1016,7 +1026,7 @@ export function Tabs<V extends string>({
   className?: string
 }) {
   return (
-    <div className={cx('flex shrink-0 items-center gap-1 border-b border-line', className)} role="tablist">
+    <div className={cx('flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line', className)} role="tablist">
       {tabs.map((tab, i) => {
         const active = tab.id === value
         // The first tab starts on the content edge, so its label lines up
@@ -1030,19 +1040,19 @@ export function Tabs<V extends string>({
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={cx(
-              'relative -mb-px flex h-8 items-center gap-1.5 text-base transition-colors',
+              'relative -mb-px flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap text-base transition-colors',
               first ? 'pl-0 pr-2.5' : 'px-2.5',
               active ? 'font-medium text-text' : 'text-muted hover:text-text',
             )}
           >
-            {tab.icon && <tab.icon className="size-3.5" strokeWidth={2} />}
+            {tab.icon && <tab.icon className="size-3.5 shrink-0" strokeWidth={2} />}
             {tab.label}
             {tab.badge}
             {active && <span className={cx('absolute bottom-0 h-0.5 rounded-full bg-accent', first ? 'left-0 right-1.5' : 'inset-x-1.5')} />}
           </button>
         )
       })}
-      {trailing && <div className="ml-auto flex items-center gap-2 pb-1">{trailing}</div>}
+      {trailing && <div className="ml-auto flex shrink-0 items-center gap-2 pb-1">{trailing}</div>}
     </div>
   )
 }
@@ -1151,13 +1161,13 @@ export function Modal({
       >
         <header className="flex shrink-0 items-start gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-semibold leading-tight">{title}</h2>
-            {subtitle && <p className="mt-1 text-sm leading-snug text-muted">{subtitle}</p>}
+            <h2 className="break-words text-lg font-semibold leading-tight">{title}</h2>
+            {subtitle && <p className="mt-1 break-words text-sm leading-snug text-muted">{subtitle}</p>}
           </div>
           <IconButton icon={X} label={t('common.close')} onClick={onClose} disabled={!dismissable} />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-5 py-4">{children}</div>
-        {footer && <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-line px-5 py-4">{children}</div>
+        {footer && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
       </div>
     </div>,
     document.body,

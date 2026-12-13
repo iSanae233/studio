@@ -29,14 +29,14 @@ const ACTIONS: { keys: string[]; whatKey: string }[] = [
 
 function Rows({ title, rows }: { title: string; rows: ShortcutItem[] }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 overflow-x-auto">
       <div className="pb-1 text-xs font-semibold text-faint">{title}</div>
       <table className="w-full border-collapse text-sm">
         <tbody>
           {rows.map((r) => (
             <tr key={r.what} className="border-b border-line/70 last:border-b-0">
-              <td className="w-[150px] whitespace-nowrap py-1.5 pr-3 align-middle">
-                <span className="inline-flex items-center gap-1">
+              <td className="w-[9.5rem] py-1.5 pr-3 align-middle">
+                <span className="inline-flex flex-wrap items-center gap-1">
                   {r.keys.map((k, i) => (
                     <span key={k} className="inline-flex items-center gap-1">
                       {i > 0 && <span className="text-xs text-faint">{t('settings.shortcutOr')}</span>}
@@ -45,7 +45,7 @@ function Rows({ title, rows }: { title: string; rows: ShortcutItem[] }) {
                   ))}
                 </span>
               </td>
-              <td className="py-1.5 align-middle text-text">{r.what}</td>
+              <td className="break-words py-1.5 align-middle text-text">{r.what}</td>
             </tr>
           ))}
         </tbody>

@@ -25,7 +25,7 @@ interface ChannelsData {
   runtimeOnlyAgents: string[]
 }
 
-const GRID = 'grid grid-cols-[minmax(180px,1.2fr)_minmax(110px,0.8fr)_minmax(160px,1.5fr)_150px_64px] items-center gap-3'
+const GRID = 'grid grid-cols-[minmax(12rem,1.2fr)_minmax(7.5rem,0.8fr)_minmax(10rem,1.5fr)_minmax(9.5rem,0.8fr)_4.5rem] items-center gap-3'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -625,7 +625,7 @@ export default function Channels() {
                 {desktop && <IconButton icon={FolderOpen} size="sm" label={t('channels.openConfigFolder')} onClick={() => void showFolder(list.path!)} />}
               </span>
             )}
-            {editable && list.note && <span>{list.note}</span>}
+            {editable && list.note && <span className="min-w-0 break-words">{list.note}</span>}
           </>
         ) : null
       }
@@ -661,12 +661,12 @@ export default function Channels() {
           />
         ) : (
           <Panel flush className="overflow-x-auto">
-            <div className="min-w-[760px]">
+            <div className="min-w-[48rem]">
               <div className={`${GRID} border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
-                <span>{t('channels.col.channel')}</span>
-                <span>{t('channels.col.agent')}</span>
-                <span>{t('channels.col.route')}</span>
-                <span>{t('channels.col.state')}</span>
+                <span className="truncate">{t('channels.col.channel')}</span>
+                <span className="truncate">{t('channels.col.agent')}</span>
+                <span className="truncate">{t('channels.col.route')}</span>
+                <span className="truncate">{t('channels.col.state')}</span>
                 <span />
               </div>
               {channels.map((ch) => {
@@ -675,7 +675,7 @@ export default function Channels() {
                 return (
                   <div key={ch.index} className="border-b border-line/70 px-3 py-2 last:border-b-0">
                     <div className={GRID}>
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2 overflow-hidden">
                         <span className="truncate text-base font-semibold" title={title}>
                           {title}
                         </span>
@@ -685,7 +685,7 @@ export default function Channels() {
                             {t(ch.source === 'managed' ? 'channels.chip.managed' : 'channels.chip.byo')}
                           </Chip>
                         )}
-                        {ch.bot_username && <span className="font-mono text-xs text-muted">@{ch.bot_username}</span>}
+                        {ch.bot_username && <span className="min-w-0 truncate font-mono text-xs text-muted" title={`@${ch.bot_username}`}>@{ch.bot_username}</span>}
                         {(ch.media_allow ?? []).length > 0 && <Chip>{t('channels.chip.media')}</Chip>}
                       </div>
                       <div className="truncate font-mono text-xs" title={routed}>
@@ -694,7 +694,7 @@ export default function Channels() {
                       <div className="truncate font-mono text-sm text-muted" title={ch.path}>
                         {ch.path || <span className="text-faint">{t('channels.driverDefault')}</span>}
                       </div>
-                      <div>{ch.live ? <StatusChip tone="success">{t('channels.chip.live')}</StatusChip> : <StatusChip tone="warning">{t('channels.chip.restartRequired')}</StatusChip>}</div>
+                      <div className="min-w-0 overflow-hidden">{ch.live ? <StatusChip tone="success">{t('channels.chip.live')}</StatusChip> : <StatusChip tone="warning">{t('channels.chip.restartRequired')}</StatusChip>}</div>
                       <div className="flex items-center justify-end">
                         <IconButton icon={Pencil} label={t('channels.editNamed', { name: title })} onClick={() => openEditor(ch)} />
                         <IconButton

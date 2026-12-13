@@ -144,7 +144,7 @@ export function BackendEditor({
           )}
         </div>
         {(existing?.other_keys ?? []).length > 0 && (
-          <p className="text-xs text-faint">
+          <p className="break-words text-xs text-faint">
             {tr('memory.backend.otherKeys', { keys: (existing?.other_keys ?? []).join(', ') }, { code: (c) => <span className="font-mono">{c}</span> })}
           </p>
         )}

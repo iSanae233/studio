@@ -95,7 +95,7 @@ export default function Overview() {
       if (st.config_epoch) parts.push(t('overview.metaEpoch', { epoch: st.config_epoch }))
       if (st.config_path) parts.push(st.config_path)
     }
-    return parts.map((p) => <span key={p}>{p}</span>)
+    return parts.map((p) => <span key={p} className="min-w-0 max-w-full truncate" title={p}>{p}</span>)
   }, [st, lang])
 
   const sessions = useMemo(
@@ -305,7 +305,7 @@ export default function Overview() {
                 })}
               </div>
             ) : (
-              <div className="rounded-card border border-line bg-surface px-3 py-2.5 text-xs text-muted">{t('overview.countersUnavailable', { message: data.metricsError })}</div>
+              <div className="break-words rounded-card border border-line bg-surface px-3 py-2.5 text-xs text-muted">{t('overview.countersUnavailable', { message: data.metricsError })}</div>
             ))}
 
             <div className="grid gap-3 lg:grid-cols-2">
@@ -336,14 +336,16 @@ export default function Overview() {
                   {agents.length === 0 && <div className="py-3 text-center text-sm text-muted">{t('overview.agentsEmpty')}</div>}
                   <div className="flex flex-col">
                     {agents.map((ag) => (
-                      <div key={ag.name} className="flex h-8 items-center gap-2">
+                      <div key={ag.name} className="flex min-h-8 min-w-0 items-center gap-2">
                         <span className="truncate text-base font-semibold">{ag.name}</span>
-                        {ag.model && <Chip tone="accent">{ag.model}</Chip>}
+                        {ag.model && <Chip tone="accent" className="shrink">{ag.model}</Chip>}
                         {ag.persistent && <Chip tone="success">{t('overview.daemon')}</Chip>}
                         <span className="flex-1" />
-                        <IconButton icon={FileCode2} label={t('overview.editLoop', { name: ag.name })} size="sm" onClick={() => navigate(projectLoopPath(undefined, ag.name))} />
-                        <IconButton icon={FlaskConical} label={t('overview.chatWith', { name: ag.name })} size="sm" onClick={() => navigate('/playground?agent=' + encodeURIComponent(ag.name))} />
-                        <IconButton icon={Pencil} label={t('overview.editAgent', { name: ag.name })} size="sm" onClick={() => navigate('/agents/' + encodeURIComponent(ag.name))} />
+                        <span className="flex shrink-0 items-center">
+                          <IconButton icon={FileCode2} label={t('overview.editLoop', { name: ag.name })} size="sm" onClick={() => navigate(projectLoopPath(undefined, ag.name))} />
+                          <IconButton icon={FlaskConical} label={t('overview.chatWith', { name: ag.name })} size="sm" onClick={() => navigate('/playground?agent=' + encodeURIComponent(ag.name))} />
+                          <IconButton icon={Pencil} label={t('overview.editAgent', { name: ag.name })} size="sm" onClick={() => navigate('/agents/' + encodeURIComponent(ag.name))} />
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -363,7 +365,7 @@ export default function Overview() {
                   )}
                   <div className="flex flex-col">
                     {channels.map((ch) => (
-                      <div key={ch.index} className="flex h-8 min-w-0 items-center gap-2">
+                      <div key={ch.index} className="flex min-h-8 min-w-0 items-center gap-2">
                         <Chip>{ch.type}</Chip>
                         <span className="min-w-0 max-w-[45%] truncate text-base font-semibold">{ch.name}</span>
                         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">

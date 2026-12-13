@@ -38,8 +38,8 @@ const ACTION_TONE: Record<string, Tone> = { allow: 'success', review: 'warning',
 function Row({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <div className={`flex min-w-0 items-baseline gap-3 ${className ?? ''}`}>
-      <span className="w-[76px] shrink-0 text-xs font-semibold text-faint">{label}</span>
-      <div className="min-w-0 flex-1 text-xs text-muted">{children}</div>
+      <span className="w-[6.5rem] shrink-0 truncate text-xs font-semibold text-faint" title={label}>{label}</span>
+      <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs text-muted">{children}</div>
     </div>
   )
 }
@@ -267,7 +267,7 @@ export default function Safety() {
               const inUse = profileInUse(p)
               return (
                 <div key={p.name} className="border-t border-line/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-base font-semibold">{p.name}</span>
                     <Chip tone="accent">{t('safety.filterCount', { n: filters.length })}</Chip>
                     <LiveChip live={p.live} />
@@ -327,9 +327,9 @@ export default function Safety() {
               const inUse = usedBy.length > 0
               return (
                 <div key={c.name} className="border-t border-line/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-base font-semibold">{c.name}</span>
-                    <Chip tone="accent" title={t('safety.row.model')}>
+                    <Chip tone="accent" className="shrink" title={t('safety.row.model')}>
                       {c.model}
                     </Chip>
                     <Chip tone={mode === 'shadow' ? 'warning' : 'success'}>{modeLabel(mode)}</Chip>
@@ -395,10 +395,10 @@ export default function Safety() {
               const inUse = usedBy.length > 0
               return (
                 <div key={sf.name} className="border-t border-line/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-base font-semibold">{sf.name}</span>
                     <Chip tone={onError === 'block' ? 'warning' : 'neutral'}>{failActionLabel(onError)}</Chip>
-                    {sf.file && <Chip>{sf.file}</Chip>}
+                    {sf.file && <Chip className="shrink">{sf.file}</Chip>}
                     <LiveChip live={sf.live} />
                     <div className="flex-1" />
                     <IconButton icon={Pencil} label={t('safety.editWhat', { name: sf.name })} onClick={() => open({ kind: 'script_filter', existing: sf })} />

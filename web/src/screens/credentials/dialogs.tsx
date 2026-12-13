@@ -93,8 +93,8 @@ export function CredentialEditor({
       )}
       <div className="flex flex-col gap-4">
         {!virtualCell && (
-          <div className="flex items-center gap-2 text-xs text-muted">
-            <span>{t('credentials.bucket')}</span>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="shrink-0">{t('credentials.bucket')}</span>
             <Chip tone={bucket === '' ? 'neutral' : 'accent'}>{bucketPhrase(bucket)}</Chip>
           </div>
         )}

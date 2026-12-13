@@ -62,7 +62,7 @@ export default function Logs() {
         </>
       }
     >
-      <div className="mb-2 flex shrink-0 items-center gap-2">
+      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2">
         <SearchBox
           value={filter}
           onChange={(q) => {
@@ -71,7 +71,7 @@ export default function Logs() {
             refresh()
           }}
           placeholder={t('logs.filterPlaceholder')}
-          className="min-w-0 flex-1"
+          className="min-w-[10rem] flex-1"
         />
         <Select
           aria-label={t('logs.levelFloor')}
@@ -82,9 +82,9 @@ export default function Logs() {
             refresh()
           }}
           options={LEVEL_FLOORS.map((f) => ({ value: f.value, label: t(f.labelKey) }))}
-          className="w-[190px] shrink-0"
+          className="w-[12rem] max-w-full shrink-0"
         />
-        <Button icon={buffer.paused ? Play : Pause} onClick={togglePause} className="min-w-[92px] tabular-nums">
+        <Button icon={buffer.paused ? Play : Pause} onClick={togglePause} className="min-w-[5.75rem] tabular-nums">
           {buffer.paused ? (buffer.pending > 0 ? t('logs.resumePending', { n: buffer.pending }) : t('logs.resume')) : t('logs.pause')}
         </Button>
         <Button

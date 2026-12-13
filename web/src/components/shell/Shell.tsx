@@ -115,7 +115,7 @@ function ConnectionMenu() {
         <ChevronDown className="size-3.5 shrink-0 text-faint" />
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-80 animate-pop-in rounded-card border border-line bg-float p-1 shadow-float">
+        <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-40 w-80 max-w-[calc(100vw-1rem)] animate-pop-in rounded-card border border-line bg-float p-1 shadow-float">
           <div className="px-2 pb-1 pt-1.5 text-xs font-medium text-faint">{t('shell.connections')}</div>
           {profiles.length === 0 && <div className="px-2 py-1.5 text-xs text-muted">{t('shell.noConnections')}</div>}
           {profiles.map((p) => (
@@ -146,10 +146,10 @@ function ConnectionMenu() {
               })
             }}
           >
-            <Plus className="size-4 text-muted" /> {t('shell.useAnotherConnection')}
+            <Plus className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.useAnotherConnection')}</span>
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/settings') }}>
-            <Settings className="size-4 text-muted" /> {t('shell.connectionSettings')}
+            <Settings className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.connectionSettings')}</span>
           </button>
           <button
             type="button"
@@ -162,7 +162,7 @@ function ConnectionMenu() {
               })
             }}
           >
-            <Lock className="size-4 text-muted" /> {t('shell.lockForgetToken')}
+            <Lock className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.lockForgetToken')}</span>
           </button>
         </div>
       )}
@@ -189,7 +189,7 @@ function TopBar() {
   const drag = useWindowDrag()
   return (
     <header className="shrink-0 border-b border-line bg-float" {...drag}>
-      <div className={cx('flex h-11 items-center gap-2 pl-2.5', frameless ? 'pr-0' : 'pr-3')}>
+      <div className={cx('flex h-11 min-w-0 items-center gap-2 overflow-hidden pl-2.5', frameless ? 'pr-0' : 'pr-3')}>
         <button
           type="button"
           onClick={toggleRail}
@@ -222,18 +222,18 @@ function TopBar() {
         <button
           type="button"
           onClick={() => setPalette(true)}
-          className="hidden h-[1.875rem] w-64 items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left hover:border-faint md:flex"
+          className="hidden h-[1.875rem] w-44 min-w-0 shrink items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left hover:border-faint md:flex lg:w-64"
         >
           <Search className="size-3.5 shrink-0 text-faint" />
           <span className="min-w-0 flex-1 truncate text-base text-faint">{t('shell.goToHint')}</span>
           <Kbd>{MOD}+K</Kbd>
         </button>
         {desktop && updateStatus?.update_available && updateStatus.latest_version && updateStatus.latest_version !== dismissedVersion && (
-          <div className="hidden h-[1.875rem] items-center overflow-hidden rounded-ctl border border-accent/40 bg-tone-accent text-xs font-medium text-accent transition hover:border-accent sm:inline-flex">
+          <div className="hidden h-[1.875rem] min-w-0 max-w-44 items-center overflow-hidden rounded-ctl border border-accent/40 bg-tone-accent text-xs font-medium text-accent transition hover:border-accent sm:inline-flex">
             <button
               type="button"
               onClick={() => navigate('/settings')}
-              className="inline-flex h-full items-center gap-1.5 pl-2.5 pr-1.5 hover:bg-hover/40"
+              className="inline-flex h-full min-w-0 items-center gap-1.5 pl-2.5 pr-1.5 hover:bg-hover/40"
               title={t('shell.updateAvailable', { version: updateStatus.latest_version })}
             >
               <ArrowUpCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
@@ -278,7 +278,7 @@ function TopBar() {
             )}
           </div>
         )}
-        <div className="flex items-center">
+        <div className="flex shrink-0 items-center">
           <IconButton icon={BookOpen} label={t('shell.withShortcut', { label: t('nav.docs'), key: 'F1' })} onClick={() => navigate('/docs')} />
           <IconButton icon={Keyboard} label={t('shell.withShortcut', { label: t('shell.shortcuts'), key: '?' })} onClick={() => setShortcuts(true)} />
           <IconButton icon={mode === 'light' ? Moon : Sun} label={t('shell.toggleTheme')} onClick={toggleTheme} />
@@ -388,8 +388,8 @@ function StatusBar() {
     facts.push(t('shell.uptime', { duration: humanDuration(st.uptime_s) }), t('shell.sessions', { busy: st.sessions_active, idle: st.sessions_idle }))
   }
   return (
-    <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-line bg-float px-3 text-xs text-faint">
-      <span className={cx('inline-flex items-center gap-1.5', online ? 'text-success' : 'text-danger')}>
+    <footer className="flex h-6 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-float px-3 text-xs text-faint">
+      <span className={cx('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap', online ? 'text-success' : 'text-danger')}>
         <Dot tone={online ? 'success' : 'danger'} className="!size-1.5" />
         {online ? t('common.connected') : t('common.offline')}
       </span>
@@ -398,7 +398,7 @@ function StatusBar() {
           type="button"
           onClick={() => void retry()}
           disabled={retrying}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-hover disabled:opacity-50"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-hover disabled:opacity-50"
         >
           <RotateCw className={cx('size-3', retrying && 'animate-spin')} />
           {t('shell.retryConnection')}
@@ -420,10 +420,10 @@ export function Shell({ children }: { children: ReactNode }) {
       <TopBar />
       {cloudSession && !embedded && cloudSession.scope === 'cell_inspect' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-tone-warning px-3 py-1.5 text-xs text-warning">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <ShieldAlert className="size-3.5 shrink-0" />
             <span className="font-medium">{t('shell.adminInspection')}</span>
-            <span className="font-mono">{t('shell.cell', { id: cloudSession.cellId })}</span>
+            <span className="min-w-0 break-all font-mono">{t('shell.cell', { id: cloudSession.cellId })}</span>
           </div>
           <a href="/admin/cells" className="font-medium underline hover:opacity-80">
             {t('shell.backToVirtualCells')}

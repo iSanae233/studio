@@ -26,7 +26,7 @@ export function LanguageSection() {
                 lang={l.id}
                 onClick={() => setLang(l.id)}
                 className={cx(
-                  'inline-flex h-[30px] items-center gap-1.5 rounded-ctl border px-3 text-base transition-colors duration-100',
+                  'inline-flex h-[1.875rem] items-center gap-1.5 rounded-ctl border px-3 text-base transition-colors duration-100',
                   active ? 'border-accent bg-accent-dim/40 font-semibold text-text' : 'border-line bg-surface2 text-text hover:border-faint hover:bg-hover',
                 )}
               >

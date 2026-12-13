@@ -158,7 +158,7 @@ export default function Credentials() {
             <>
               <Select
                 mono
-                className="w-64"
+                className="w-64 max-w-full"
                 aria-label={t('credentials.bucket')}
                 value={bucket}
                 onChange={selectBucket}
@@ -185,7 +185,7 @@ export default function Credentials() {
         list &&
         (enabled ? (
           <>
-            {!isVirtualCell && <span>{bucketPhrase(list.bucket)}</span>}
+            {!isVirtualCell && <span className="min-w-0 break-all">{bucketPhrase(list.bucket)}</span>}
             <span>{t('credentials.writeOnlyValues')}</span>
             <span>{t('credentials.savesLive')}</span>
           </>

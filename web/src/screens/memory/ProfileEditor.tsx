@@ -66,18 +66,18 @@ export function ProfileEditor({
         <Field label={t('memory.profile.stores')} hint={t('memory.profile.storesHint')}>
           <div className="flex flex-col gap-2">
             {form.stores.length > 0 && (
-              <div className="hidden grid-cols-[1fr_1fr_1fr_90px_80px_28px] gap-2 px-2.5 text-xs font-medium text-faint sm:grid" aria-hidden>
-                <span>{t('memory.col.store')}</span>
-                <span>{t('memory.col.backend')}</span>
-                <span>{t('memory.col.table')}</span>
-                <span>{t('memory.col.retention')}</span>
-                <span>{t('memory.col.window')}</span>
+              <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,5.5rem)_minmax(0,5rem)_auto] gap-2 px-2.5 text-xs font-medium text-faint sm:grid" aria-hidden>
+                <span className="truncate">{t('memory.col.store')}</span>
+                <span className="truncate">{t('memory.col.backend')}</span>
+                <span className="truncate">{t('memory.col.table')}</span>
+                <span className="truncate">{t('memory.col.retention')}</span>
+                <span className="truncate">{t('memory.col.window')}</span>
                 <span />
               </div>
             )}
             {form.stores.map((s, i) => (
               <div key={i} className="rounded-ctl border border-line bg-bg p-2.5">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_90px_80px_28px]">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,5.5rem)_minmax(0,5rem)_auto]">
                   <Input mono value={s.name} onChange={(e) => setStore(i, { name: e.target.value })} placeholder={t('memory.col.store')} aria-label={t('memory.store.nameAria')} />
                   <Select mono value={s.backend} onChange={(v) => setStore(i, { backend: v })} placeholder={t('memory.store.backendPick')} options={backends} aria-label={t('memory.store.backendAria')} />
                   <Input mono value={s.table} onChange={(e) => setStore(i, { table: e.target.value })} placeholder={t('memory.col.table')} aria-label={t('memory.store.tableAria')} />
@@ -109,7 +109,7 @@ export function ProfileEditor({
                     />
                   ))}
                   <Select
-                    className="w-[170px]"
+                    className="w-[11rem] max-w-full"
                     value={s.scope}
                     onChange={(v) => setStore(i, { scope: v })}
                     options={STORE_SCOPES.map((o) => ({ value: o.value, label: t(o.labelKey) }))}

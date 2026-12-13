@@ -24,8 +24,8 @@ type Editor = { kind: 'profile'; existing: MemoryProfile | null } | { kind: 'bac
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-baseline gap-3">
-      <span className="w-[76px] shrink-0 text-xs font-semibold text-faint">{label}</span>
-      <div className="min-w-0 flex-1 text-xs text-muted">{children}</div>
+      <span className="w-[6.5rem] shrink-0 truncate text-xs font-semibold text-faint" title={label}>{label}</span>
+      <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-xs text-muted">{children}</div>
     </div>
   )
 }
@@ -197,7 +197,7 @@ export default function Memory() {
               const inUse = profileInUse(p)
               return (
                 <div key={p.name} className="border-t border-line/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-base font-semibold">{p.name}</span>
                     <Chip tone="accent">{t('memory.storeCount', { n: (p.stores ?? []).length })}</Chip>
                     {p.recall && <Chip>{p.recall}</Chip>}
@@ -249,7 +249,7 @@ export default function Memory() {
               const inUse = backendInUse(b, builtin)
               return (
                 <div key={b.name} className="border-t border-line/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate font-mono text-base font-semibold">{b.name}</span>
                     <Chip tone="accent">{b.provider}</Chip>
                     {b.implicit ? <Chip title={t('memory.builtinChipTitle')}>{t('memory.builtinChip')}</Chip> : <LiveChip live={b.live} />}
@@ -280,7 +280,7 @@ export default function Memory() {
                   </div>
                   <div className="mt-1.5 flex flex-col gap-1">
                     <Row label={t('memory.row.target')}>
-                      <span className="font-mono">{backendTarget(b)}</span>
+                      <span className="break-all font-mono">{backendTarget(b)}</span>
                     </Row>
                     {b.dim ? (
                       <Row label={t('memory.row.dimensions')}>

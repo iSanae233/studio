@@ -74,6 +74,7 @@ export function CapabilitiesPicker({
                   <Checkbox
                     key={cap}
                     mono
+                    wrap
                     checked={activeSet.has(cap)}
                     onChange={(checked) => onChange(toggleCapability(labels, selected, defaults, cap, checked))}
                     hint={capabilityHint(cap)}

@@ -117,7 +117,7 @@ export function UpdatesSection() {
         {status?.update_available && status.release_notes && (
           <div className="rounded-ctl border border-line bg-bg/60 p-2.5">
             <div className="mb-1 text-xs font-semibold text-faint">{t('settings.updateNotes')}</div>
-            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-muted">
+            <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-relaxed text-muted">
               {status.release_notes}
             </pre>
           </div>

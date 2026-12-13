@@ -152,10 +152,10 @@ export default function Usage() {
         render: (l) => <span title={String(l.cost_micro_usd)}>{humanUSD(l.cost_micro_usd)}</span>,
       })
     }
-    cols.push(num('calls', 64), {
+    cols.push(num('calls', 76), {
       key: 'failed',
       title: t('usage.col.failed'),
-      width: 64,
+      width: 76,
       align: 'right',
       mono: true,
       render: (l) => <span className={l.failed > 0 ? 'text-danger' : undefined}>{humanCount(l.failed)}</span>,
@@ -182,7 +182,7 @@ export default function Usage() {
       actions={
         <>
           <IconButton icon={ChevronLeft} label={t('usage.prevDay')} onClick={() => setDay(shiftDay(day, -1))} />
-          <div className="w-[140px]">
+          <div className="w-[9.5rem] max-w-full">
             <Input type="date" mono aria-label={t('usage.day')} title={t('usage.day')} value={day} max={maxDay} onChange={(e) => pick(e.target.value)} />
           </div>
           <IconButton icon={ChevronRight} label={t('usage.nextDay')} disabled={day >= maxDay} onClick={() => pick(shiftDay(day, 1))} />

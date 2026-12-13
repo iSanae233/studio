@@ -308,17 +308,17 @@ export default function Events() {
                             {hasMessage(`events.outcome.${ev.outcome}`) ? t(`events.outcome.${ev.outcome}`) : ev.outcome}
                           </StatusChip>
                           {ev.channel && <Chip tone="accent">{ev.channel}</Chip>}
-                          {ev.agent && <span className="font-mono text-xs text-text">{ev.agent}</span>}
-                          {ev.chat && <span className="font-mono text-xs text-muted">{ev.chat}</span>}
-                          <span className="ml-auto font-mono text-xs text-faint tabular-nums">{formatTs(ev.ts)}</span>
+                          {ev.agent && <span className="min-w-0 max-w-full truncate font-mono text-xs text-text" title={ev.agent}>{ev.agent}</span>}
+                          {ev.chat && <span className="min-w-0 max-w-full truncate font-mono text-xs text-muted" title={ev.chat}>{ev.chat}</span>}
+                          <span className="ml-auto shrink-0 font-mono text-xs text-faint tabular-nums">{formatTs(ev.ts)}</span>
                         </div>
                         <div className="mt-1 truncate text-sm text-text">{eventReasonText(ev)}</div>
                         <div className="mt-1 flex flex-wrap items-center gap-3 font-mono text-xs text-faint">
-                          <span>{hasMessage(`events.direction.${ev.direction}`) ? t(`events.direction.${ev.direction}`) : ev.direction}</span>
-                          {ev.status && <span>{ev.status}</span>}
-                          {ev.sender && <span>{ev.sender}</span>}
+                          <span className="shrink-0">{hasMessage(`events.direction.${ev.direction}`) ? t(`events.direction.${ev.direction}`) : ev.direction}</span>
+                          {ev.status && <span className="min-w-0 max-w-full truncate" title={ev.status}>{ev.status}</span>}
+                          {ev.sender && <span className="min-w-0 max-w-full truncate" title={ev.sender}>{ev.sender}</span>}
                           {ev.has_trace && (
-                            <span className="inline-flex items-center gap-1 text-accent">
+                            <span className="inline-flex shrink-0 items-center gap-1 text-accent">
                               <Radio className="size-3" />
                               {t('events.hasTrace')}
                             </span>
@@ -332,10 +332,10 @@ export default function Events() {
             </Panel>
 
             <Panel flush className="flex min-h-0 flex-col overflow-hidden lg:col-span-5">
-              <div className="flex items-center justify-between border-b border-line px-3 py-2 text-xs font-semibold text-faint">
-                <span>{t('events.inspectorHeading')}</span>
+              <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2 text-xs font-semibold text-faint">
+                <span className="shrink-0">{t('events.inspectorHeading')}</span>
                 {selected?.session_id && (
-                  <span className="truncate pl-2 font-mono text-xs text-muted" title={selected.session_id}>
+                  <span className="min-w-0 truncate pl-2 font-mono text-xs text-muted" title={selected.session_id}>
                     {selected.session_id}
                   </span>
                 )}
@@ -355,21 +355,21 @@ export default function Events() {
                         <span className="ml-auto font-mono text-faint">{formatTs(selected.ts)}</span>
                       </div>
                       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
-                        <div>
-                          <dt className="text-faint">{t('events.detail.agent')}</dt>
-                          <dd className="font-mono text-text">{selected.agent || '—'}</dd>
+                        <div className="min-w-0">
+                          <dt className="truncate text-faint">{t('events.detail.agent')}</dt>
+                          <dd className="break-all font-mono text-text" title={selected.agent || undefined}>{selected.agent || '—'}</dd>
                         </div>
-                        <div>
-                          <dt className="text-faint">{t('events.detail.chat')}</dt>
-                          <dd className="font-mono text-text">{selected.chat || '—'}</dd>
+                        <div className="min-w-0">
+                          <dt className="truncate text-faint">{t('events.detail.chat')}</dt>
+                          <dd className="break-all font-mono text-text" title={selected.chat || undefined}>{selected.chat || '—'}</dd>
                         </div>
-                        <div>
-                          <dt className="text-faint">{t('events.detail.sender')}</dt>
-                          <dd className="font-mono text-text">{selected.sender || '—'}</dd>
+                        <div className="min-w-0">
+                          <dt className="truncate text-faint">{t('events.detail.sender')}</dt>
+                          <dd className="break-all font-mono text-text" title={selected.sender || undefined}>{selected.sender || '—'}</dd>
                         </div>
-                        <div>
-                          <dt className="text-faint">{t('events.detail.direction')}</dt>
-                          <dd className="font-mono text-text">
+                        <div className="min-w-0">
+                          <dt className="truncate text-faint">{t('events.detail.direction')}</dt>
+                          <dd className="break-all font-mono text-text">
                             {selected.direction
                               ? (hasMessage(`events.direction.${selected.direction}`) ? t(`events.direction.${selected.direction}`) : selected.direction)
                               : '—'}
@@ -379,7 +379,7 @@ export default function Events() {
                       {(selected.text || selected.err || (selected.text_bytes ?? 0) > 0) && (
                         <div className="mt-2 border-t border-line/60 pt-2">
                           <div className="text-faint">{t('events.detail.payload')}</div>
-                          <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-text">
+                          <pre className="mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs text-text">
                             {eventReasonText(selected)}
                           </pre>
                         </div>
@@ -449,7 +449,7 @@ export default function Events() {
                                 {(ev.err || ev.text) && (
                                   <div
                                     className={cx(
-                                      'mt-1 whitespace-pre-wrap break-words font-mono text-xs',
+                                      'mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs',
                                       ev.err ? 'text-danger' : 'text-muted',
                                     )}
                                   >

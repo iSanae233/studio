@@ -23,7 +23,7 @@ export function EditorFrame({
           <h3 className="min-w-0 flex-1 truncate text-md font-semibold leading-tight">{title}</h3>
           {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
         </div>
-        <p className="mt-0.5 text-xs leading-snug text-muted">{hint}</p>
+        <p className="mt-0.5 min-w-0 break-words text-xs leading-snug text-muted">{hint}</p>
       </header>
       <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">{children}</div>
       {footer}

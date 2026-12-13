@@ -27,7 +27,7 @@ function PalettePreview({ palette, theme }: { palette: Palette; theme: 'light' |
         <span className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface p-2">
           <span className="text-xs font-semibold leading-none text-text">assistant</span>
           <span className="font-mono text-xs leading-none text-muted">loops/chat.ts</span>
-          <span className="mt-0.5 flex items-center gap-1">
+          <span className="mt-0.5 flex flex-wrap items-center gap-1">
             <span className="rounded bg-accent px-1.5 text-xs font-semibold leading-4 text-on-primary">{t('common.apply')}</span>
             <span className="rounded bg-tone-accent px-1.5 font-mono text-xs leading-4 text-accent">llm.chat</span>
             <span className="rounded bg-tone-success px-1.5 font-mono text-xs leading-4 text-success">{t('settings.previewLive')}</span>
@@ -92,7 +92,7 @@ export function AppearanceSection() {
                   )}
                 >
                   <PalettePreview palette={p.id} theme={shown} />
-                  <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="truncate text-base font-semibold text-text">{p.title}</span>
                     <Swatches palette={p.id} theme={shown} />
                     <span className="flex-1" />

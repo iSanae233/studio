@@ -26,9 +26,9 @@ function ConfirmDialog({ opts, resolve }: { opts: ConfirmOptions; resolve: (ok: 
         </>
       }
     >
-      <div className="whitespace-pre-wrap text-base leading-relaxed">{opts.message}</div>
+      <div className="whitespace-pre-wrap break-words text-base leading-relaxed">{opts.message}</div>
       {opts.typeToConfirm !== undefined && (
-        <Field label={tr('common.typeToConfirm', { text: opts.typeToConfirm }, { code: (c) => <code className="text-text">{c}</code> })} className="mt-4">
+        <Field label={tr('common.typeToConfirm', { text: opts.typeToConfirm }, { code: (c) => <code className="break-all text-text">{c}</code> })} className="mt-4">
           <Input
             mono
             autoFocus
@@ -137,7 +137,7 @@ export function Overlays() {
             </Button>
           }
         >
-          <div className="whitespace-pre-wrap text-base leading-relaxed">{dialog.opts.message}</div>
+          <div className="whitespace-pre-wrap break-words text-base leading-relaxed">{dialog.opts.message}</div>
         </Modal>
       )}
       <div
@@ -151,7 +151,7 @@ export function Overlays() {
             type="button"
             onClick={() => dismiss(item.id)}
             className={cx(
-              'pointer-events-auto max-w-full animate-pop-in rounded-ctl border border-line px-3 py-2 text-left text-xs shadow-float',
+              'pointer-events-auto max-w-full break-words animate-pop-in rounded-ctl border border-line px-3 py-2 text-left text-xs shadow-float',
               toneBg(item.tone),
               item.tone === 'neutral' ? 'text-text' : toneText(item.tone),
             )}

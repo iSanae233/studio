@@ -1097,12 +1097,13 @@ export default function Projects() {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Workbench Header */}
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <FolderKanban className="size-4 text-accent" />
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5">
+        <FolderKanban className="size-4 shrink-0 text-accent" />
         <Select
           value={selectedProject}
           onChange={selectProject}
           options={projectOptions}
+          className="min-w-0 max-w-56"
         />
         <Button size="sm" icon={Plus} onClick={() => setNewProjOpen(true)}>
           {t('projects.newProject')}

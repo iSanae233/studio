@@ -197,10 +197,10 @@ export default function Limits() {
         <button
           type="button"
           onClick={() => navigate('/access/users/' + encodeURIComponent(u.user_id))}
-          className="flex min-w-0 flex-col text-left hover:text-accent"
+          className="flex w-full min-w-0 max-w-full flex-col text-left hover:text-accent"
         >
-          <span className="truncate font-medium text-text">{u.display_name || u.email || u.user_id}</span>
-          <span className="truncate font-mono text-xs text-faint">{u.user_id}</span>
+          <span className="truncate font-medium text-text" title={u.display_name || u.email || u.user_id}>{u.display_name || u.email || u.user_id}</span>
+          <span className="truncate font-mono text-xs text-faint" title={u.user_id}>{u.user_id}</span>
         </button>
       ),
     },
@@ -323,7 +323,7 @@ export default function Limits() {
           <div className="divide-y divide-line/70">
             {presetRows.map((row) => (
               <div key={row.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-                <span className="w-40 shrink-0 text-xs font-semibold text-muted">{row.label}</span>
+                <span className="w-40 min-w-0 shrink-0 truncate text-xs font-semibold text-muted" title={row.label}>{row.label}</span>
                 <div className="min-w-0 flex-1">
                   {row.items.length === 0 ? (
                     <span className="font-mono text-xs text-faint">{t('limits.emptyNone')}</span>
@@ -357,10 +357,10 @@ export default function Limits() {
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                 {runtimeLimitGroups.map((g) => (
                   <Panel key={g.name} className="flex flex-col gap-1.5">
-                    <div className="font-mono text-xs font-semibold text-accent">{g.name}</div>
+                    <div className="truncate font-mono text-xs font-semibold text-accent" title={g.name}>{g.name}</div>
                     <div className="flex flex-wrap gap-1.5">
                       {g.entries.map((e) => (
-                        <Chip key={e.key}>
+                        <Chip key={e.key} title={`${e.key}: ${e.value}`}>
                           <span className="text-faint">{e.key}:</span> {e.value}
                         </Chip>
                       ))}

@@ -40,7 +40,7 @@ function CheckGrid({
   onToggle: (label: string, checked: boolean) => void
 }) {
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+    <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
       {labels.map((label) => (
         <Checkbox
           key={label}
@@ -59,7 +59,7 @@ function ManageLink({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+      className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-accent hover:underline"
     >
       <span>{t('builder.managePreset')}</span>
       <ExternalLink className="size-3" />
@@ -181,7 +181,7 @@ export function ConfigTab({
             <div className="flex flex-wrap items-center gap-2">
               <FileCode2 className="size-4 shrink-0 text-accent" />
               <span className="text-sm font-semibold text-text">{t('builder.loopSourceTitle')}</span>
-              <span className="truncate font-mono text-xs text-muted">{loopSummary.path}</span>
+              <span className="min-w-0 max-w-full truncate font-mono text-xs text-muted" title={loopSummary.path}>{loopSummary.path}</span>
               {loopSummary.fileCount > 1 && (
                 <Chip tone="accent">{t('builder.loopSourceFileCount', { n: loopSummary.fileCount })}</Chip>
               )}
@@ -205,7 +205,7 @@ export function ConfigTab({
       )}
 
       <Section title={t('builder.identity')} subtitle={t('builder.identitySubtitle')}>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t('common.name')} error={nameBad ? t(NAME_INVALID) : undefined}>
             <Input
               mono
@@ -237,10 +237,10 @@ export function ConfigTab({
       </Section>
 
       <Section title={t('builder.presetsSection')} subtitle={t('builder.presetsSubtitle')}>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field
             label={
-              <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span>{t('builder.model')}</span>
                 {(onNavigate || onConfigureModel) && <ManageLink onClick={() => goTo('/configuration/models')} />}
               </span>
@@ -250,7 +250,7 @@ export function ConfigTab({
           </Field>
           <Field
             label={
-              <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span>{t('builder.memoryProfile')}</span>
                 {onNavigate && <ManageLink onClick={() => goTo('/configuration/memory')} />}
               </span>
@@ -262,7 +262,7 @@ export function ConfigTab({
           </Field>
           <Field
             label={
-              <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span>{t('builder.safetyProfile')}</span>
                 {onNavigate && <ManageLink onClick={() => goTo('/configuration/safety')} />}
               </span>
@@ -277,7 +277,7 @@ export function ConfigTab({
           </Field>
           <Field
             label={
-              <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span>{t('builder.netProfile')}</span>
                 {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
               </span>
@@ -289,7 +289,7 @@ export function ConfigTab({
             <>
               <Field
                 label={
-                  <span className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span>{t('builder.shellProfile')}</span>
                     {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
                   </span>
@@ -304,7 +304,7 @@ export function ConfigTab({
               </Field>
               <Field
                 label={
-                  <span className="flex items-center justify-between gap-2">
+                  <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span>{t('builder.sshProfile')}</span>
                     {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
                   </span>
@@ -488,7 +488,7 @@ export function ConfigTab({
             </Field>
             <Field
               label={
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                   <span>{t('builder.credentials')}</span>
                   {onNavigate && <ManageLink onClick={() => goTo('/configuration/credentials')} />}
                 </span>

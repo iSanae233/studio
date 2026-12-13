@@ -6,22 +6,22 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { ArrowDown } from 'lucide-react'
 import { cx } from '@/components/ui'
 import { t } from '@/i18n'
+import { useAppearance } from '@/state/appearance'
 import type { LogBuffer, LogLine } from './buffer'
 
-const ROW = 20
 const OVERSCAN = 12
 
 const LEVEL_TEXT = ['text-faint', 'text-faint', 'text-text', 'text-warning', 'text-danger']
 const LEVEL_BAR = ['bg-transparent', 'bg-transparent', 'bg-transparent', 'bg-warning', 'bg-danger']
 
-const Row = memo(function Row({ line, onCopy }: { line: LogLine; onCopy: (text: string) => void }) {
+const Row = memo(function Row({ line, rowHeight, onCopy }: { line: LogLine; rowHeight: number; onCopy: (text: string) => void }) {
   return (
     <button
       type="button"
       onClick={() => onCopy(line.text)}
       title={line.text}
-      style={{ height: ROW }}
-      className={cx('flex w-full items-stretch text-left font-mono text-sm leading-5 hover:bg-hover focus-visible:bg-hover', LEVEL_TEXT[line.level])}
+      style={{ height: rowHeight, lineHeight: `${rowHeight}px` }}
+      className={cx('flex w-full items-stretch text-left font-mono text-sm hover:bg-hover focus-visible:bg-hover', LEVEL_TEXT[line.level])}
     >
       <span className={cx('w-[3px] shrink-0', LEVEL_BAR[line.level])} />
       <span className="min-w-0 flex-1 truncate whitespace-pre pl-2 pr-3">{line.text}</span>
@@ -42,6 +42,8 @@ export function LogList({
   /** Shown in place of the rows when there are none. */
   empty: string
 }) {
+  const scale = useAppearance((s) => s.scale)
+  const rowHeight = Math.round(20 * (scale / 100))
   const scroller = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState(0)
   const [top, setTop] = useState(0)
@@ -72,8 +74,8 @@ export function LogList({
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4
     follow.current = atBottom
     setFollowing(atBottom)
-    setTop(Math.floor(el.scrollTop / ROW))
-  }, [])
+    setTop(Math.floor(el.scrollTop / rowHeight))
+  }, [rowHeight])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -85,15 +87,15 @@ export function LogList({
       if (dropped > 0) {
         // The buffer rolled over above a reader who scrolled up: move with the
         // lines so the ones being read stay where they are.
-        el.scrollTop = Math.max(0, el.scrollTop - dropped * ROW)
-        setTop(Math.floor(el.scrollTop / ROW))
+        el.scrollTop = Math.max(0, el.scrollTop - dropped * rowHeight)
       }
+      setTop(Math.floor(el.scrollTop / rowHeight))
       if (el.scrollHeight - el.scrollTop - el.clientHeight < 4) {
         follow.current = true
         setFollowing(true)
       }
     }
-  }, [buffer, version, viewport])
+  }, [buffer, version, viewport, rowHeight])
 
   const jump = () => {
     const el = scroller.current
@@ -103,7 +105,7 @@ export function LogList({
     el.scrollTop = el.scrollHeight
   }
 
-  const count = Math.ceil(viewport / ROW) + 1
+  const count = Math.ceil(viewport / rowHeight) + 1
   const last = Math.max(0, n - count)
   // While following, the window is taken from the end rather than from the
   // scroll offset, which is only corrected after this render.
@@ -114,10 +116,10 @@ export function LogList({
   return (
     <div className="relative min-h-0 flex-1">
       <div ref={scroller} onScroll={onScroll} role="log" aria-live="off" aria-label={t('logs.runtimeLog')} className="absolute inset-0 overflow-x-hidden overflow-y-auto">
-        <div className="relative" style={{ height: n * ROW }}>
-          <div className="absolute inset-x-0 top-0" style={{ transform: `translateY(${start * ROW}px)` }}>
+        <div className="relative" style={{ height: n * rowHeight }}>
+          <div className="absolute inset-x-0 top-0" style={{ transform: `translateY(${start * rowHeight}px)` }}>
             {rows.slice(start, end).map((line) => (
-              <Row key={line.seq} line={line} onCopy={onCopy} />
+              <Row key={line.seq} line={line} rowHeight={rowHeight} onCopy={onCopy} />
             ))}
           </div>
         </div>

@@ -487,7 +487,7 @@ export default function Plugins() {
               ) : (
                 <span>{t('plugins.editorHint')}</span>
               )}
-              {activePath && <span className="truncate font-mono text-[11px] text-faint">{activePath}</span>}
+              {activePath && <span className="min-w-0 max-w-full truncate font-mono text-[11px] text-faint" title={activePath}>{activePath}</span>}
             </span>
           }
           actions={
@@ -650,7 +650,7 @@ export default function Plugins() {
                     <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-faint">
                       {t('plugins.builtinsSection')}
                     </div>
-                    <p className="mb-2 text-xs text-muted">
+                    <p className="mb-2 break-words text-xs text-muted">
                       {list.plugin_dir_configured
                         ? t('plugins.builtinsHintConfigured', { dir: list.plugin_dir || './plugins' })
                         : t('plugins.builtinsHintAuto')}
@@ -682,7 +682,7 @@ export default function Plugins() {
                 )}
 
                 <div className={(!isCellMode || (list.builtins?.length ?? 0) > 0) ? 'border-t border-line pt-3' : ''}>
-                  <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold uppercase tracking-wide text-faint">
                       {t('plugins.packagesSection')}
                     </span>
@@ -730,7 +730,7 @@ export default function Plugins() {
                                 if (await copyText(directive)) toast(t('common.copiedWhat', { what: directive }), 'success')
                                 else toast(t('common.copyFailed'), 'danger')
                               }}
-                              className="mt-1 truncate font-mono text-[11px] text-faint hover:text-accent"
+                              className="mt-1 block w-full max-w-full truncate text-left font-mono text-[11px] text-faint hover:text-accent"
                             >
                               {directive}
                             </button>

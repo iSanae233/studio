@@ -639,7 +639,7 @@ function BuilderView({
   // however wide the dock is dragged.
   const toolbar = (
     <header className="shrink-0 border-b border-line pb-2.5 pl-3 pr-5 pt-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <IconButton icon={ArrowLeft} label={t('common.back')} onClick={back} disabled={locked} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em]">
@@ -651,9 +651,9 @@ function BuilderView({
               </span>
             )}
           </h1>
-          <div className="mt-0.5 flex items-center gap-1.5">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
             <Dot tone={status.tone} />
-            <span className={cx('text-xs', toneText(status.tone))}>{status.text}</span>
+            <span className={cx('truncate text-xs', toneText(status.tone))}>{status.text}</span>
           </div>
         </div>
         {busy !== '' && <Spinner />}
@@ -670,7 +670,7 @@ function BuilderView({
             icon={Upload}
             onClick={() => void apply()}
             disabled={locked}
-            className="min-w-[136px]"
+            className="min-w-[8.5rem]"
             menuLabel={t('builder.applyOptions')}
             options={[
               {

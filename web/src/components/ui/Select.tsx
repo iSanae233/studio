@@ -319,7 +319,7 @@ export function Select({
   const displayLabel = selectedOption?.label ?? (value !== '' ? value : (placeholder ?? ''))
 
   return (
-    <div ref={containerRef} className={cx('relative', className)}>
+    <div ref={containerRef} className={cx('relative min-w-0', className)}>
       <button
         ref={triggerRef}
         type="button"
@@ -516,7 +516,7 @@ export function ComboInput({
   )
 
   return (
-    <div ref={containerRef} className={cx('relative', className)}>
+    <div ref={containerRef} className={cx('relative min-w-0', className)}>
       <input
         ref={inputRef}
         spellCheck={false}

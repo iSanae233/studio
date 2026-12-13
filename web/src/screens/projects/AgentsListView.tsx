@@ -5,7 +5,7 @@ import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Panel, SearchBo
 import { t } from '@/i18n'
 import { pathTail } from '@/lib/format'
 
-const GRID = 'grid grid-cols-[minmax(160px,1.1fr)_minmax(120px,1.4fr)_minmax(140px,1fr)_190px_128px] items-center gap-3'
+const GRID = 'grid grid-cols-[minmax(10.5rem,1.1fr)_minmax(8rem,1.4fr)_minmax(9rem,1fr)_minmax(12rem,1fr)_8.25rem] items-center gap-3'
 
 export function AgentsListView({
   rows,
@@ -82,21 +82,21 @@ export function AgentsListView({
             open()
           }
         }}
-        className={`${GRID} min-w-[680px] cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
+        className={`${GRID} min-w-[50rem] cursor-pointer border-b border-line/70 px-3 py-2 last:border-b-0 hover:bg-hover focus-visible:bg-hover`}
       >
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+        <div className="min-w-0 overflow-hidden">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-base font-medium">{row.name}</span>
-            {row.project && <Chip tone="neutral">{row.project}</Chip>}
+            {row.project && <Chip tone="neutral" className="shrink">{row.project}</Chip>}
           </div>
           <div className="truncate text-xs text-muted">{row.model || t('agents.defaultModel')}</div>
         </div>
-        <div className="flex min-w-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             onClick={openLoop}
             title={row.loop}
-            className="truncate font-mono text-sm text-muted hover:text-accent hover:underline"
+            className="min-w-0 truncate font-mono text-sm text-muted hover:text-accent hover:underline"
           >
             {row.loop ? pathTail(row.loop) : t('agents.inMemoryLoop')}
           </button>
@@ -104,10 +104,10 @@ export function AgentsListView({
             <Chip tone="accent">{t('agents.fileCount', { n: row.loop_file_count })}</Chip>
           )}
         </div>
-        <div className="min-w-0">
-          {caps.length === 0 ? <span className="font-mono text-xs text-faint">{t('agents.deploymentDefaults')}</span> : <Chips items={caps} tone="accent" max={3} />}
+        <div className="min-w-0 overflow-hidden">
+          {caps.length === 0 ? <span className="block truncate font-mono text-xs text-faint">{t('agents.deploymentDefaults')}</span> : <Chips items={caps} tone="accent" max={3} />}
         </div>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 overflow-hidden">
           {row.persisted ? <StatusChip tone="success">{t('agents.persisted')}</StatusChip> : <StatusChip tone="warning">{t('agents.runtimeOnly')}</StatusChip>}
           {row.sessions > 0 && (
             <StatusChip tone="accent" pulse>
@@ -199,11 +199,11 @@ export function AgentsListView({
               <>
                 {agents.length > 0 && (
                   <Panel flush className="overflow-x-auto">
-                    <div className={`${GRID} min-w-[680px] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
-                      <span>{t('agents.colAgent')}</span>
-                      <span>{t('agents.colLoop')}</span>
-                      <span>{t('agents.colCapabilities')}</span>
-                      <span>{t('agents.colState')}</span>
+                    <div className={`${GRID} min-w-[50rem] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
+                      <span className="truncate">{t('agents.colAgent')}</span>
+                      <span className="truncate">{t('agents.colLoop')}</span>
+                      <span className="truncate">{t('agents.colCapabilities')}</span>
+                      <span className="truncate">{t('agents.colState')}</span>
                       <span />
                     </div>
                     {agents.map((row) => renderRow(row, false))}
@@ -212,11 +212,11 @@ export function AgentsListView({
                 {spawn.length > 0 && (
                   <Section title={t('agents.spawnTitle')} subtitle={t('agents.spawnSubtitle')}>
                     <Panel flush className="overflow-x-auto">
-                      <div className={`${GRID} min-w-[680px] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
-                        <span>{t('agents.colSpawn')}</span>
-                        <span>{t('agents.colLoop')}</span>
-                        <span>{t('agents.colCapabilities')}</span>
-                        <span>{t('agents.colState')}</span>
+                      <div className={`${GRID} min-w-[50rem] border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
+                        <span className="truncate">{t('agents.colSpawn')}</span>
+                        <span className="truncate">{t('agents.colLoop')}</span>
+                        <span className="truncate">{t('agents.colCapabilities')}</span>
+                        <span className="truncate">{t('agents.colState')}</span>
                         <span />
                       </div>
                       {spawn.map((row) => renderRow(row, true))}

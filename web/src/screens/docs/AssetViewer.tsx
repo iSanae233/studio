@@ -97,7 +97,7 @@ export function AssetViewer({
             placeholder={t('docs.jumpToSymbol')}
             options={symbols.map((s) => ({ value: String(s.line), label: s.label }))}
             mono
-            className="w-[210px]"
+            className="w-[13rem] max-w-full"
             aria-label={t('docs.jumpToSymbol')}
           />
         )}

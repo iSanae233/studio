@@ -65,22 +65,31 @@ export interface MenuPosition {
 export function computeMenuPosition(
   rect: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width'>,
   viewportHeight: number,
+  viewportWidth?: number,
 ): MenuPosition {
   const spaceBelow = viewportHeight - rect.bottom - 8
   const spaceAbove = rect.top - 8
   const openUp = spaceBelow < 220 && spaceAbove > spaceBelow
+  const width =
+    viewportWidth !== undefined
+      ? Math.min(rect.width, Math.max(120, viewportWidth - 16))
+      : rect.width
+  const left =
+    viewportWidth !== undefined
+      ? Math.max(8, Math.min(rect.left, viewportWidth - width - 8))
+      : rect.left
   if (openUp) {
     return {
       bottom: Math.max(8, viewportHeight - rect.top + 4),
-      left: rect.left,
-      width: rect.width,
+      left,
+      width,
       maxHeight: Math.max(120, Math.min(260, spaceAbove)),
     }
   }
   return {
     top: rect.bottom + 4,
-    left: rect.left,
-    width: rect.width,
+    left,
+    width,
     maxHeight: Math.max(120, Math.min(260, spaceBelow)),
   }
 }
@@ -132,7 +141,7 @@ export function MultiSelect({
   const updatePos = useCallback(() => {
     const el = containerRef.current
     if (!el) return
-    setMenuPos(computeMenuPosition(el.getBoundingClientRect(), window.innerHeight))
+    setMenuPos(computeMenuPosition(el.getBoundingClientRect(), window.innerHeight, window.innerWidth))
   }, [])
 
   useLayoutEffect(() => {
@@ -183,7 +192,7 @@ export function MultiSelect({
   }
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className={`relative min-w-0 ${className}`}>
       <div
         onClick={() => {
           if (disabled) return
@@ -205,7 +214,7 @@ export function MultiSelect({
               (mono ? 'font-mono' : '')
             }
           >
-            <span className="truncate">{item}</span>
+            <span className="min-w-0 truncate">{item}</span>
             {!disabled && (
               <button
                 type="button"
@@ -214,7 +223,7 @@ export function MultiSelect({
                   e.stopPropagation()
                   onChange(value.filter((v) => v !== item))
                 }}
-                className="rounded-sm text-muted hover:text-danger"
+                className="shrink-0 rounded-sm text-muted hover:text-danger"
               >
                 <X className="size-3" />
               </button>

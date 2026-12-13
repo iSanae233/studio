@@ -231,7 +231,7 @@ export default function Login() {
                         setMessage(null)
                       }}
                       className={cx(
-                        'flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-ctl border px-2.5 text-left hover:bg-hover',
+                        'flex min-h-[1.875rem] min-w-0 flex-1 items-center gap-2 rounded-ctl border px-2.5 py-1 text-left hover:bg-hover',
                         normalizeURL(url) === p.url ? 'border-accent/60 bg-accent-dim/40' : 'border-line bg-bg',
                       )}
                     >
@@ -370,8 +370,9 @@ export default function Login() {
             {busy ? t('common.cancel') : t('login.connect')}
           </Button>
           {busy && (
-            <div className="flex items-center justify-center gap-2 text-xs text-muted">
-              <Spinner className="size-3.5" /> {step}
+            <div className="flex min-w-0 items-center justify-center gap-2 text-xs text-muted">
+              <Spinner className="size-3.5 shrink-0" />
+              <span className="min-w-0 break-all">{step}</span>
             </div>
           )}
         </form>

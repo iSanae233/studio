@@ -53,7 +53,7 @@ const TraceRow = memo(function TraceRow({
         </span>
         {cost !== '' && <span className="ml-auto shrink-0 pl-2 font-mono text-xs tabular-nums text-muted">{cost}</span>}
       </span>
-      {detail !== '' && <span className="w-full truncate whitespace-pre pl-4 font-mono text-xs text-muted">{detail}</span>}
+      {detail !== '' && <span className="w-full truncate pl-4 font-mono text-xs text-muted">{detail.replace(/\s+/g, ' ')}</span>}
       {ev.err && <span className="w-full whitespace-pre-wrap break-words pl-4 font-mono text-xs text-danger">{ev.err}</span>}
     </button>
   )
@@ -192,8 +192,8 @@ export function TracePane({
 
   const content = (
     <>
-      <header className="flex shrink-0 items-center gap-1.5 border-b border-line py-2 pl-3 pr-2">
-        {!embedded && <h2 className="text-md font-semibold leading-tight">{t('playground.trace')}</h2>}
+      <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line py-2 pl-3 pr-2">
+        {!embedded && <h2 className="shrink-0 text-md font-semibold leading-tight">{t('playground.trace')}</h2>}
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{events !== null && t('playground.traceTokens', { n: traceTokens(events) })}</span>
         {showMap && total > 0 && (
           <Segmented
@@ -207,7 +207,7 @@ export function TracePane({
         )}
         <Select
           aria-label={t('playground.traceFilter')}
-          className="w-[116px] shrink-0"
+          className="w-[7.5rem] max-w-full shrink-0"
           value={filter}
           onChange={(v) => onFilter(v as TraceFilter)}
           options={FILTERS.map((f) => ({ value: f, label: t(FILTER_LABEL_KEY[f]) }))}

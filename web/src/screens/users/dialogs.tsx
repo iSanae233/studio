@@ -253,7 +253,7 @@ export function ImportBundleDialog({ onClose, onImported }: { onClose: () => voi
               setError('')
             }}
           />
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <Button icon={Upload} onClick={() => fileRef.current?.click()} disabled={busy || !!report}>
               {t('users.bundle.chooseFile')}
             </Button>

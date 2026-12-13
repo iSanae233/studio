@@ -35,7 +35,7 @@ export function FindBar({
     <div
       role="search"
       aria-label={t('docs.findInPage')}
-      className="absolute right-6 top-3 z-20 flex items-center gap-1 rounded-card border border-line bg-surface px-2 py-1.5 shadow-lg"
+      className="absolute right-6 top-3 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-1 rounded-card border border-line bg-surface px-2 py-1.5 shadow-lg"
     >
       <input
         ref={inputRef}
@@ -54,7 +54,7 @@ export function FindBar({
         }}
         placeholder={t('docs.findInPage')}
         spellCheck={false}
-        className="h-7 w-48 rounded border border-line bg-bg px-2 text-sm text-text outline-none placeholder:text-faint focus:border-accent"
+        className="h-7 w-48 min-w-0 max-w-full flex-1 rounded border border-line bg-bg px-2 text-sm text-text outline-none placeholder:text-faint focus:border-accent"
       />
       {label !== '' && (
         <span

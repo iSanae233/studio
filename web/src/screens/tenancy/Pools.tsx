@@ -282,7 +282,7 @@ function PoolDetail({
           />
         )}
         <form
-          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_150px_auto] items-center gap-2 border-t border-line/70 px-3 pb-2 pt-3"
+          className="grid grid-cols-1 items-center gap-2 border-t border-line/70 px-3 pb-2 pt-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_10rem_auto]"
           onSubmit={(e) => {
             e.preventDefault()
             if (busy === '') grant()

@@ -81,6 +81,14 @@ function NodeIcon({ kind, className }: { kind: TopologyNodeKind; className?: str
 const MIN_ZOOM = 0.45
 const MAX_ZOOM = 10
 
+function estimatePillWidth(text: string): number {
+  let width = 16
+  for (const ch of text) {
+    width += ch.charCodeAt(0) > 0xff ? 11 : 6.6
+  }
+  return Math.max(48, width)
+}
+
 export function TopologyCanvas({
   graph,
   compact = false,
@@ -440,12 +448,12 @@ export function TopologyCanvas({
                   strokeDasharray={n.source === 'runtime' ? '4 2' : undefined}
                 />
                 <foreignObject x={0} y={0} width={n.w} height={n.h}>
-                  <div className="flex h-full w-full flex-col justify-between px-2.5 py-2 text-left">
-                    <div className="flex min-w-0 items-center gap-1.5">
+                  <div className="flex h-full w-full flex-col justify-between px-[10px] py-[7px] text-left">
+                    <div className="flex min-w-0 items-center gap-[6px]">
                       <NodeIcon
                         kind={n.kind}
                         className={cx(
-                          'size-3.5 shrink-0',
+                          'size-[14px] shrink-0',
                           isErr
                             ? 'text-danger'
                             : isActive
@@ -459,19 +467,19 @@ export function TopologyCanvas({
                                     : 'text-muted',
                         )}
                       />
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-text">
+                      <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-semibold leading-[14px] text-text">
                         {n.label}
                       </span>
                       {n.helperName && onToggleHelper && (
                         n.expanded
-                          ? <ChevronDown className="size-3 shrink-0 text-muted" />
-                          : <ChevronRight className="size-3 shrink-0 text-muted" />
+                          ? <ChevronDown className="size-[12px] shrink-0 text-muted" />
+                          : <ChevronRight className="size-[12px] shrink-0 text-muted" />
                       )}
                       {(n.live.inFlightOps > 0 || n.live.busySessions > 0) && (
-                        <span className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
+                        <span className="size-[8px] shrink-0 animate-pulse rounded-full bg-accent" />
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-1.5 text-[10px] text-muted">
+                    <div className="flex items-center justify-between gap-[6px] text-[10px] leading-[12px] text-muted">
                       <span className="truncate font-mono">{n.subtitle || n.kind}</span>
                       <span className="shrink-0 font-mono tabular-nums">
                         {n.live.errors > 0
@@ -509,7 +517,7 @@ export function TopologyCanvas({
             const badge = badgeParts.join(' · ') || e.label || ''
             if (badge === '' || (compact && !isObserved && !isErr && !isActive && !isHovered)) return null
 
-            const pillW = Math.max(48, badge.length * 6.6 + 16)
+            const pillW = estimatePillWidth(badge)
             return (
               <g key={`lbl:${e.id}`} transform={`translate(${e.labelX}, ${e.labelY})`} opacity={isDim ? 0.15 : 1} className="pointer-events-none">
                 <rect
@@ -542,7 +550,7 @@ export function TopologyCanvas({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line bg-surface/40 px-3 py-1.5 text-xs">
           {selectedNode ? (
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <span className="font-mono font-semibold text-text">{selectedNode.label}</span>
+              <span className="min-w-0 max-w-full break-all font-mono font-semibold text-text">{selectedNode.label}</span>
               <Chip>{selectedNode.subtitle || selectedNode.kind}</Chip>
               {selectedNode.detail && selectedNode.detail !== selectedNode.label && (
                 <code className="max-w-[320px] truncate rounded bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted">

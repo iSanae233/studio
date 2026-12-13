@@ -185,6 +185,7 @@ export function TopologyView({
             value={selectedCandidate?.value ?? ''}
             onChange={setLoopTarget}
             options={allLoopCandidates.map((c) => ({ value: c.value, label: c.label }))}
+            className="w-48 max-w-full min-w-0"
           />
         )}
         <Segmented

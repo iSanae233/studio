@@ -162,7 +162,7 @@ export function Explorer({
 
     return (
       <div key={key}>
-        <div className="group flex h-7 items-center gap-1 px-2 hover:bg-hover">
+        <div className="group flex min-h-7 items-center gap-1 px-2 hover:bg-hover">
           <button
             type="button"
             onClick={() => {
@@ -174,7 +174,7 @@ export function Explorer({
             {open ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
             {spawn ? <Sparkles className="size-3.5 shrink-0 text-accent" /> : <Bot className="size-3.5 shrink-0 text-accent" />}
             <span className="truncate">{row.name}</span>
-            {showProjectBadge && row.project && <Chip tone="neutral">{row.project}</Chip>}
+            {showProjectBadge && row.project && <Chip tone="neutral" className="max-w-[40%] shrink">{row.project}</Chip>}
             {row.sessions > 0 && (
               <span
                 title={t('agents.liveSessions', { n: row.sessions })}
@@ -187,6 +187,7 @@ export function Explorer({
             {!spawn && onChatAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
+                  size="sm"
                   icon={FlaskConical}
                   label={t('agents.chatWith', { name: row.name })}
                   onClick={() => onChatAgent(row.name)}
@@ -196,6 +197,7 @@ export function Explorer({
             {onOpenBuilder && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
+                  size="sm"
                   icon={Pencil}
                   label={t('agents.editWhat', { name: row.name })}
                   onClick={() => onOpenBuilder(row.name, spawn)}
@@ -205,6 +207,7 @@ export function Explorer({
             {onDeleteAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
+                  size="sm"
                   icon={Trash2}
                   label={t('agents.deleteWhat', { name: row.name })}
                   tone="danger"
@@ -213,6 +216,7 @@ export function Explorer({
               </span>
             )}
             <IconButton
+              size="sm"
               icon={Plus}
               label={t('projects.addLoopFile')}
               onClick={() => onNewLoopFile(row.name, spawn)}
@@ -270,9 +274,9 @@ export function Explorer({
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface/30 py-2">
       {/* Agents */}
       <div className="mb-2">
-        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+        <div className="flex min-h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
           <span>{t('projects.sectionAgents')}</span>
-          <IconButton icon={Plus} label={t('projects.newAgent')} onClick={onNewAgent} />
+          <IconButton size="sm" icon={Plus} label={t('projects.newAgent')} onClick={onNewAgent} />
         </div>
         {agents.length === 0 ? (
           <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
@@ -283,9 +287,9 @@ export function Explorer({
 
       {/* Spawn Profiles */}
       <div className="mb-2">
-        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+        <div className="flex min-h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
           <span>{t('projects.sectionSpawns')}</span>
-          <IconButton icon={Plus} label={t('projects.newSpawn')} onClick={onNewSpawn} />
+          <IconButton size="sm" icon={Plus} label={t('projects.newSpawn')} onClick={onNewSpawn} />
         </div>
         {spawns.length === 0 ? (
           <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
@@ -296,9 +300,9 @@ export function Explorer({
 
       {/* Shared Packages */}
       <div>
-        <div className="flex h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+        <div className="flex min-h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
           <span>{t('projects.sectionPackages')}</span>
-          <IconButton icon={Plus} label={t('projects.newPackage')} onClick={onNewPackage} />
+          <IconButton size="sm" icon={Plus} label={t('projects.newPackage')} onClick={onNewPackage} />
         </div>
         {packages.length === 0 ? (
           <div className="px-3 py-1 text-xs text-faint">{t('projects.emptySection')}</div>
@@ -308,7 +312,7 @@ export function Explorer({
             const open = isOpen(pkey, false)
             return (
               <div key={pkey}>
-                <div className="flex h-7 items-center gap-1 px-2 hover:bg-hover">
+                <div className="flex min-h-7 items-center gap-1 px-2 hover:bg-hover">
                   <button
                     type="button"
                     onClick={() => toggle(pkey)}
@@ -318,7 +322,7 @@ export function Explorer({
                     <Package className="size-3.5 shrink-0 text-accent" />
                     <span className="truncate font-mono">{pkg.name}</span>
                   </button>
-                  <IconButton icon={Plus} label={t('projects.addPackageFile')} onClick={() => onNewPackageFile(pkg.name)} />
+                  <IconButton size="sm" icon={Plus} label={t('projects.addPackageFile')} onClick={() => onNewPackageFile(pkg.name)} />
                 </div>
                 {open && (
                   <div className="pb-1">

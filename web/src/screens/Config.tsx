@@ -394,9 +394,9 @@ export default function Config() {
                 ]}
               />
               {data?.mode === 'configdir' && data.files && data.files.length > 0 && (
-                <div className="ml-auto flex items-center gap-2">
-                  <span className="text-xs text-muted">{t('config.fragment')}</span>
-                  <div className="w-[240px]">
+                <div className="ml-auto flex min-w-0 max-w-full items-center gap-2">
+                  <span className="shrink-0 text-xs text-muted">{t('config.fragment')}</span>
+                  <div className="w-[15rem] min-w-0 max-w-full">
                     <Select value={doc.file ?? data.files[0]} onChange={(v) => void switchFile(v)} options={data.files} />
                   </div>
                 </div>

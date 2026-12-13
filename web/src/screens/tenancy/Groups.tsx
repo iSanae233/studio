@@ -202,7 +202,7 @@ function GroupDetail({ id, dir, rev, reloadAll, notify }: { id: string; dir: Dir
             {
               key: 'master',
               title: '',
-              width: 124,
+              width: 140,
               align: 'right',
               render: (m) => (
                 <Button size="sm" loading={busy === 'master:' + m.user} disabled={m.user === g.master || disbanded || busy !== ''} onClick={() => setMaster(m.user)}>

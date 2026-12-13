@@ -75,10 +75,10 @@ function AttachmentView({ part, loadMedia }: { part: MediaPart; loadMedia?: Medi
         <a href={blobURL} download={part.name || 'image'} className="block w-fit">
           <img src={blobURL} alt={label} className="max-h-[280px] max-w-full rounded border border-line object-contain bg-bg" />
         </a>
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <span className="truncate font-mono">{label}</span>
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <span className="min-w-0 truncate font-mono">{label}</span>
           {meta && <span className="shrink-0 text-faint">{meta}</span>}
-          <a href={blobURL} download={part.name || 'image'} className="ml-auto inline-flex items-center gap-1 text-accent hover:underline">
+          <a href={blobURL} download={part.name || 'image'} className="ml-auto inline-flex shrink-0 items-center gap-1 text-accent hover:underline">
             <Download className="h-3 w-3" />
           </a>
         </div>
@@ -90,8 +90,8 @@ function AttachmentView({ part, loadMedia }: { part: MediaPart; loadMedia?: Medi
     return (
       <div className="flex flex-col gap-1 rounded border border-line bg-bg p-2">
         <audio controls src={blobURL} className="w-full max-w-[320px]" />
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <span className="truncate font-mono">{label}</span>
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <span className="min-w-0 truncate font-mono">{label}</span>
           {meta && <span className="shrink-0 text-faint">{meta}</span>}
         </div>
       </div>
@@ -103,7 +103,7 @@ function AttachmentView({ part, loadMedia }: { part: MediaPart; loadMedia?: Medi
       <a
         href={blobURL}
         download={part.name || 'attachment'}
-        className="flex items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs hover:border-accent"
+        className="flex min-w-0 items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs hover:border-accent"
       >
         <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted" />
         <span className="min-w-0 truncate font-mono text-text">{label}</span>
@@ -119,7 +119,7 @@ function AttachmentView({ part, loadMedia }: { part: MediaPart; loadMedia?: Medi
         href={part.url}
         target="_blank"
         rel="noreferrer noopener"
-        className="flex items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs hover:border-accent"
+        className="flex min-w-0 items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs hover:border-accent"
       >
         <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted" />
         <span className="min-w-0 truncate font-mono text-accent underline">{label}</span>
@@ -129,11 +129,11 @@ function AttachmentView({ part, loadMedia }: { part: MediaPart; loadMedia?: Medi
   }
 
   return (
-    <div className="flex items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs text-muted">
+    <div className="flex min-w-0 items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5 text-xs text-muted">
       <Paperclip className="h-3.5 w-3.5 shrink-0" />
       <span className="min-w-0 truncate font-mono">{label}</span>
       {meta && <span className="shrink-0 text-faint">{meta}</span>}
-      {err && <span className="ml-auto text-danger">{err}</span>}
+      {err && <span className="ml-auto min-w-0 break-words text-danger">{err}</span>}
     </div>
   )
 }
@@ -159,15 +159,15 @@ function Bubble({
             <span className="text-xs font-medium text-warning">{t('playground.approvalRequired')}</span>
             <span className="ml-auto font-mono text-xs text-faint">{clockTime(m.at)}</span>
           </div>
-          <div className="mt-1 flex flex-wrap items-baseline gap-2">
-            <code className="font-mono text-sm font-medium text-text">{prompt.action}</code>
+          <div className="mt-1 flex min-w-0 flex-wrap items-baseline gap-2">
+            <code className="break-all font-mono text-sm font-medium text-text">{prompt.action}</code>
             {prompt.destination && (
-              <span className="rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-xs text-muted">
+              <span className="max-w-full break-all rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-xs text-muted">
                 {t('playground.approvalDestination')}: {prompt.destination}
               </span>
             )}
           </div>
-          {prompt.description && <div className="mt-1 text-xs text-muted">{prompt.description}</div>}
+          {prompt.description && <div className="mt-1 break-words text-xs text-muted">{prompt.description}</div>}
           {hasArgs && (
             <pre className="mt-2 max-h-[160px] overflow-auto rounded border border-line bg-bg p-2 font-mono text-xs text-text">
               {JSON.stringify(prompt.args_preview, null, 2)}
@@ -216,7 +216,7 @@ function Bubble({
               )}
             </div>
           </div>
-          {error && <div className="mt-1.5 text-xs text-danger">{error}</div>}
+          {error && <div className="mt-1.5 break-words text-xs text-danger">{error}</div>}
         </div>
       </div>
     )
@@ -235,13 +235,13 @@ function Bubble({
           mine ? 'border-line bg-surface2' : failed ? 'border-danger/40 bg-surface' : 'border-line bg-surface',
         )}
       >
-        <div className="flex items-center gap-3">
-          <span className={cx('text-xs font-medium', failed ? 'text-danger' : 'text-muted')}>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className={cx('shrink-0 text-xs font-medium', failed ? 'text-danger' : 'text-muted')}>
             {/* A traced turn.start is whatever reached the session, not necessarily typed here. */}
             {mine && m.fromTrace ? t('playground.roleInbound') : t(ROLE_LABEL_KEY[m.role])}
           </span>
           {m.note && <span className="min-w-0 truncate font-mono text-xs text-faint">{m.note}</span>}
-          <span className="ml-auto font-mono text-xs text-faint">{clockTime(m.at)}</span>
+          <span className="ml-auto shrink-0 font-mono text-xs text-faint">{clockTime(m.at)}</span>
         </div>
         {/* Replies are untrusted model output: always plain text, never markup. */}
         {(waiting || m.text !== '') && (
@@ -332,8 +332,8 @@ export const ChatPane = forwardRef<
 
   return (
     <Panel flush className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-3 py-2">
-        <div className="min-w-[96px] flex-1">
+      <header className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-line px-3 py-2">
+        <div className="min-w-0 flex-1">
           <div className="truncate text-base font-semibold leading-tight">{agent}</div>
           <div className="flex min-w-0 items-center gap-0.5">
             <span className="truncate font-mono text-xs text-muted" title={thread}>
@@ -425,7 +425,7 @@ export const ChatPane = forwardRef<
             <Button
               variant="primary"
               icon={Send}
-              className="w-[92px]"
+              className="min-w-[5.75rem]"
               disabled={sending || (draft.trim() === '' && !(attachments && attachments.length > 0))}
               onClick={() => {
                 onSend()

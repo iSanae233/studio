@@ -46,7 +46,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return node
 }
 
-const CHIP = 'inline-flex h-5 max-w-full items-center truncate rounded-md px-2 font-mono text-xs leading-none'
+const CHIP = 'inline-block h-5 max-w-full truncate align-middle rounded-md px-2 font-mono text-xs leading-5'
 
 function chip(text: string, tone: 'accent' | 'warning', title?: string): HTMLElement {
   const node = el('span', `${CHIP} ${tone === 'accent' ? 'bg-tone-accent text-accent' : 'bg-tone-warning text-warning'}`, text)
@@ -63,7 +63,7 @@ function appendInline(parent: HTMLElement, text: string) {
 }
 
 function cardRoot(padded: boolean): HTMLElement {
-  return el('div', `${padded ? 'px-2.5 py-2 ' : ''}max-w-[440px] font-sans text-sm leading-normal text-text`)
+  return el('div', `${padded ? 'px-2.5 py-2 ' : ''}max-w-[440px] break-words font-sans text-sm leading-normal text-text`)
 }
 
 function cardTitle(text: string): HTMLElement {
@@ -77,7 +77,7 @@ function cardTitle(text: string): HTMLElement {
 export function entryCard(entry: ApiEntry, padded = true): HTMLElement {
   const root = cardRoot(padded)
   root.append(cardTitle(entry.signature))
-  root.append(el('div', 'mt-1 text-muted', entrySummary(entry)))
+  root.append(el('div', 'mt-1 break-words text-muted', entrySummary(entry)))
   if (entry.capability || entry.yields || entry.maintenance) {
     const row = el('div', 'mt-1.5 flex flex-wrap items-center gap-1')
     if (entry.capability) {
@@ -92,7 +92,7 @@ export function entryCard(entry: ApiEntry, padded = true): HTMLElement {
     root.append(row)
   }
   if (entry.path === 'llm.stream') {
-    const note = el('div', 'mt-1.5 text-muted')
+    const note = el('div', 'mt-1.5 break-words text-muted')
     appendInline(note, streamNote())
     root.append(note)
   }
@@ -106,7 +106,7 @@ export function hoverCard(hover: ScriptHover): HTMLElement {
   const [title, ...body] = hover.markdown.split('\n\n')
   root.append(cardTitle(title.replaceAll('**', '')))
   for (const paragraph of body) {
-    const p = el('div', 'mt-1 text-muted')
+    const p = el('div', 'mt-1 break-words text-muted')
     appendInline(p, paragraph)
     root.append(p)
   }

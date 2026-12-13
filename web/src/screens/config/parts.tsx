@@ -19,10 +19,10 @@ export function EditorFrame({
 }) {
   return (
     <div className={hidden ? 'hidden' : 'flex min-h-0 flex-1 flex-col gap-1.5'}>
-      <div className="flex min-h-6 shrink-0 items-center gap-3">
-        <span className="shrink-0 font-mono text-xs font-semibold text-text">{title}</span>
+      <div className="flex min-h-6 min-w-0 shrink-0 items-center gap-3">
+        <span className="min-w-0 max-w-[50%] truncate font-mono text-xs font-semibold text-text" title={title}>{title}</span>
         <span className="min-w-0 flex-1 truncate text-xs text-muted">{hint}</span>
-        {trailing}
+        {trailing && <div className="flex shrink-0 items-center gap-2">{trailing}</div>}
       </div>
       {children}
     </div>
