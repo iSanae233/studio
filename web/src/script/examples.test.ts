@@ -22,17 +22,12 @@ describe('example loops', () => {
     ])
   })
 
-  it.each(files)('%s lints without errors', (path) => {
+  it.each(files)('%s lints without errors or warnings', (path) => {
     const { diagnostics } = analyzeSource(examples[path], {
       preludeVersion: 2,
       capabilities: null,
     })
-    const errors: string[] = []
-    for (const d of diagnostics) {
-      const line = `line ${d.line + 1}: ${d.message} (${d.code})`
-      if (d.severity === SeverityError) errors.push(line)
-      else console.info(`${path}: warning ${line}`)
-    }
-    expect(errors).toEqual([])
+    const formatted = diagnostics.map((d) => `line ${d.line + 1}: ${d.message} (${d.code})`)
+    expect(formatted).toEqual([])
   })
 })

@@ -148,7 +148,10 @@ function inCommentOrString(model: Model, off: number): boolean {
     if (off === t.end) {
       const first = t.lit[0]
       const last = t.lit[t.lit.length - 1]
-      const closed = t.lit.length >= 2 && last === first
+      const closed =
+        first === '`' || first === '}'
+          ? (t.lit.length >= 2 && last === '`') || t.lit.endsWith('${')
+          : t.lit.length >= 2 && last === first
       if (!closed) return true
     }
   }

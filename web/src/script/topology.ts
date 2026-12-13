@@ -33,19 +33,21 @@ const TARGETED_OPS = new Set([
   'http.post',
   'store.get',
   'store.put',
-  'store.set',
+  'store.query',
   'store.delete',
-  'store.list',
-  'store.search',
+  'files.put',
+  'files.meta',
   'files.read',
-  'files.write',
+  'files.grep',
+  'files.patch',
   'files.list',
-  'files.stat',
   'files.delete',
   'files.commit',
   'files.checkout',
-  'files.search',
-  'files.patch',
+  'files.scratch.put',
+  'files.scratch.meta',
+  'files.scratch.read',
+  'files.scratch.patch',
 ])
 
 function unquote(lit: string): string {
@@ -113,6 +115,21 @@ function extractCallTarget(op: string, toks: Token[], openParenIdx: number): { t
   return {}
 }
 
+function skipOptionalTypeArgs(tokens: Token[], idx: number): number {
+  if (tokens[idx]?.lit !== '<') return idx
+  let depth = 0
+  for (let i = idx; i < tokens.length; i++) {
+    const lit = tokens[i].lit
+    if (lit === ';') return idx
+    if (lit === '<') depth++
+    else if (lit === '>' || lit === '>>' || lit === '>>>') {
+      depth -= lit.length
+      if (depth <= 0) return i + 1
+    }
+  }
+  return idx
+}
+
 /**
  * Extracts statically visible Prelude v2 host-op calls and literal targets from
  * a single Sandclave TypeScript loop/module source string.
@@ -128,23 +145,20 @@ export function extractLoopCalls(source: string): LoopHostCall[] {
 
     let path = ''
     let parenIdx = -1
-    if (
-      tokens[i + 1]?.kind === 'op' &&
-      tokens[i + 1].lit === '.' &&
-      tokens[i + 2]?.kind === 'name'
-    ) {
-      if (
-        tokens[i + 3]?.kind === 'op' &&
-        tokens[i + 3].lit === '.' &&
-        tokens[i + 4]?.kind === 'name' &&
-        tokens[i + 5]?.kind === 'op' &&
-        tokens[i + 5].lit === '('
-      ) {
-        path = `${t0.lit}.${tokens[i + 2].lit}.${tokens[i + 4].lit}`
-        parenIdx = i + 5
-      } else if (tokens[i + 3]?.kind === 'op' && tokens[i + 3].lit === '(') {
-        path = `${t0.lit}.${tokens[i + 2].lit}`
-        parenIdx = i + 3
+    const isDot = (tok: Token | undefined) => tok?.kind === 'op' && (tok.lit === '.' || tok.lit === '?.')
+    if (isDot(tokens[i + 1]) && tokens[i + 2]?.kind === 'name') {
+      if (isDot(tokens[i + 3]) && tokens[i + 4]?.kind === 'name') {
+        const nextIdx = skipOptionalTypeArgs(tokens, i + 5)
+        if (tokens[nextIdx]?.kind === 'op' && tokens[nextIdx].lit === '(') {
+          path = `${t0.lit}.${tokens[i + 2].lit}.${tokens[i + 4].lit}`
+          parenIdx = nextIdx
+        }
+      } else {
+        const nextIdx = skipOptionalTypeArgs(tokens, i + 3)
+        if (tokens[nextIdx]?.kind === 'op' && tokens[nextIdx].lit === '(') {
+          path = `${t0.lit}.${tokens[i + 2].lit}`
+          parenIdx = nextIdx
+        }
       }
     }
     if (!path || parenIdx < 0) continue

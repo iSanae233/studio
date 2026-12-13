@@ -83,7 +83,7 @@ export interface AnalysisResult {
   model: Model
 }
 
-const TS_TYPE_WORDS = new Set([
+export const TS_TYPE_WORDS: ReadonlySet<string> = new Set([
   'any',
   'unknown',
   'never',
@@ -96,25 +96,68 @@ const TS_TYPE_WORDS = new Set([
   'bigint',
   'Record',
   'Array',
+  'ReadonlyArray',
   'Partial',
   'Required',
   'Readonly',
   'Pick',
   'Omit',
+  'Exclude',
+  'Extract',
+  'NonNullable',
+  'ReturnType',
+  'Parameters',
+  'ConstructorParameters',
+  'InstanceType',
+  'Awaited',
+  'PropertyKey',
+  'Uppercase',
+  'Lowercase',
+  'Capitalize',
+  'Uncapitalize',
+  'ThisType',
+  'NoInfer',
   'Promise',
   'Iterable',
-  'Message',
-  'ChatMessage',
-  'ChatResponse',
-  'ToolCallSpec',
-  'ToolSpec',
+  'AuthRef',
+  'MediaPart',
   'HTTPRequest',
   'HTTPResponse',
   'SafetyIngressInput',
   'SafetyIngressResult',
   'SafetyEgressInput',
   'SafetyEgressResult',
-  'AuthRef',
+  'Provenance',
+  'Message',
+  'ChatMessage',
+  'ToolCallSpec',
+  'Usage',
+  'ChatResponse',
+  'ReplySpec',
+  'StreamEvent',
+  'ToolSpec',
+  'ToolDefSpec',
+  'ShellJobOpts',
+  'ShellPackagesOpts',
+  'ShellPackagesResult',
+  'ExecResult',
+  'SandboxJob',
+  'SSHSpawnOpts',
+  'SSHHandle',
+  'FileEntry',
+  'FileReadOpts',
+  'FileReadResult',
+  'FileGrepOpts',
+  'FileGrepMatch',
+  'FileGrepResult',
+  'FilePatchEdit',
+  'FilePatchOpts',
+  'FilePatchResult',
+  'StoreQuery',
+  'StoreRecord',
+  'StoreQueryResult',
+  'AgentInfo',
+  'UserInfo',
   'SearchWebOpts',
   'SearchWebResult',
   'SearchWebResponse',
@@ -130,7 +173,19 @@ const TS_TYPE_WORDS = new Set([
   'BrowserContentResult',
   'BrowserScreenshotOpts',
   'BrowserScreenshotResult',
+  'OSDateFields',
+  'SandclaveGlobals',
+  'DecisionQuestion',
+  'DecisionAnswer',
+  'DecisionResponse',
 ])
+
+function closeAngleDelta(lit: string): number {
+  if (lit === '>') return 1
+  if (lit === '>>') return 2
+  if (lit === '>>>') return 3
+  return 0
+}
 
 const CONTROL_HEADERS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with'])
 const DIRECTIVE_RE = /^\s*\/\/\s*af-prelude-version\s*:\s*(.*)$/i
@@ -402,6 +457,7 @@ class Analyzer {
   private readonly declTokenIndices = new Set<number>()
   private readonly funcBraces = new Set<number>()
   private readonly loopBodyBraces = new Set<number>()
+  private readonly classBodyBraces = new Set<number>()
   diags: Diagnostic[] = []
 
   constructor(
@@ -441,6 +497,7 @@ class Analyzer {
   collectDeclarations() {
     const toks = this.tokens
     const scopeStack: Position[] = [this.eofPos]
+    const classBodyStack: boolean[] = [false]
     let pendingFuncScopeEnd: Position | null = null
     let nextLoopHeaderEnd: Position | null = null
 
@@ -454,15 +511,18 @@ class Analyzer {
         pendingFuncScopeEnd = null
         nextLoopHeaderEnd = null
         scopeStack.push(pushEnd)
+        classBodyStack.push(this.classBodyBraces.has(i))
         continue
       }
       if (t.kind === 'op' && t.lit === '}') {
         if (scopeStack.length > 1) scopeStack.pop()
+        if (classBodyStack.length > 1) classBodyStack.pop()
         continue
       }
 
       const depth = scopeStack.length - 1
       const currentEnd = scopeStack[scopeStack.length - 1]
+      const inClassBody = classBodyStack[classBodyStack.length - 1] && !this.declTokenIndices.has(i)
 
       // ES `import ... from '...'` / `import '...'` at top level.
       if (depth === 0 && t.kind === 'keyword' && t.lit === 'import' && toks[i + 1]?.lit !== '(' && toks[i + 1]?.lit !== '.') {
@@ -563,10 +623,18 @@ class Analyzer {
         }
       }
 
-      // ES `export { a, b as c } [from '...']` at top level.
-      if (depth === 0 && t.kind === 'keyword' && t.lit === 'export' && toks[i + 1]?.lit === '{') {
+      // ES `export [type] { a, b as c } [from '...']` at top level.
+      if (
+        depth === 0 &&
+        t.kind === 'keyword' &&
+        t.lit === 'export' &&
+        (toks[i + 1]?.lit === '{' || (toks[i + 1]?.kind === 'name' && toks[i + 1].lit === 'type' && toks[i + 2]?.lit === '{'))
+      ) {
+        const isTypeExport = toks[i + 1]?.kind === 'name' && toks[i + 1].lit === 'type'
+        if (isTypeExport) this.declTokenIndices.add(i + 1)
+        const openIdx = isTypeExport ? i + 2 : i + 1
         let closeIdx = -1
-        for (let k = i + 2; k < toks.length; k++) {
+        for (let k = openIdx + 1; k < toks.length; k++) {
           if (toks[k].kind === 'eof') break
           if (toks[k].lit === '}') {
             closeIdx = k
@@ -577,20 +645,119 @@ class Analyzer {
           const isReExport = toks[closeIdx + 1]?.kind === 'name' && toks[closeIdx + 1].lit === 'from' && toks[closeIdx + 2]?.kind === 'string'
           if (isReExport) {
             this.declTokenIndices.add(closeIdx + 1)
-            for (let k = i + 2; k < closeIdx; k++) {
+            for (let k = openIdx + 1; k < closeIdx; k++) {
               if (toks[k].kind === 'name' || toks[k].kind === 'keyword') this.declTokenIndices.add(k)
             }
             i = toks[closeIdx + 3]?.lit === ';' ? closeIdx + 3 : closeIdx + 2
           } else {
-            for (let k = i + 2; k < closeIdx; k++) {
+            for (let k = openIdx + 1; k < closeIdx; k++) {
+              if (isTypeExport && toks[k].kind === 'name') {
+                this.declTokenIndices.add(k)
+                this.typeNames.add(toks[k].lit)
+              }
               if (toks[k].kind === 'name' && toks[k].lit === 'as' && (toks[k + 1]?.kind === 'name' || toks[k + 1]?.kind === 'keyword')) {
                 this.declTokenIndices.add(k)
                 this.declTokenIndices.add(k + 1)
+                if (isTypeExport) this.typeNames.add(toks[k + 1].lit)
                 k++
               }
             }
             i = toks[closeIdx + 1]?.lit === ';' ? closeIdx + 1 : closeIdx
           }
+          continue
+        }
+      }
+
+      // TS `declare ...` ambient declarations at statement boundary.
+      if (
+        t.kind === 'name' &&
+        t.lit === 'declare' &&
+        (i === 0 || toks[i - 1].lit === ';' || toks[i - 1].lit === '{' || toks[i - 1].lit === '}' || toks[i - 1].line < t.line) &&
+        toks[i + 1]
+      ) {
+        const nxt = toks[i + 1].lit
+        const ambientTargets = new Set([
+          'const',
+          'let',
+          'var',
+          'function',
+          'async',
+          'class',
+          'interface',
+          'type',
+          'enum',
+          'namespace',
+          'module',
+          'global',
+        ])
+        if (ambientTargets.has(nxt)) {
+          this.declTokenIndices.add(i)
+          if (nxt === 'function' || (nxt === 'async' && toks[i + 2]?.lit === 'function')) {
+            let fnIdx = i + 1
+            if (toks[fnIdx].lit === 'async') {
+              this.declTokenIndices.add(fnIdx)
+              fnIdx++
+            }
+            this.declTokenIndices.add(fnIdx)
+            const nameTok = toks[fnIdx + 1]
+            let scanIdx = fnIdx + 1
+            if (nameTok?.kind === 'name') {
+              this.declTokenIndices.add(scanIdx)
+              if (depth === 0) this.model.globals.add(nameTok.lit)
+              scanIdx++
+            }
+            if (toks[scanIdx]?.lit === '<') scanIdx = this.skipAngles(scanIdx, true)
+            while (scanIdx < toks.length && toks[scanIdx].kind !== 'eof') {
+              const st = toks[scanIdx]
+              if (st.lit === ';') break
+              if (scanIdx > fnIdx + 1 && st.line > toks[scanIdx - 1].line && toks[scanIdx - 1].lit !== ',') break
+              if (st.kind === 'name') this.declTokenIndices.add(scanIdx)
+              scanIdx++
+            }
+            i = toks[scanIdx]?.lit === ';' ? scanIdx : scanIdx - 1
+            continue
+          }
+          if (nxt === 'const' || nxt === 'let' || nxt === 'var') {
+            this.declTokenIndices.add(i + 1)
+            let scanIdx = i + 2
+            if (toks[scanIdx]?.kind === 'name') {
+              this.declTokenIndices.add(scanIdx)
+              if (depth === 0) this.model.globals.add(toks[scanIdx].lit)
+              scanIdx++
+            }
+            while (scanIdx < toks.length && toks[scanIdx].kind !== 'eof') {
+              const st = toks[scanIdx]
+              if (st.lit === ';') break
+              if (scanIdx > i + 2 && st.line > toks[scanIdx - 1].line && toks[scanIdx - 1].lit !== '|') break
+              if (st.kind === 'name') this.declTokenIndices.add(scanIdx)
+              scanIdx++
+            }
+            i = toks[scanIdx]?.lit === ';' ? scanIdx : scanIdx - 1
+            continue
+          }
+          if (nxt === 'namespace' || nxt === 'module' || nxt === 'global') {
+            let scanIdx = i + 1
+            while (scanIdx < toks.length && toks[scanIdx].kind !== 'eof' && toks[scanIdx].lit !== '{' && toks[scanIdx].lit !== ';') {
+              if (toks[scanIdx].kind === 'name') this.declTokenIndices.add(scanIdx)
+              scanIdx++
+            }
+            if (toks[scanIdx]?.lit === '{') {
+              let bD = 0
+              while (scanIdx < toks.length && toks[scanIdx].kind !== 'eof') {
+                if (toks[scanIdx].lit === '{') bD++
+                else if (toks[scanIdx].lit === '}') {
+                  bD--
+                  if (bD === 0) break
+                } else if (toks[scanIdx].kind === 'name') {
+                  this.declTokenIndices.add(scanIdx)
+                }
+                scanIdx++
+              }
+            }
+            i = scanIdx
+            continue
+          }
+          // `declare interface|type|class|enum`: continue so the normal handler picks up i+1.
           continue
         }
       }
@@ -611,6 +778,29 @@ class Analyzer {
             decl: { line: nameTok.line, col: nameTok.col },
           })
         }
+        if (t.lit === 'class') {
+          let j = i + 2
+          if (toks[j]?.lit === '<') j = this.skipAngles(j, true)
+          while (j < toks.length && toks[j].kind !== 'eof' && toks[j].lit !== '{' && toks[j].lit !== ';') {
+            if (toks[j].lit === 'implements') {
+              this.declTokenIndices.add(j)
+              j++
+              while (j < toks.length && toks[j].kind !== 'eof' && toks[j].lit !== '{') {
+                if (toks[j].kind === 'name') this.declTokenIndices.add(j)
+                j++
+              }
+              break
+            }
+            if (toks[j].lit === '<') {
+              j = this.skipAngles(j, false)
+              continue
+            }
+            j++
+          }
+          if (toks[j]?.lit === '{') {
+            this.classBodyBraces.add(j)
+          }
+        }
         if (t.lit === 'enum') {
           let open = i + 2
           while (open < toks.length && toks[open].lit !== '{' && toks[open].lit !== ';') open++
@@ -628,6 +818,73 @@ class Analyzer {
           }
         }
         continue
+      }
+
+      // Class body fields, constructor, and methods (only at direct class body depth).
+      if (inClassBody) {
+        const classModifiers = new Set([
+          'public',
+          'private',
+          'protected',
+          'readonly',
+          'static',
+          'override',
+          'abstract',
+          'async',
+          'get',
+          'set',
+        ])
+        if (t.kind === 'name' && classModifiers.has(t.lit) && toks[i + 1]?.lit !== '(' && toks[i + 1]?.lit !== ':') {
+          this.declTokenIndices.add(i)
+          continue
+        }
+        if (t.kind === 'name' && (toks[i + 1]?.lit === '(' || toks[i + 1]?.lit === '<')) {
+          let j = i + 1
+          if (toks[j]?.lit === '<') j = this.skipAngles(j, true)
+          if (toks[j]?.lit === '(') {
+            const closeParen = this.findMatchingParen(j)
+            const bodyOpen = closeParen >= 0 ? this.findNextOpenBrace(closeParen + 1) : -1
+            if (bodyOpen >= 0) {
+              this.declTokenIndices.add(i)
+              this.funcBraces.add(bodyOpen)
+              const bodyEnd = this.braceEnds.get(bodyOpen) ?? currentEnd
+              pendingFuncScopeEnd = bodyEnd
+              this.collectParamNames(j + 1, closeParen, 'param', bodyEnd)
+              continue
+            }
+          }
+        }
+        if (t.kind === 'name' && (toks[i + 1]?.lit === ':' || toks[i + 1]?.lit === '?' || toks[i + 1]?.lit === '!')) {
+          this.declTokenIndices.add(i)
+          let k = i + 1
+          if (toks[k]?.lit === '?' || toks[k]?.lit === '!') k++
+          if (toks[k]?.lit === ':') {
+            k++
+            let bD = 0
+            let pD = 0
+            let brD = 0
+            let aD = 0
+            while (k < toks.length && toks[k].kind !== 'eof') {
+              const kt = toks[k]
+              if (bD === 0 && pD === 0 && brD === 0 && aD === 0) {
+                if (kt.lit === ';' || kt.lit === '=' || kt.lit === '}') break
+                if (k > i + 2 && kt.line > toks[k - 1].line && toks[k - 1].lit !== '|' && toks[k - 1].lit !== '&') break
+              }
+              if (kt.lit === '{') bD++
+              else if (kt.lit === '}') bD = Math.max(0, bD - 1)
+              else if (kt.lit === '(') pD++
+              else if (kt.lit === ')') pD = Math.max(0, pD - 1)
+              else if (kt.lit === '[') brD++
+              else if (kt.lit === ']') brD = Math.max(0, brD - 1)
+              else if (kt.lit === '<') aD++
+              else if (aD > 0 && closeAngleDelta(kt.lit) > 0) aD = Math.max(0, aD - closeAngleDelta(kt.lit))
+              if (kt.kind === 'name' || kt.lit === '=>') this.declTokenIndices.add(k)
+              k++
+            }
+            i = k - 1
+            continue
+          }
+        }
       }
 
       // TS `type Foo = ...` or `interface Foo { ... }` declarations.
@@ -669,6 +926,12 @@ class Analyzer {
         continue
       }
 
+      // `async function ...`
+      if (t.kind === 'name' && t.lit === 'async' && toks[i + 1]?.kind === 'keyword' && toks[i + 1].lit === 'function') {
+        this.declTokenIndices.add(i)
+        continue
+      }
+
       // `function name(a, b) { ... }` or `function (a, b) { ... }`
       if (t.kind === 'keyword' && t.lit === 'function') {
         let j = i + 1
@@ -693,7 +956,7 @@ class Analyzer {
           }
           j++
         }
-        if (toks[j]?.lit === '<') j = this.skipAngles(j)
+        if (toks[j]?.lit === '<') j = this.skipAngles(j, true)
         if (toks[j]?.lit === '(') {
           const closeParen = this.findMatchingParen(j)
           const bodyOpen = closeParen >= 0 ? this.findNextOpenBrace(closeParen + 1) : -1
@@ -708,8 +971,8 @@ class Analyzer {
         continue
       }
 
-      // Arrow functions: `(a, b) => ...` or `x => ...`
-      if (t.kind === 'op' && t.lit === '=>') {
+      // Arrow functions: `(a, b) => ...` or `(a: T): Ret => ...` or `<T,>(a: T) => ...` or `x => ...`
+      if (t.kind === 'op' && t.lit === '=>' && !this.declTokenIndices.has(i)) {
         const nextTok = toks[i + 1]
         if (nextTok?.lit === '{') {
           this.funcBraces.add(i + 1)
@@ -717,22 +980,23 @@ class Analyzer {
           pendingFuncScopeEnd = bodyEnd
           this.collectArrowParamsBefore(i, bodyEnd)
         } else {
-          // Single-expression arrow body: scope covers the arrow expression line/statement.
-          const exprEnd = { line: t.line + 2, col: 0 }
+          const exprEnd = this.findArrowExprEnd(i + 1, currentEnd)
           this.collectArrowParamsBefore(i, exprEnd)
         }
         continue
       }
 
-      // Object method shorthand `{ handler(args) { ... } }`
+      // Object method shorthand `{ handler(args) { ... } }` or `{ handler(args: T): R { ... } }`
       if (
+        !inClassBody &&
         t.kind === 'name' &&
         (toks[i - 1]?.lit === '{' || toks[i - 1]?.lit === ',') &&
         !CONTROL_HEADERS.has(t.lit) &&
         toks[i + 1]?.lit === '('
       ) {
         const closeParen = this.findMatchingParen(i + 1)
-        const bodyOpen = closeParen >= 0 && toks[closeParen + 1]?.lit === '{' ? closeParen + 1 : -1
+        const afterParen = closeParen >= 0 ? toks[closeParen + 1]?.lit : undefined
+        const bodyOpen = closeParen >= 0 && (afterParen === '{' || afterParen === ':') ? this.findNextOpenBrace(closeParen + 1) : -1
         if (bodyOpen >= 0) {
           this.declTokenIndices.add(i)
           this.funcBraces.add(bodyOpen)
@@ -779,12 +1043,118 @@ class Analyzer {
     }
   }
 
+  private findArrowExprEnd(startIdx: number, fallback: Position): Position {
+    const toks = this.tokens
+    let pD = 0
+    let bD = 0
+    let brD = 0
+    for (let i = startIdx; i < toks.length; i++) {
+      const t = toks[i]
+      if (t.kind === 'eof') return { line: t.line, col: t.col }
+      if (pD === 0 && bD === 0 && brD === 0) {
+        if (t.lit === ';' || t.lit === ',' || t.lit === ')' || t.lit === ']' || t.lit === '}') {
+          return { line: t.line, col: t.col }
+        }
+        if (i > startIdx && t.line > toks[i - 1].line && t.kind === 'keyword' && t.lit !== 'function' && t.lit !== 'new') {
+          return { line: toks[i - 1].endLine, col: toks[i - 1].endCol }
+        }
+      }
+      if (t.lit === '(') pD++
+      else if (t.lit === ')') pD = Math.max(0, pD - 1)
+      else if (t.lit === '{') bD++
+      else if (t.lit === '}') bD = Math.max(0, bD - 1)
+      else if (t.lit === '[') brD++
+      else if (t.lit === ']') brD = Math.max(0, brD - 1)
+    }
+    return fallback
+  }
+
   private collectArrowParamsBefore(arrowIdx: number, end: Position) {
     const toks = this.tokens
     if (arrowIdx < 1) return
+
+    let closeParenIdx = -1
+    let colonIdx = -1
+    if (toks[arrowIdx - 1].lit === ')') {
+      closeParenIdx = arrowIdx - 1
+    } else {
+      let pD = 0
+      let bD = 0
+      let brD = 0
+      let aD = 0
+      for (let k = arrowIdx - 1; k >= 1; k--) {
+        const tk = toks[k]
+        if (tk.lit === ')') pD++
+        else if (tk.lit === '(') {
+          if (pD === 0) break
+          pD--
+        } else if (tk.lit === '}') bD++
+        else if (tk.lit === '{') {
+          if (bD === 0) break
+          bD--
+        } else if (tk.lit === ']') brD++
+        else if (tk.lit === '[') {
+          if (brD === 0) break
+          brD--
+        } else if (closeAngleDelta(tk.lit) > 0 && tk.lit !== '=>') aD += closeAngleDelta(tk.lit)
+        else if (tk.lit === '<' && aD > 0) aD--
+        else if (pD === 0 && bD === 0 && brD === 0 && aD === 0) {
+          if (tk.lit === ';' || tk.lit === '=' || tk.lit === '=>') break
+          if (tk.lit === ':') {
+            if (toks[k - 1]?.lit === ')') {
+              colonIdx = k
+              closeParenIdx = k - 1
+            }
+            break
+          }
+        }
+      }
+    }
+
+    if (closeParenIdx >= 0) {
+      if (colonIdx >= 0) {
+        for (let k = colonIdx; k < arrowIdx; k++) {
+          this.declTokenIndices.add(k)
+        }
+      }
+      const open = this.findMatchingParenBack(closeParenIdx)
+      if (open >= 0) {
+        let headIdx = open
+        if (open > 0 && toks[open - 1]?.lit === '>') {
+          let aD = 0
+          let genOpen = -1
+          for (let k = open - 1; k >= 0; k--) {
+            const gk = toks[k]
+            if (closeAngleDelta(gk.lit) > 0) aD += closeAngleDelta(gk.lit)
+            else if (gk.lit === '<') {
+              aD--
+              if (aD === 0) {
+                genOpen = k
+                break
+              }
+            } else if (gk.lit === ';' || gk.lit === '{' || gk.lit === '}' || gk.lit === '(' || gk.lit === ')') {
+              break
+            }
+          }
+          if (genOpen >= 0) {
+            this.markGenericTypeParams(genOpen, open - 1)
+            headIdx = genOpen
+          }
+        }
+        if (headIdx > 0 && toks[headIdx - 1]?.kind === 'name' && toks[headIdx - 1].lit === 'async') {
+          this.declTokenIndices.add(headIdx - 1)
+        }
+        this.collectParamNames(open + 1, closeParenIdx, 'param', end)
+      }
+      return
+    }
+
     const prev = toks[arrowIdx - 1]
-    if (prev.kind === 'name') {
+    if (prev.kind === 'name' && !this.declTokenIndices.has(arrowIdx - 1)) {
       this.declTokenIndices.add(arrowIdx - 1)
+      if (arrowIdx >= 2 && toks[arrowIdx - 2]?.kind === 'name' && toks[arrowIdx - 2].lit === 'async') {
+        this.declTokenIndices.add(arrowIdx - 2)
+      }
       this.model.locals.push({
         name: prev.lit,
         kind: 'param',
@@ -792,12 +1162,33 @@ class Analyzer {
         end,
         decl: { line: prev.line, col: prev.col },
       })
-      return
     }
-    if (prev.lit !== ')') return
-    const open = this.findMatchingParenBack(arrowIdx - 1)
-    if (open >= 0) {
-      this.collectParamNames(open + 1, arrowIdx - 1, 'param', end)
+  }
+
+  private markGenericTypeParams(openIdx: number, closeIdx: number) {
+    const toks = this.tokens
+    let expectingTypeParam = true
+    let constraintDepth = 0
+    for (let k = openIdx; k <= closeIdx; k++) {
+      this.declTokenIndices.add(k)
+      const tk = toks[k]
+      if (k === openIdx || k === closeIdx) continue
+      if (tk.lit === ',' && constraintDepth === 0) {
+        expectingTypeParam = true
+        continue
+      }
+      if (tk.lit === 'extends' || tk.lit === '=') {
+        constraintDepth++
+        expectingTypeParam = false
+        continue
+      }
+      if (tk.lit === '<' || tk.lit === '(' || tk.lit === '{' || tk.lit === '[') constraintDepth++
+      else if (tk.lit === '>' || tk.lit === ')' || tk.lit === '}' || tk.lit === ']') {
+        constraintDepth = Math.max(0, constraintDepth - 1)
+      } else if (expectingTypeParam && tk.kind === 'name') {
+        this.typeNames.add(tk.lit)
+        expectingTypeParam = false
+      }
     }
   }
 
@@ -847,7 +1238,7 @@ class Analyzer {
           }
           if (tok.lit === ';') return -1
         }
-        if (tok.kind === 'name') this.declTokenIndices.add(i)
+        if (tok.kind === 'name' || tok.lit === '=>') this.declTokenIndices.add(i)
         if (tok.lit === '{') {
           braceDepth++
           expectAtom = true
@@ -869,8 +1260,8 @@ class Analyzer {
         } else if (tok.lit === '<') {
           angleDepth++
           expectAtom = true
-        } else if (tok.lit === '>') {
-          angleDepth = Math.max(0, angleDepth - 1)
+        } else if (closeAngleDelta(tok.lit) > 0) {
+          angleDepth = Math.max(0, angleDepth - closeAngleDelta(tok.lit))
           expectAtom = false
         } else if (tok.lit === '|' || tok.lit === '&' || tok.lit === '=>') {
           expectAtom = true
@@ -913,13 +1304,13 @@ class Analyzer {
       else if (t.lit === '[') bracketDepth++
       else if (t.lit === ']') bracketDepth = Math.max(0, bracketDepth - 1)
       else if (t.lit === '<') angleDepth++
-      else if (t.lit === '>') angleDepth = Math.max(0, angleDepth - 1)
+      else if (closeAngleDelta(t.lit) > 0) angleDepth = Math.max(0, angleDepth - closeAngleDelta(t.lit))
 
       if (braceDepth === 0 && parenDepth === 0 && bracketDepth === 0 && angleDepth === 0) {
         if (t.lit === ';') break
         if (!isInterface && t.kind === 'keyword' && t.lit !== 'null' && t.lit !== 'void') break
       }
-      if (t.kind === 'name') this.declTokenIndices.add(i)
+      if (t.kind === 'name' || t.lit === '=>') this.declTokenIndices.add(i)
     }
   }
 
@@ -966,12 +1357,30 @@ class Analyzer {
           i++
           continue
         }
-        if (t.lit === 'as' && !expectAtom) {
+        if ((t.lit === 'as' || t.lit === 'satisfies') && !expectAtom) {
           expectAtom = true
           i++
           continue
         }
-        if (expectAtom && (t.kind === 'name' || t.lit === 'const' || t.lit === 'void' || t.lit === 'null')) {
+        if (
+          expectAtom &&
+          (t.lit === 'typeof' || t.lit === 'keyof' || t.lit === 'readonly' || t.lit === 'unique' || t.lit === 'infer' || t.lit === '-')
+        ) {
+          expectAtom = true
+          i++
+          continue
+        }
+        if (
+          expectAtom &&
+          (t.kind === 'name' ||
+            t.kind === 'string' ||
+            t.kind === 'number' ||
+            t.lit === 'const' ||
+            t.lit === 'void' ||
+            t.lit === 'null' ||
+            t.lit === 'true' ||
+            t.lit === 'false')
+        ) {
           expectAtom = false
           i++
           continue
@@ -991,8 +1400,8 @@ class Analyzer {
         bracketDepth = Math.max(0, bracketDepth - 1)
         expectAtom = false
       } else if (t.lit === '<') angleDepth++
-      else if (t.lit === '>') {
-        angleDepth = Math.max(0, angleDepth - 1)
+      else if (closeAngleDelta(t.lit) > 0) {
+        angleDepth = Math.max(0, angleDepth - closeAngleDelta(t.lit))
         expectAtom = false
       }
       i++
@@ -1000,16 +1409,57 @@ class Analyzer {
     return i - 1
   }
 
-  private skipAngles(openIdx: number): number {
+  private skipAngles(openIdx: number, registerTypeParams = false): number {
     let depth = 0
     for (let i = openIdx; i < this.tokens.length; i++) {
-      if (this.tokens[i].lit === '<') depth++
-      else if (this.tokens[i].lit === '>') {
-        depth--
-        if (depth === 0) return i + 1
+      const lit = this.tokens[i].lit
+      if (lit === '<') depth++
+      else if (closeAngleDelta(lit) > 0) {
+        depth = Math.max(0, depth - closeAngleDelta(lit))
+        if (depth === 0) {
+          if (registerTypeParams) this.markGenericTypeParams(openIdx, i)
+          else {
+            for (let k = openIdx; k <= i; k++) this.declTokenIndices.add(k)
+          }
+          return i + 1
+        }
       }
     }
     return openIdx
+  }
+
+  private findMatchingTypeArgsAngle(openIdx: number): number {
+    const toks = this.tokens
+    let depth = 0
+    let pD = 0
+    let bD = 0
+    let brD = 0
+    for (let i = openIdx; i < toks.length; i++) {
+      const t = toks[i]
+      if (t.kind === 'eof') return -1
+      if (t.lit === '=>') continue
+      if (t.lit === '(') pD++
+      else if (t.lit === ')') {
+        pD--
+        if (pD < 0) return -1
+      } else if (t.lit === '{') bD++
+      else if (t.lit === '}') {
+        bD--
+        if (bD < 0) return -1
+      } else if (t.lit === '[') brD++
+      else if (t.lit === ']') {
+        brD--
+        if (brD < 0) return -1
+      } else if (pD === 0 && bD === 0 && brD === 0 && (t.lit === ';' || t.lit === '&&' || t.lit === '||')) {
+        return -1
+      } else if (t.lit === '<') {
+        depth++
+      } else if (closeAngleDelta(t.lit) > 0) {
+        depth -= closeAngleDelta(t.lit)
+        if (depth <= 0) return i
+      }
+    }
+    return -1
   }
 
   private collectParamNames(fromIdx: number, toIdx: number, kind: LocalKind, end: Position) {
@@ -1019,33 +1469,71 @@ class Analyzer {
     let typeColonDepth = 0
     let parenDepth = 0
     let braceDepth = 0
+    let bracketDepth = 0
+    let angleDepth = 0
+    const paramModifiers = new Set(['public', 'private', 'protected', 'readonly', 'override'])
     for (let i = fromIdx; i < toIdx; i++) {
       const t = toks[i]
       if (t.lit === '(') parenDepth++
       else if (t.lit === ')') parenDepth = Math.max(0, parenDepth - 1)
       else if (t.lit === '{') braceDepth++
       else if (t.lit === '}') braceDepth = Math.max(0, braceDepth - 1)
+      else if (t.lit === '[') bracketDepth++
+      else if (t.lit === ']') bracketDepth = Math.max(0, bracketDepth - 1)
+      else if (t.lit === '<' && typeColonDepth > 0) angleDepth++
+      else if (closeAngleDelta(t.lit) > 0 && typeColonDepth > 0 && angleDepth > 0) {
+        angleDepth = Math.max(0, angleDepth - closeAngleDelta(t.lit))
+      }
 
-      if (t.lit === ':' && parenDepth === 0) {
-        typeColonDepth++
-        expectingName = false
-        continue
+      if (t.lit === ':' && parenDepth === 0 && angleDepth === 0) {
+        if (braceDepth === 0 && bracketDepth === 0) {
+          typeColonDepth++
+          expectingName = false
+          continue
+        }
       }
-      if (t.lit === ',' && parenDepth === 0 && braceDepth === 0) {
-        expectingName = true
-        typeColonDepth = 0
-        continue
+      if (t.lit === ',' && parenDepth === 0 && angleDepth === 0) {
+        if (braceDepth === 0 && bracketDepth === 0) {
+          expectingName = true
+          typeColonDepth = 0
+          continue
+        }
+        if (typeColonDepth === 0) {
+          expectingName = true
+          continue
+        }
       }
-      if (t.lit === '=' && parenDepth === 0 && braceDepth === 0) {
+      if (t.lit === '=' && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0 && angleDepth === 0) {
         expectingName = false
         typeColonDepth = 0
         continue
       }
       if (typeColonDepth > 0) {
-        if (t.kind === 'name') this.declTokenIndices.add(i)
+        if (t.kind === 'name' || t.lit === '=>') this.declTokenIndices.add(i)
         continue
       }
       if (expectingName && t.kind === 'name') {
+        if (braceDepth === 0 && bracketDepth === 0 && paramModifiers.has(t.lit) && toks[i + 1]?.kind === 'name') {
+          this.declTokenIndices.add(i)
+          continue
+        }
+        if (braceDepth > 0 && toks[i + 1]?.lit === ':') {
+          this.declTokenIndices.add(i)
+          if (toks[i + 2]?.kind === 'name') {
+            const alias = toks[i + 2]
+            this.declTokenIndices.add(i + 2)
+            this.model.locals.push({
+              name: alias.lit,
+              kind,
+              start: { line: alias.line, col: alias.col },
+              end,
+              decl: { line: alias.line, col: alias.col },
+            })
+            expectingName = false
+            i += 2
+            continue
+          }
+        }
         this.declTokenIndices.add(i)
         this.model.locals.push({
           name: t.lit,
@@ -1064,13 +1552,15 @@ class Analyzer {
     let i = startIdx
     let braceDepth = 0
     let bracketDepth = 0
+    let parenDepth = 0
+    let angleDepth = 0
     let expectingName = true
     let inType = false
 
     while (i < toks.length) {
       const t = toks[i]
       if (t.kind === 'eof') break
-      if (braceDepth === 0 && bracketDepth === 0) {
+      if (braceDepth === 0 && bracketDepth === 0 && parenDepth === 0 && angleDepth === 0) {
         if (t.lit === ';' || t.lit === '=' || t.lit === ')' || (t.kind === 'name' && (t.lit === 'in' || t.lit === 'of'))) {
           break
         }
@@ -1080,20 +1570,54 @@ class Analyzer {
       else if (t.lit === '}') braceDepth = Math.max(0, braceDepth - 1)
       else if (t.lit === '[') bracketDepth++
       else if (t.lit === ']') bracketDepth = Math.max(0, bracketDepth - 1)
+      else if (t.lit === '(' && inType) parenDepth++
+      else if (t.lit === ')' && inType) parenDepth = Math.max(0, parenDepth - 1)
+      else if (t.lit === '<' && inType) angleDepth++
+      else if (closeAngleDelta(t.lit) > 0 && inType && angleDepth > 0) {
+        angleDepth = Math.max(0, angleDepth - closeAngleDelta(t.lit))
+      }
 
-      if (t.lit === ':' && braceDepth === 0 && bracketDepth === 0) {
+      if (t.lit === ':' && braceDepth === 0 && bracketDepth === 0 && parenDepth === 0 && angleDepth === 0) {
         inType = true
         expectingName = false
         i++
         continue
       }
-      if (t.lit === ',' && braceDepth === 0 && bracketDepth === 0) {
-        inType = false
-        expectingName = true
-        i++
-        continue
+      if (t.lit === ',' && parenDepth === 0 && angleDepth === 0) {
+        if (braceDepth === 0 && bracketDepth === 0) {
+          inType = false
+          expectingName = true
+          i++
+          continue
+        }
+        if (!inType) {
+          expectingName = true
+          i++
+          continue
+        }
       }
       if (!inType && expectingName && t.kind === 'name') {
+        if (braceDepth > 0 && toks[i + 1]?.lit === ':') {
+          this.declTokenIndices.add(i)
+          if (toks[i + 2]?.kind === 'name') {
+            const alias = toks[i + 2]
+            this.declTokenIndices.add(i + 2)
+            if (depth === 0 && kind === 'local') {
+              this.model.globals.add(alias.lit)
+              if (alias.lit === 'loop') this.topLevelLoop = true
+            }
+            this.model.locals.push({
+              name: alias.lit,
+              kind,
+              start: { line: alias.line, col: alias.col },
+              end: scopeEnd,
+              decl: { line: alias.line, col: alias.col },
+            })
+            expectingName = false
+            i += 3
+            continue
+          }
+        }
         this.declTokenIndices.add(i)
         if (depth === 0 && kind === 'local') {
           this.model.globals.add(t.lit)
@@ -1107,7 +1631,7 @@ class Analyzer {
           decl: { line: t.line, col: t.col },
         })
         expectingName = braceDepth > 0 || bracketDepth > 0
-      } else if (inType && t.kind === 'name') {
+      } else if (inType && (t.kind === 'name' || t.lit === '=>')) {
         this.declTokenIndices.add(i)
       }
       i++
@@ -1159,21 +1683,41 @@ class Analyzer {
       if ((prev?.lit === '{' || prev?.lit === ',') && (next?.lit === ':' || next?.lit === '?:')) continue
       if (prev?.lit === ':' && this.typeNames.has(t.lit)) continue
 
-      // TypeScript `expr as Type` / `expr as const`
+      // TypeScript `expr as Type` / `expr as const` / `expr satisfies Type`
       if (
-        t.lit === 'as' &&
+        (t.lit === 'as' || t.lit === 'satisfies') &&
         prev &&
         prev.lit !== '.' &&
         prev.lit !== '?.' &&
         (prev.kind === 'name' ||
-          prev.kind === 'string' ||
+          (prev.kind === 'string' && !prev.lit.endsWith('${')) ||
           prev.kind === 'number' ||
           prev.lit === ')' ||
           prev.lit === ']' ||
-          prev.lit === '}') &&
-        !this.localInScope('as', t.line, t.col) &&
+          prev.lit === '}' ||
+          prev.lit === 'true' ||
+          prev.lit === 'false' ||
+          prev.lit === 'null' ||
+          prev.lit === 'this' ||
+          prev.lit === '!') &&
+        !this.localInScope(t.lit, t.line, t.col) &&
         next &&
-        (next.kind === 'name' || next.lit === '{' || next.lit === '[' || next.lit === '(' || next.lit === 'const' || next.lit === 'void' || next.lit === 'null')
+        (next.kind === 'name' ||
+          next.kind === 'string' ||
+          next.kind === 'number' ||
+          next.lit === '{' ||
+          next.lit === '[' ||
+          next.lit === '(' ||
+          next.lit === 'const' ||
+          next.lit === 'void' ||
+          next.lit === 'null' ||
+          next.lit === 'true' ||
+          next.lit === 'false' ||
+          next.lit === 'typeof' ||
+          next.lit === 'keyof' ||
+          next.lit === 'readonly' ||
+          next.lit === 'unique' ||
+          next.lit === '-')
       ) {
         i = this.skipTypeExprAfterAs(i + 1)
         continue
@@ -1192,7 +1736,18 @@ class Analyzer {
         parts.push(toks[endIdx + 2])
         endIdx += 2
       }
-      const afterChain = toks[endIdx + 1]
+      let callCheckIdx = endIdx + 1
+      if (toks[callCheckIdx]?.lit === '<') {
+        const closeAngle = this.findMatchingTypeArgsAngle(callCheckIdx)
+        if (closeAngle >= 0) {
+          const afterAngle = toks[closeAngle + 1]
+          if (afterAngle?.lit === '(' || afterAngle?.kind === 'string') {
+            endIdx = closeAngle
+            callCheckIdx = closeAngle + 1
+          }
+        }
+      }
+      const afterChain = toks[callCheckIdx]
       const isCall = afterChain?.lit === '('
 
       if (local) {

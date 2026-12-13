@@ -48,6 +48,13 @@ export interface CompletionScope {
   path: string
 }
 
+function dotStepBefore(src: ArrayLike<string>, idx: number): number {
+  if (idx > 0 && src[idx - 1] === '.') {
+    return idx >= 2 && src[idx - 2] === '?' ? 2 : 1
+  }
+  return 0
+}
+
 /** Reads the typed prefix and the dotted path before it from the source text. */
 export function completionScope(m: Model, line: number, col: number): CompletionScope {
   const src = m.text.chars
@@ -56,16 +63,19 @@ export function completionScope(m: Model, line: number, col: number): Completion
   while (start > 0 && isIdentRune(src[start - 1])) start--
 
   let path = ''
-  if (start > 0 && src[start - 1] === '.') {
-    const dot = start - 1
+  const step = dotStepBefore(src, start)
+  if (step > 0) {
+    const dot = start - step
     let p = dot
     while (p > 0 && isIdentRune(src[p - 1])) p--
     path = m.text.slice(p, dot)
-    while (p > 0 && src[p - 1] === '.') {
-      let q = p - 1
+    while (true) {
+      const prevStep = dotStepBefore(src, p)
+      if (prevStep === 0) break
+      let q = p - prevStep
       while (q > 0 && isIdentRune(src[q - 1])) q--
-      if (q === p - 1) break
-      path = m.text.slice(q, p - 1) + '.' + path
+      if (q === p - prevStep) break
+      path = m.text.slice(q, p - prevStep) + '.' + path
       p = q
     }
   }
@@ -238,13 +248,17 @@ export function hoverAtPosition(m: Model | null | undefined, line: number, col: 
   let start = idx
   while (
     start >= 2 &&
-    tokens[start - 1].lit === '.' &&
+    (tokens[start - 1].lit === '.' || tokens[start - 1].lit === '?.') &&
     (tokens[start - 2].kind === 'name' || tokens[start - 2].kind === 'keyword')
   ) {
     start -= 2
   }
   let end = idx
-  while (end + 2 < tokens.length && tokens[end + 1].lit === '.' && tokens[end + 2].kind === 'name') {
+  while (
+    end + 2 < tokens.length &&
+    (tokens[end + 1].lit === '.' || tokens[end + 1].lit === '?.') &&
+    tokens[end + 2].kind === 'name'
+  ) {
     end += 2
   }
   const parts: string[] = []

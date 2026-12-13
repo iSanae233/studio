@@ -233,4 +233,79 @@ function loop() {
 `
     expect(analyze(src, { preludeVersion: 2 })).toEqual([])
   })
+
+  it('accepts modern TypeScript syntax: literal-union as, satisfies, generic calls, typed arrows, classes, declare, and template interpolation', () => {
+    const src = `// af-prelude-version: 2
+declare function nativeHelper(x: number): void;
+export type { Message };
+
+function identity<T>(x: T): T {
+  return x;
+}
+
+const mapItems = <T,>(items: Array<T>, fn: (item: T, idx?: number) => string): Array<string> => {
+  return items.map((it: T, i: number): string => fn(it, i));
+};
+
+class Greeter<T extends string> {
+  private prefix: string = "hi";
+  readonly suffix!: string;
+  constructor(prefix: T) {
+    this.prefix = prefix as string;
+  }
+  greet(name: string): string {
+    return \`\${this.prefix} \${name}\`;
+  }
+}
+
+tool.def({
+  name: "browse_page",
+  description: "Open a URL",
+  params: { type: "object", properties: { mode: { type: "string" } } },
+  handler(args: Record<string, unknown>): string {
+    const mode = typeof args.mode === "string" ? (args.mode as "text" | "html" | "markdown" | "links") : "markdown";
+    return mode;
+  },
+});
+
+function destructured({ a, b: alias }: { a: string; b: number }): string {
+  return \`\${a}:\${alias}\`;
+}
+
+function loop() {
+  const msg = session.inbox();
+  const state = session.state.get<Record<string, Array<string>>>("cache");
+  const g = new Greeter("hello");
+  const sat = { host: "api.github.com" } satisfies Record<string, string>;
+  const chained = null as unknown as Message;
+  const arr = mapItems(["world"], (s: string): string => g.greet(s));
+  const out = identity<string>(arr[0]);
+  const summary = \`\${out} \${sat.host} \${destructured({ a: String(msg.text || ""), b: state ? 1 : 0 })}\`;
+  if (!chained && summary) {
+    nativeHelper(1);
+    session.send(summary);
+  }
+}
+`
+    expect(analyze(src, { preludeVersion: 2 })).toEqual([])
+  })
+
+  it('flags top-level yielding generic calls and unknown globals inside template interpolations', () => {
+    const topYield = `// af-prelude-version: 2
+const cached = session.state.get<Record<string, string>>("k");
+function loop() {
+  log.info(String(cached));
+}
+`
+    expect(codes(analyze(topYield, { preludeVersion: 2 }))).toContain('api.top-level-yield')
+
+    const tplTypo = `// af-prelude-version: 2
+function loop() {
+  const m = session.inbox();
+  session.send(\`hi \${mesage} \${m.text}\`);
+}
+`
+    const diags = analyze(tplTypo, { preludeVersion: 2 })
+    expect(codes(diags)).toEqual(['global.unknown'])
+  })
 })

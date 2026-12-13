@@ -29,7 +29,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'session.send_delta', signature: 'session.send_delta(text): boolean', summary: 'One fragment of a streamed answer. Held until end of turn when the safety profile has filters.', kind: 'function', insert: 'send_delta(${1:text})', yields: true },
   { path: 'session.push', signature: 'session.push(channel, reply_to, text, opts?)', summary: 'Send proactively to a channel. reply_to may be null.', capability: 'channel.push', kind: 'function', insert: 'push(${1:channel}, ${2:reply_to}, ${3:text})', yields: true },
   { path: 'session.push_user', signature: 'session.push_user(uuid, text)', summary: 'Deliver a proactive message to a user channel resolved by identity.', capability: 'channel.push', kind: 'function', insert: 'push_user(${1:uuid}, ${2:text})', yields: true },
-  { path: 'session.skip', signature: 'session.skip(reason?): boolean', summary: 'Skip replying to the active message cleanly and record the reason in Event Center without ending the session.', kind: 'function', insert: 'skip(${1:"not_mentioned"})' },
+  { path: 'session.skip', signature: 'session.skip(reason?): boolean', summary: 'Skip replying to the active message cleanly and record the reason in Event Center without ending the session.', kind: 'function', insert: 'skip(${1:"not_mentioned"})', yields: true },
   { path: 'session.exit', signature: 'session.exit(): void', summary: 'End the session permanently. The loop never resumes.', kind: 'function', insert: 'exit()' },
   { path: 'session.state', signature: 'session.state', summary: 'Durable per-session key/value store (64 KiB values, 256 keys).', kind: 'table' },
   { path: 'session.state.set', signature: 'session.state.set(key, value)', summary: 'Store a JSON-encodable value for this session.', capability: 'session.state', kind: 'function', insert: 'set(${1:key}, ${2:value})', yields: true },
@@ -58,15 +58,15 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // scheduler
   { path: 'scheduler', signature: 'scheduler', summary: 'Session-scoped timers delivered as timer messages.', kind: 'table' },
-  { path: 'scheduler.every', signature: 'scheduler.every(interval_s): { id }', summary: 'Fire every N seconds.', kind: 'function', insert: 'every(${1:interval})', yields: true },
-  { path: 'scheduler.after', signature: 'scheduler.after(delay_s): { id }', summary: 'Fire once after a delay.', kind: 'function', insert: 'after(${1:delay})', yields: true },
-  { path: 'scheduler.cron', signature: 'scheduler.cron(expr): { id }', summary: 'Cron subset: */N minutes or fixed minute/hour; rest *.', kind: 'function', insert: 'cron(${1:expr})', yields: true },
+  { path: 'scheduler.every', signature: 'scheduler.every(interval_s, opts?): { id }', summary: 'Fire every N seconds.', kind: 'function', insert: 'every(${1:interval})', yields: true },
+  { path: 'scheduler.after', signature: 'scheduler.after(delay_s, opts?): { id }', summary: 'Fire once after a delay.', kind: 'function', insert: 'after(${1:delay})', yields: true },
+  { path: 'scheduler.cron', signature: 'scheduler.cron(expr, opts?): { id }', summary: 'Cron subset: */N minutes or fixed minute/hour; rest *.', kind: 'function', insert: 'cron(${1:expr})', yields: true },
   { path: 'scheduler.cancel', signature: 'scheduler.cancel(timer_id)', summary: 'Cancel a timer. Timers survive hot reload, so cancel before re-registering.', kind: 'function', insert: 'cancel(${1:timer_id})', yields: true },
 
   // llm
   { path: 'llm', signature: 'llm', summary: 'Model calls: chat, streaming, decisions, embeddings and reranking.', kind: 'table' },
   { path: 'llm.chat', signature: 'llm.chat(messages, opts?): ChatResponse', summary: 'One model call. opts: model, temperature, max_tokens, thinking, tools, tool_choice.', capability: 'llm.chat', kind: 'function', insert: 'chat(${1:messages}, ${2:opts})', yields: true },
-  { path: 'llm.stream', signature: 'llm.stream(messages, opts?): Iterable<StreamEvent>', summary: 'Token stream iterable. Use `for (const ev of llm.stream(...))`; early break closes automatically.', capability: 'llm.chat', kind: 'function', insert: 'stream(${1:messages})', yields: true },
+  { path: 'llm.stream', signature: 'llm.stream(messages, opts?): Iterable<StreamEvent | string>', summary: 'Token stream iterable. Use `for (const ev of llm.stream(...))`; early break closes automatically.', capability: 'llm.chat', kind: 'function', insert: 'stream(${1:messages})', yields: true },
   { path: 'llm.forward', signature: 'llm.forward(opts?): ChatResponse', summary: 'Forward the current OpenAI-channel request on the metered path. Pass the result to session.reply().', capability: 'llm.chat', kind: 'function', insert: 'forward()', yields: true },
   { path: 'llm.embed', signature: 'llm.embed(inputs, opts?): { vectors, usage }', summary: 'Embed a string, an array of strings, or multimodal parts.', capability: 'llm.chat', kind: 'function', insert: 'embed(${1:inputs})', yields: true },
   { path: 'llm.rerank', signature: 'llm.rerank(query, documents, opts?): { results }', summary: 'Rerank documents; result indexes are zero-based.', capability: 'llm.chat', kind: 'function', insert: 'rerank(${1:query}, ${2:documents})', yields: true },
@@ -74,16 +74,16 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // openai
   { path: 'openai', signature: 'openai', summary: 'The request behind the current OpenAI-compatible turn (read-only).', kind: 'table' },
-  { path: 'openai.request', signature: 'openai.request(): OpenAIRequest', summary: 'Full inbound request as JSON data (refused above 4 MiB; use llm.forward instead).', capability: 'llm.chat', kind: 'function', insert: 'request()', yields: true },
+  { path: 'openai.request', signature: 'openai.request(): Record<string, unknown>', summary: 'Full inbound request as JSON data (refused above 4 MiB; use llm.forward instead).', capability: 'llm.chat', kind: 'function', insert: 'request()', yields: true },
 
   // memory / store
   { path: 'memory', signature: 'memory', summary: 'Personal memory records scoped by the turn identity.', kind: 'table' },
   { path: 'memory.write', signature: 'memory.write(record): boolean', summary: 'Write a memory record into the agent memory profile.', capability: 'memory', kind: 'function', insert: 'write(${1:record})', yields: true },
-  { path: 'memory.recall', signature: 'memory.recall(query, opts?): Array<{ key, value, meta }>', summary: 'Recall memories. Returns an array of matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
+  { path: 'memory.recall', signature: 'memory.recall(query, opts?): StoreRecord[]', summary: 'Recall memories. Returns an array of matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
   { path: 'store', signature: 'store', summary: 'Raw scoped stores for custom schemas and tables.', kind: 'table' },
   { path: 'store.put', signature: 'store.put(table, key, value, opts?)', summary: 'Write a record. opts: ttl seconds, vector embedding.', capability: 'memory', kind: 'function', insert: 'put(${1:table}, ${2:key}, ${3:value})', yields: true },
   { path: 'store.get', signature: 'store.get(table, key): { value, found }', summary: 'Read one record.', capability: 'memory', kind: 'function', insert: 'get(${1:table}, ${2:key})', yields: true },
-  { path: 'store.query', signature: 'store.query(table, query): { records }', summary: 'Query a store; returns { records }.', capability: 'memory', kind: 'function', insert: 'query(${1:table}, ${2:query})', yields: true },
+  { path: 'store.query', signature: 'store.query(table, query?): StoreQueryResult', summary: 'Query a store; returns { records }.', capability: 'memory', kind: 'function', insert: 'query(${1:table}, ${2:query})', yields: true },
   { path: 'store.delete', signature: 'store.delete(table, key)', summary: 'Delete one record.', capability: 'memory', kind: 'function', insert: 'delete(${1:table}, ${2:key})', yields: true },
   { path: 'store.scopes', signature: 'store.scopes(table): string[]', summary: 'Enumerate scopes. Maintenance provenance only (system or scheduler turns).', capability: 'memory', kind: 'function', insert: 'scopes(${1:table})', yields: true, maintenance: true },
 
@@ -95,15 +95,16 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'tool.def', signature: 'tool.def(spec)', summary: 'Declare a model-visible tool at chunk top level before loop().', capability: 'tools', kind: 'function', insert: 'def({\n  name: ${1:"script:tool"},\n  description: ${2:"..."},\n  params: ${3:{ type: "object", properties: {} }},\n  handler(args) {\n    $0\n  },\n})' },
 
   // shell
-  { path: 'shell', signature: 'shell', summary: 'Local sandbox project jobs.', kind: 'table' },
-  { path: 'shell.run', signature: 'shell.run(command, opts?): ExecResult', summary: 'Run one sandbox command on a project. opts: project, environment, workdir, env, timeout.', capability: 'shell.exec', kind: 'function', insert: 'run(${1:command})', yields: true },
+  { path: 'shell', signature: 'shell', summary: 'On-demand sandbox project jobs and Nix package management.', kind: 'table' },
+  { path: 'shell.run', signature: 'shell.run(command, opts?): ExecResult', summary: 'Run one sandbox command on a project. opts: project, environment, workdir, env, packages, timeout.', capability: 'shell.exec', kind: 'function', insert: 'run(${1:command})', yields: true },
   { path: 'shell.start', signature: 'shell.start(command, opts?): { id, state }', summary: 'Queue a sandbox job in the background; result arrives as a "shell.result" inbox message.', capability: 'shell.exec', kind: 'function', insert: 'start(${1:command})', yields: true },
-  { path: 'shell.status', signature: 'shell.status(job_id): Job', summary: 'Background job state and output tail.', capability: 'shell.exec', kind: 'function', insert: 'status(${1:job_id})', yields: true },
-  { path: 'shell.cancel', signature: 'shell.cancel(job_id): Job', summary: 'Stop a running background job of this session.', capability: 'shell.exec', kind: 'function', insert: 'cancel(${1:job_id})', yields: true },
+  { path: 'shell.status', signature: 'shell.status(job_id): SandboxJob', summary: 'Background job state and output tail.', capability: 'shell.exec', kind: 'function', insert: 'status(${1:job_id})', yields: true },
+  { path: 'shell.cancel', signature: 'shell.cancel(job_id): SandboxJob', summary: 'Stop a running background job of this session.', capability: 'shell.exec', kind: 'function', insert: 'cancel(${1:job_id})', yields: true },
+  { path: 'shell.packages', signature: 'shell.packages(opts?: ShellPackagesOpts): ShellPackagesResult', summary: 'Inspect or update project sandbox packages (opts: action, packages, project, verify, translate_apt).', capability: 'shell.exec', kind: 'function', insert: 'packages()', yields: true },
 
   // ssh
   { path: 'ssh', signature: 'ssh', summary: 'Remote SSH connections (host credentials stay in Go).', kind: 'table' },
-  { path: 'ssh.spawn', signature: 'ssh.spawn(opts?): { id, provider, state }', summary: 'Open a remote SSH connection, inheriting agents.<name>.ssh defaults. Supports checkout (project, ref, volumes) and scratch_mount.', capability: 'net.ssh', kind: 'function', insert: 'spawn({ ${1:host: "box:22"} })', yields: true },
+  { path: 'ssh.spawn', signature: 'ssh.spawn(opts?): SSHHandle', summary: 'Open a remote SSH connection, inheriting agents.<name>.ssh defaults. Supports checkout (project, ref, volumes) and scratch_mount.', capability: 'net.ssh', kind: 'function', insert: 'spawn({ ${1:host: "box:22"} })', yields: true },
   { path: 'ssh.exec', signature: 'ssh.exec(id, command, opts?): ExecResult', summary: 'Run a command on an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'exec(${1:id}, ${2:command})', yields: true },
   { path: 'ssh.read', signature: 'ssh.read(id, path): { ok, path, content }', summary: 'Read a text file over an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'read(${1:id}, ${2:path})', yields: true },
   { path: 'ssh.write', signature: 'ssh.write(id, path, content)', summary: 'Write a text file over an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'write(${1:id}, ${2:path}, ${3:content})', yields: true },
@@ -117,7 +118,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'os', signature: 'os', summary: 'UTC clock and allow-listed environment access.', kind: 'table' },
   { path: 'os.env', signature: 'os.env(name): string', summary: 'Read an engine environment variable; "" when unset.', capability: 'net.http', kind: 'function', insert: 'env(${1:name})', yields: true },
   { path: 'os.time', signature: 'os.time(): number', summary: 'Current UTC Unix seconds.', kind: 'function', insert: 'time()' },
-  { path: 'os.date', signature: 'os.date(format?, ts?): object | string', summary: 'UTC date components or formatted timestamp.', kind: 'function', insert: 'date(${1:format}, ${2:ts})' },
+  { path: 'os.date', signature: 'os.date(format?, ts?): OSDateFields | string', summary: 'UTC date components or formatted timestamp.', kind: 'function', insert: 'date(${1:format}, ${2:ts})' },
 
   // mail
   { path: 'mail', signature: 'mail', summary: 'IMAP and SMTP; credentials resolve in Go, never in script.', kind: 'table' },
@@ -127,43 +128,49 @@ export const preludeEntries: readonly ApiEntry[] = [
   // search
   { path: 'search', signature: 'search', summary: 'Native multi-engine web search governed by unified network ACLs.', capability: 'net.search', kind: 'table' },
   { path: 'search.engines', signature: 'search.engines(): { engines, default }', summary: 'List enabled search engines and the default engine.', capability: 'net.search', kind: 'function', insert: 'engines()', yields: true },
-  { path: 'search.web', signature: 'search.web(query, opts?): SearchWebResponse', summary: 'Search the web via configured native engines (opts: engine, engines, limit, lang, safe_search, categories, time_range, page).', capability: 'net.search', kind: 'function', insert: 'web(${1:query})', yields: true },
+  { path: 'search.web', signature: 'search.web(query, opts?): SearchWebResponse', summary: 'Search the web via configured native engines (opts: engine, count, time_range).', capability: 'net.search', kind: 'function', insert: 'web(${1:query})', yields: true },
 
   // browser
   { path: 'browser', signature: 'browser', summary: 'Native Playwright browser automation governed by unified network ACLs.', capability: 'net.browser', kind: 'table' },
-  { path: 'browser.open', signature: 'browser.open(opts?): BrowserPageInfo', summary: 'Open an isolated Playwright browser page handle (opts: session_id, timeout_ms, viewport).', capability: 'net.browser', kind: 'function', insert: 'open()', yields: true },
+  { path: 'browser.open', signature: 'browser.open(opts?): BrowserPageInfo', summary: 'Open an isolated Playwright browser page handle (opts: url, wait_until, timeout_ms, user_agent, viewport_width, viewport_height).', capability: 'net.browser', kind: 'function', insert: 'open()', yields: true },
   { path: 'browser.goto', signature: 'browser.goto(handle, url, opts?): BrowserGotoResult', summary: 'Navigate an open page to URL (opts: wait_until, timeout_ms).', capability: 'net.browser', kind: 'function', insert: 'goto(${1:handle}, ${2:url})', yields: true },
   { path: 'browser.click', signature: 'browser.click(handle, selector, opts?): { ok }', summary: 'Click an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'click(${1:handle}, ${2:selector})', yields: true },
   { path: 'browser.fill', signature: 'browser.fill(handle, selector, value, opts?): { ok }', summary: 'Clear and fill an input/textarea matched by selector.', capability: 'net.browser', kind: 'function', insert: 'fill(${1:handle}, ${2:selector}, ${3:value})', yields: true },
   { path: 'browser.type', signature: 'browser.type(handle, selector, text, opts?): { ok }', summary: 'Type characters into an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'type(${1:handle}, ${2:selector}, ${3:text})', yields: true },
   { path: 'browser.press', signature: 'browser.press(handle, selector, key, opts?): { ok }', summary: 'Press a keyboard key on an element matched by selector.', capability: 'net.browser', kind: 'function', insert: 'press(${1:handle}, ${2:selector}, ${3:key})', yields: true },
   { path: 'browser.wait_for', signature: 'browser.wait_for(handle, selector, opts?): { ok }', summary: 'Wait until selector satisfies state (visible, attached, hidden, detached).', capability: 'net.browser', kind: 'function', insert: 'wait_for(${1:handle}, ${2:selector})', yields: true },
-  { path: 'browser.content', signature: 'browser.content(handle, opts?): BrowserContentResult', summary: 'Read text, links, title, or sanitized HTML from an open page.', capability: 'net.browser', kind: 'function', insert: 'content(${1:handle})', yields: true },
-  { path: 'browser.screenshot', signature: 'browser.screenshot(handle, opts?): BrowserScreenshotResult', summary: 'Capture a screenshot to a media handle (opts: full_page, format, save_to_scratch).', capability: 'net.browser', kind: 'function', insert: 'screenshot(${1:handle})', yields: true },
+  { path: 'browser.content', signature: 'browser.content(handle, opts?): BrowserContentResult', summary: 'Read text, markdown, links, or sanitized HTML from an open page (opts: mode, max_chars, save_to).', capability: 'net.browser', kind: 'function', insert: 'content(${1:handle})', yields: true },
+  { path: 'browser.screenshot', signature: 'browser.screenshot(handle, opts?): BrowserScreenshotResult', summary: 'Capture a screenshot to a media handle or scratch file (opts: full_page, format, save_to, base64, timeout_ms).', capability: 'net.browser', kind: 'function', insert: 'screenshot(${1:handle})', yields: true },
   { path: 'browser.eval', signature: 'browser.eval(handle, expression, arg?): { ok, value }', summary: 'Evaluate an expression in the page context.', capability: 'net.browser', kind: 'function', insert: 'eval(${1:handle}, ${2:expression})', yields: true },
   { path: 'browser.close', signature: 'browser.close(handle): { ok }', summary: 'Close a browser page handle.', capability: 'net.browser', kind: 'function', insert: 'close(${1:handle})', yields: true },
 
   // files
   { path: 'files', signature: 'files', summary: 'User-scoped project files with engine-native commits and refs.', kind: 'table' },
   { path: 'files.put', signature: 'files.put(project, path, text | part, opts?): { ok, entry }', summary: 'Write a file scoped by the turn identity.', capability: 'files', kind: 'function', insert: 'put(${1:project}, ${2:path}, ${3:text})', yields: true },
-  { path: 'files.read', signature: 'files.read(project, path): { ok, entry }', summary: 'Read a file.', capability: 'files', kind: 'function', insert: 'read(${1:project}, ${2:path})', yields: true },
+  { path: 'files.meta', signature: 'files.meta(project, path): { ok, entry }', summary: 'Read file handle and metadata without loading contents into the VM.', capability: 'files', kind: 'function', insert: 'meta(${1:project}, ${2:path})', yields: true },
+  { path: 'files.read', signature: 'files.read(project, path, opts?): FileReadResult', summary: 'Read text content and metadata from a project file (opts: start_line, end_line, limit, max_bytes).', capability: 'files', kind: 'function', insert: 'read(${1:project}, ${2:path})', yields: true },
+  { path: 'files.grep', signature: 'files.grep(project, pattern, opts?): FileGrepResult', summary: 'Search text across project files (opts: prefix, regex, ignore_case, max_matches, context_lines).', capability: 'files', kind: 'function', insert: 'grep(${1:project}, ${2:pattern})', yields: true },
+  { path: 'files.patch', signature: 'files.patch(project, path, patch, opts?): FilePatchResult', summary: 'Apply exact search-and-replace edits to a project file with optional expected_revision check.', capability: 'files', kind: 'function', insert: 'patch(${1:project}, ${2:path}, ${3:{ old_text: "", new_text: "" }})', yields: true },
   { path: 'files.list', signature: 'files.list(project, prefix?): { ok, entries }', summary: 'List files under a prefix.', capability: 'files', kind: 'function', insert: 'list(${1:project})', yields: true },
   { path: 'files.delete', signature: 'files.delete(project, path): { ok }', summary: 'Delete a file.', capability: 'files', kind: 'function', insert: 'delete(${1:project}, ${2:path})', yields: true },
   { path: 'files.projects', signature: 'files.projects(): { ok, projects }', summary: 'List caller projects.', capability: 'files', kind: 'function', insert: 'projects()', yields: true },
   { path: 'files.commit', signature: 'files.commit(project, opts?): { ok, commit }', summary: 'Snapshot project files; opts: ref, message.', capability: 'files', kind: 'function', insert: 'commit(${1:project})', yields: true },
   { path: 'files.checkout', signature: 'files.checkout(project, ref): { ok, manifest }', summary: 'Restore a ref or commit id.', capability: 'files', kind: 'function', insert: 'checkout(${1:project}, ${2:ref})', yields: true },
   { path: 'files.scratch', signature: 'files.scratch', summary: 'Scratch files shared with HTTP save_to and media handles.', kind: 'table' },
-  { path: 'files.scratch.put', signature: 'files.scratch.put(name, text | part): { ok, entry }', summary: 'Write a scratch file.', capability: 'files', kind: 'function', insert: 'put(${1:name}, ${2:text})', yields: true },
-  { path: 'files.scratch.read', signature: 'files.scratch.read(name): { ok, entry }', summary: 'Read a scratch file.', capability: 'files', kind: 'function', insert: 'read(${1:name})', yields: true },
+  { path: 'files.scratch.put', signature: 'files.scratch.put(name, content, opts?): { ok, entry }', summary: 'Write a scratch file.', capability: 'files', kind: 'function', insert: 'put(${1:name}, ${2:text})', yields: true },
+  { path: 'files.scratch.meta', signature: 'files.scratch.meta(name): { ok, entry }', summary: 'Read scratch file handle and metadata without loading contents into the VM.', capability: 'files', kind: 'function', insert: 'meta(${1:name})', yields: true },
+  { path: 'files.scratch.read', signature: 'files.scratch.read(name, opts?): FileReadResult', summary: 'Read text content and metadata from a scratch file (opts: start_line, end_line, limit, max_bytes).', capability: 'files', kind: 'function', insert: 'read(${1:name})', yields: true },
+  { path: 'files.scratch.grep', signature: 'files.scratch.grep(pattern, opts?): FileGrepResult', summary: 'Search text across scratch files (opts: prefix, regex, ignore_case, max_matches, context_lines).', capability: 'files', kind: 'function', insert: 'grep(${1:pattern})', yields: true },
+  { path: 'files.scratch.patch', signature: 'files.scratch.patch(name, patch, opts?): FilePatchResult', summary: 'Apply exact search-and-replace edits to a scratch file with optional expected_revision check.', capability: 'files', kind: 'function', insert: 'patch(${1:name}, ${2:{ old_text: "", new_text: "" }})', yields: true },
   { path: 'files.scratch.list', signature: 'files.scratch.list(): { ok, entries }', summary: 'List scratch files.', capability: 'files', kind: 'function', insert: 'list()', yields: true },
 
   // user / runtime / credential
   { path: 'user', signature: 'user', summary: 'Read-only facts about the user served by the turn.', kind: 'table' },
-  { path: 'user.current', signature: 'user.current(): { ok, registered, id, display_name, identities }', summary: 'The current user or registered=false.', capability: 'users', kind: 'function', insert: 'current()', yields: true },
+  { path: 'user.current', signature: 'user.current(): UserInfo', summary: 'The current user or registered=false.', capability: 'users', kind: 'function', insert: 'current()', yields: true },
   { path: 'user.usage', signature: 'user.usage(): { input, output, used, limit }', summary: 'Token and quota usage for the user.', capability: 'users', kind: 'function', insert: 'usage()', yields: true },
   { path: 'user.has_credential', signature: 'user.has_credential(service): { ok, present }', summary: 'Whether a stored credential exists; never returns its secret value.', capability: 'users', kind: 'function', insert: 'has_credential(${1:service})', yields: true },
-  { path: 'user.get', signature: 'user.get(id): UserProfile', summary: 'Read one profile. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'get(${1:id})', yields: true, maintenance: true },
-  { path: 'user.list', signature: 'user.list(): UserProfile[]', summary: 'List profiles. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'list()', yields: true, maintenance: true },
+  { path: 'user.get', signature: 'user.get(id): Record<string, unknown>', summary: 'Read one profile. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'get(${1:id})', yields: true, maintenance: true },
+  { path: 'user.list', signature: 'user.list(): Array<Record<string, unknown>>', summary: 'List profiles. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'list()', yields: true, maintenance: true },
   { path: 'runtime', signature: 'runtime', summary: 'Read-only deployment data.', kind: 'table' },
   { path: 'runtime.triggers', signature: 'runtime.triggers(): { ok, triggers }', summary: 'Merged trigger list snapshotted at boot.', kind: 'function', insert: 'triggers()' },
   { path: 'credential', signature: 'credential', summary: 'Per-agent credential access.', kind: 'table' },

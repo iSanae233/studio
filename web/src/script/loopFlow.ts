@@ -37,7 +37,7 @@ export interface LoopFlowGraph {
   edges: FlowEdge[]
 }
 
-const NOISE_OPS = new Set(['log.debug', 'log.info', 'log.warn', 'log.error', 'time.now'])
+const NOISE_OPS = new Set(['log.debug', 'log.info', 'log.warn', 'log.error'])
 
 const TARGETED_OPS = new Set([
   'tools.run',
@@ -55,19 +55,21 @@ const TARGETED_OPS = new Set([
   'http.post',
   'store.get',
   'store.put',
-  'store.set',
+  'store.query',
   'store.delete',
-  'store.list',
-  'store.search',
+  'files.put',
+  'files.meta',
   'files.read',
-  'files.write',
+  'files.grep',
+  'files.patch',
   'files.list',
-  'files.stat',
   'files.delete',
   'files.commit',
   'files.checkout',
-  'files.search',
-  'files.patch',
+  'files.scratch.put',
+  'files.scratch.meta',
+  'files.scratch.read',
+  'files.scratch.patch',
 ])
 
 interface IndexedFunction {

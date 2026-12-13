@@ -267,13 +267,20 @@ function skipBalanced(toks: Token[], openIdx: number, openLit: string, closeLit:
   return toks.length - 1
 }
 
+function closeAngleDelta(lit: string): number {
+  if (lit === '>') return 1
+  if (lit === '>>') return 2
+  if (lit === '>>>') return 3
+  return 0
+}
+
 function skipTypeParams(toks: Token[], openIdx: number): number {
   let depth = 0
   for (let i = openIdx; i < toks.length; i++) {
     const lit = toks[i].lit
     if (lit === '<') depth++
-    else if (lit === '>') {
-      depth--
+    else if (closeAngleDelta(lit) > 0) {
+      depth = Math.max(0, depth - closeAngleDelta(lit))
       if (depth === 0) return i + 1
     } else if (lit === '{' || lit === ';' || lit === '(') {
       return openIdx
@@ -309,7 +316,7 @@ function initLooksLikeFunction(toks: Token[], eqIdx: number): boolean {
         else if (t.lit === '{') bDepth++
         else if (t.lit === '}') bDepth = Math.max(0, bDepth - 1)
         else if (t.lit === '<') aDepth++
-        else if (t.lit === '>') aDepth = Math.max(0, aDepth - 1)
+        else if (closeAngleDelta(t.lit) > 0) aDepth = Math.max(0, aDepth - closeAngleDelta(t.lit))
         after++
       }
     }
@@ -372,12 +379,14 @@ export function extractTopLevelSymbols(file: string, source: string): ImportedSy
     const cur = toks[j]
     if (!cur || cur.kind === 'eof') continue
 
-    // `export { a, b as c }` (without `from '...'`)
-    if (sawExport && cur.lit === '{') {
-      const closeIdx = skipBalanced(toks, j, '{', '}')
+    // `export [type] { a, b as c }` (without `from '...'`)
+    const isTypeExport = sawExport && cur.kind === 'name' && cur.lit === 'type' && toks[j + 1]?.lit === '{'
+    const exportBraceIdx = isTypeExport ? j + 1 : j
+    if (sawExport && toks[exportBraceIdx]?.lit === '{') {
+      const closeIdx = skipBalanced(toks, exportBraceIdx, '{', '}')
       const after = toks[closeIdx + 1]
       if (!(after?.kind === 'name' && after.lit === 'from')) {
-        let k = j + 1
+        let k = exportBraceIdx + 1
         while (k < closeIdx) {
           if (toks[k].lit === ',') {
             k++
@@ -396,7 +405,12 @@ export function extractTopLevelSymbols(file: string, source: string): ImportedSy
             addSym(
               existing
                 ? { ...existing, name: expName }
-                : { name: expName, kind: 'variable', detail: `export ${expName}`, fromFile: file },
+                : {
+                    name: expName,
+                    kind: isTypeExport ? 'type' : 'variable',
+                    detail: isTypeExport ? `type ${expName}` : `export ${expName}`,
+                    fromFile: file,
+                  },
             )
             continue
           }
@@ -436,7 +450,7 @@ export function extractTopLevelSymbols(file: string, source: string): ImportedSy
               else if (rt.lit === '{') bD++
               else if (rt.lit === '}') bD = Math.max(0, bD - 1)
               else if (rt.lit === '<') aD++
-              else if (rt.lit === '>') aD = Math.max(0, aD - 1)
+              else if (closeAngleDelta(rt.lit) > 0) aD = Math.max(0, aD - closeAngleDelta(rt.lit))
               sigEndTok = rt
               retIdx++
             }
@@ -499,7 +513,7 @@ export function extractTopLevelSymbols(file: string, source: string): ImportedSy
         else if (kt.lit === '(') pD++
         else if (kt.lit === ')') pD = Math.max(0, pD - 1)
         else if (kt.lit === '<' && inType) aD++
-        else if (kt.lit === '>' && inType && aD > 0) aD--
+        else if (closeAngleDelta(kt.lit) > 0 && inType && aD > 0) aD = Math.max(0, aD - closeAngleDelta(kt.lit))
 
         if (bD === 0 && brD === 0 && pD === 0 && aD === 0) {
           if (kt.lit === ':' && !inInit) {

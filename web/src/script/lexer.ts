@@ -92,6 +92,8 @@ class Lexer {
   private readonly src: ArrayLike<string>
   private readonly n: number
   private i = 0
+  private braceDepth = 0
+  private tplStack: number[] = []
   tokens: Token[] = []
   diags: Diagnostic[] = []
   comments: Span[] = []
@@ -142,6 +144,7 @@ class Lexer {
   private canStartRegex(): boolean {
     if (this.tokens.length === 0) return true
     const prev = this.tokens[this.tokens.length - 1]
+    if (prev.kind === 'string' && prev.lit.endsWith('${')) return true
     if (prev.kind === 'keyword') return REGEX_AFTER_KEYWORDS.has(prev.lit)
     if (prev.kind === 'op') return prev.lit !== ')' && prev.lit !== ']' && prev.lit !== '++' && prev.lit !== '--'
     return false
@@ -230,10 +233,20 @@ class Lexer {
   private readTemplateString() {
     const start = this.i
     this.i++
+    this.readTemplateCont(start)
+  }
+
+  private readTemplateCont(start: number) {
     while (this.i < this.n) {
       const c = this.src[this.i]
       if (c === '`') {
         this.i++
+        this.add('string', start, this.i)
+        return
+      }
+      if (c === '$' && this.peek(1) === '{') {
+        this.i += 2
+        this.tplStack.push(this.braceDepth)
         this.add('string', start, this.i)
         return
       }
@@ -308,6 +321,25 @@ class Lexer {
 
   private readOp() {
     const start = this.i
+    const r = this.src[this.i]
+    if (r === '{') {
+      this.braceDepth++
+      this.i++
+      this.add('op', start, this.i)
+      return
+    }
+    if (r === '}') {
+      if (this.tplStack.length > 0 && this.tplStack[this.tplStack.length - 1] === this.braceDepth) {
+        this.tplStack.pop()
+        this.i++
+        this.readTemplateCont(start)
+        return
+      }
+      if (this.braceDepth > 0) this.braceDepth--
+      this.i++
+      this.add('op', start, this.i)
+      return
+    }
     for (const op of multiOps) {
       if (this.matchesAt(this.i, op)) {
         this.i += op.length

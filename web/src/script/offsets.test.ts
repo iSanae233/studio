@@ -153,6 +153,39 @@ describe('completion and hover by offset', () => {
     expect(missing.map((d) => d.capability)).toEqual(['net.search', 'net.browser'])
     expect(analyze(callSrc, { preludeVersion: 2, capabilities: ['net.search', 'net.browser'] })).toEqual([])
   })
+
+  it('completes, hovers, and checks capabilities for shell.packages and files meta/grep/patch', () => {
+    const shSrc = '// af-prelude-version: 2\nfunction loop() {\n  shell.\n}\n'
+    const shAt = shSrc.indexOf('shell.') + 'shell.'.length
+    expect(completionsAt(shSrc, shAt, opts).items.map((it) => it.label)).toEqual(['cancel', 'packages', 'run', 'start', 'status'])
+
+    const fSrc = '// af-prelude-version: 2\nfunction loop() {\n  files.\n}\n'
+    const fAt = fSrc.indexOf('files.') + 'files.'.length
+    expect(completionsAt(fSrc, fAt, opts).items.map((it) => it.label)).toEqual([
+      'checkout',
+      'commit',
+      'delete',
+      'grep',
+      'list',
+      'meta',
+      'patch',
+      'projects',
+      'put',
+      'read',
+      'scratch',
+    ])
+
+    const fsSrc = '// af-prelude-version: 2\nfunction loop() {\n  files.scratch.\n}\n'
+    const fsAt = fsSrc.indexOf('files.scratch.') + 'files.scratch.'.length
+    expect(completionsAt(fsSrc, fsAt, opts).items.map((it) => it.label)).toEqual(['grep', 'list', 'meta', 'patch', 'put', 'read'])
+
+    const optSrc = '// af-prelude-version: 2\nfunction loop() {\n  files?.read("p", "a");\n  files.scratch?.patch("s", []);\n  shell?.packages();\n}\n'
+    expect(hoverAt(optSrc, optSrc.indexOf('read'), opts)?.entry?.path).toBe('files.read')
+    expect(hoverAt(optSrc, optSrc.indexOf('patch'), opts)?.entry?.path).toBe('files.scratch.patch')
+    expect(hoverAt(optSrc, optSrc.indexOf('packages'), opts)?.entry?.path).toBe('shell.packages')
+    const missing = analyze(optSrc, { preludeVersion: 2, capabilities: [] }).filter((d) => d.code === 'capability.missing')
+    expect(missing.map((d) => d.capability)).toEqual(['files', 'files', 'shell.exec'])
+  })
 })
 
 describe('catalog', () => {
@@ -214,6 +247,8 @@ describe('editor sources', () => {
     expect(complete('/* block\n next| */')).toBeNull()
     expect(complete('const s = "the next|"')).toBeNull()
     expect(complete('function loop() {\n  |\n}', true)?.options.length).toBeGreaterThan(40)
+    expect(complete('const s = `hi ${l|}`')).not.toBeNull()
+    expect(complete('const s = `hi ${|}`', true)).not.toBeNull()
   })
 
   it('forwards bundleFiles and packageFiles through scriptSupport and hashes sibling edits in contextKey', () => {
