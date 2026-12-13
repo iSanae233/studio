@@ -33,19 +33,24 @@ export function templateDescription(tpl: Pick<Template, 'name' | 'description'>)
   return hasMessage(key) ? t(key) : tpl.description
 }
 
-/** The builder route for a new agent, optionally seeded from a template. */
-export function newAgentPath(template?: string): string {
-  return template ? '/new-agent?template=' + encodeURIComponent(template) : '/new-agent'
+/** The builder route for a new agent, optionally seeded from a template and/or project. */
+export function newAgentPath(template?: string, project?: string): string {
+  const qs = new URLSearchParams()
+  if (template) qs.set('template', template)
+  if (project) qs.set('project', project)
+  const str = qs.toString()
+  return str ? '/new-agent?' + str : '/new-agent'
 }
 
 export function NewAgentDialog() {
   const open = useUI((s) => s.newAgentOpen)
+  const project = useUI((s) => s.newAgentProject)
   const setOpen = useUI((s) => s.setNewAgent)
   const catalog = useCatalog()
   const navigate = useNavigate()
   const use = (template?: string) => {
     setOpen(false)
-    navigate(newAgentPath(template))
+    navigate(newAgentPath(template, project))
   }
   const card = (
     key: string,

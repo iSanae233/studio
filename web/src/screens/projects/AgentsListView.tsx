@@ -1,32 +1,46 @@
-// Agents: every configured agent and spawn profile on one dense list,
-// filterable by project. Rows open the builder; chat and delete are one click away.
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { FileCode2, FlaskConical, FolderKanban, Pencil, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { FileCode2, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { AgentRow, StudioProject } from '@/api/types'
-import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Page, Panel, SearchBox, Section, StatusChip, cx } from '@/components/ui'
-import { useAsync, useScreenActions } from '@/lib/hooks'
-import { pathTail } from '@/lib/format'
+import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Panel, SearchBox, Section, StatusChip, cx } from '@/components/ui'
 import { t } from '@/i18n'
-import { projectLoopPath } from '@/nav'
-import { useClient } from '@/state/session'
-import { useUI } from '@/state/ui'
-import { deleteSandclave } from './agentActions'
+import { pathTail } from '@/lib/format'
 
 const GRID = 'grid grid-cols-[minmax(160px,1.1fr)_minmax(120px,1.4fr)_minmax(140px,1fr)_190px_128px] items-center gap-3'
 
-export default function Agents() {
-  const client = useClient()
-  const navigate = useNavigate()
+export function AgentsListView({
+  rows,
+  loading,
+  error,
+  projects,
+  selectedProject,
+  onSelectProject,
+  onRetry,
+  onEditLoop,
+  onChat,
+  onOpenBuilder,
+  onDeleteAgent,
+  onNewAgent,
+  onNewSpawn,
+}: {
+  rows: AgentRow[] | null
+  loading: boolean
+  error: unknown
+  projects: StudioProject[]
+  selectedProject: string
+  onSelectProject: (project: string) => void
+  onRetry: () => void
+  onEditLoop: (row: AgentRow, isSpawn: boolean) => void
+  onChat: (name: string) => void
+  onOpenBuilder: (name: string, isSpawn: boolean) => void
+  onDeleteAgent: (name: string, isSpawn: boolean) => Promise<void>
+  onNewAgent: () => void
+  onNewSpawn: () => void
+}) {
   const [filter, setFilter] = useState('')
-  const [projectFilter, setProjectFilter] = useState<string>('__all__')
-  const { data: rows, error, loading, reload } = useAsync((signal) => client.agents(signal), [client])
-  const { data: projects } = useAsync((signal) => client.projects(signal).catch(() => [] as StudioProject[]), [client])
-  useScreenActions({ refresh: () => reload() })
 
   const projectNames = useMemo(() => {
     const set = new Set<string>()
-    for (const p of projects ?? []) set.add(p.name)
+    for (const p of projects) set.add(p.name)
     for (const r of rows ?? []) {
       if (r.project) set.add(r.project)
     }
@@ -36,8 +50,8 @@ export default function Agents() {
   const { agents, spawn } = useMemo(() => {
     const q = filter.trim().toLowerCase()
     const match = (r: AgentRow) => {
-      if (projectFilter === '__unassigned__' && r.project) return false
-      if (projectFilter !== '__all__' && projectFilter !== '__unassigned__' && r.project !== projectFilter) return false
+      if (selectedProject === '__unassigned__' && r.project) return false
+      if (selectedProject !== '__all__' && selectedProject !== '__unassigned__' && r.project !== selectedProject) return false
       return (
         q === '' ||
         r.name.toLowerCase().includes(q) ||
@@ -48,20 +62,14 @@ export default function Agents() {
     }
     const all = (rows ?? []).filter(match)
     return { agents: all.filter((r) => !r.spawn), spawn: all.filter((r) => r.spawn) }
-  }, [rows, filter, projectFilter])
+  }, [rows, filter, selectedProject])
 
   const total = rows?.length ?? 0
-  const newAgent = () => useUI.getState().setNewAgent(true)
-  const newSpawn = () => {
-    const qs = new URLSearchParams({ spawn: 'true' })
-    if (projectFilter !== '__all__' && projectFilter !== '__unassigned__') qs.set('project', projectFilter)
-    navigate('/new-agent?' + qs.toString())
-  }
 
   const renderRow = (row: AgentRow, isSpawn: boolean) => {
     const caps = row.capabilities ?? []
-    const open = () => navigate('/agents/' + encodeURIComponent(row.name) + (isSpawn ? '?spawn=true' : ''))
-    const openLoop = () => navigate(projectLoopPath(row.project, row.name, isSpawn, 'loop'))
+    const open = () => onOpenBuilder(row.name, isSpawn)
+    const openLoop = () => onEditLoop(row, isSpawn)
     return (
       <div
         key={(isSpawn ? 'spawn:' : 'agent:') + row.name}
@@ -111,16 +119,14 @@ export default function Agents() {
         <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
           <IconButton icon={FileCode2} label={t('agents.editLoop', { name: row.name })} onClick={openLoop} />
           {!isSpawn && (
-            <IconButton icon={FlaskConical} label={t('agents.chatWith', { name: row.name })} onClick={() => navigate('/playground?agent=' + encodeURIComponent(row.name))} />
+            <IconButton icon={FlaskConical} label={t('agents.chatWith', { name: row.name })} onClick={() => onChat(row.name)} />
           )}
           <IconButton icon={Pencil} label={t('agents.editWhat', { name: row.name })} onClick={open} />
           <IconButton
             icon={Trash2}
             label={t('agents.deleteWhat', { name: row.name })}
             tone="danger"
-            onClick={async () => {
-              if (await deleteSandclave(client, row.name, isSpawn)) reload(true)
-            }}
+            onClick={() => void onDeleteAgent(row.name, isSpawn)}
           />
         </div>
       </div>
@@ -128,35 +134,28 @@ export default function Agents() {
   }
 
   return (
-    <Page
-      title={t('agents.title')}
-      subtitle={t('agents.subtitle')}
-      actions={
-        <>
-          {total > 0 && <span className="font-mono text-xs text-faint">{t('agents.count', { n: total })}</span>}
-          <SearchBox value={filter} onChange={setFilter} placeholder={t('agents.filterPlaceholder')} className="w-56" />
-          <Button icon={FolderKanban} onClick={() => navigate('/projects')}>
-            {t('agents.openProjects')}
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-bg px-5 py-4">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {total > 0 && <span className="font-mono text-xs text-faint">{t('agents.count', { n: total })}</span>}
+        <SearchBox value={filter} onChange={setFilter} placeholder={t('agents.filterPlaceholder')} className="w-56" />
+        <div className="flex-1" />
+        <Button size="sm" icon={Plus} onClick={onNewSpawn}>
+          {t('agents.newSpawn')}
+        </Button>
+        {total > 0 && (
+          <Button size="sm" variant="primary" icon={Plus} onClick={onNewAgent}>
+            {t('agents.newAgent')}
           </Button>
-          <IconButton icon={RotateCw} label={t('common.refresh')} onClick={() => reload()} />
-          <Button icon={Plus} onClick={newSpawn}>
-            {t('agents.newSpawn')}
-          </Button>
-          {total > 0 && (
-            <Button variant="primary" icon={Plus} onClick={newAgent}>
-              {t('agents.newAgent')}
-            </Button>
-          )}
-        </>
-      }
-    >
-      <AsyncView loading={loading} error={error} hasData={!!rows} retry={() => reload()} loadingText={t('agents.loading')}>
+        )}
+      </div>
+
+      <AsyncView loading={loading} error={error} hasData={!!rows} retry={onRetry} loadingText={t('agents.loading')}>
         {total === 0 ? (
           <EmptyState
             title={t('agents.emptyTitle')}
             guidance={t('agents.emptyGuidance')}
             actionLabel={t('agents.emptyAction')}
-            onAction={newAgent}
+            onAction={onNewAgent}
           />
         ) : (
           <div className="flex flex-col gap-3">
@@ -171,10 +170,10 @@ export default function Agents() {
                   <button
                     key={pill.id}
                     type="button"
-                    onClick={() => setProjectFilter(pill.id)}
+                    onClick={() => onSelectProject(pill.id)}
                     className={cx(
                       'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                      projectFilter === pill.id
+                      selectedProject === pill.id
                         ? 'bg-accent text-white'
                         : 'bg-surface text-muted hover:bg-hover hover:text-text',
                     )}
@@ -186,12 +185,12 @@ export default function Agents() {
             )}
 
             {agents.length === 0 && spawn.length === 0 ? (
-              filter.trim() === '' && projectFilter === '__all__' ? (
+              filter.trim() === '' && selectedProject === '__all__' ? (
                 <EmptyState
                   title={t('agents.emptyTitle')}
                   guidance={t('agents.emptyGuidance')}
                   actionLabel={t('agents.emptyAction')}
-                  onAction={newAgent}
+                  onAction={onNewAgent}
                 />
               ) : (
                 <div className="py-8 text-center text-sm text-muted">{t('agents.noMatch')}</div>
@@ -229,6 +228,6 @@ export default function Agents() {
           </div>
         )}
       </AsyncView>
-    </Page>
+    </div>
   )
 }

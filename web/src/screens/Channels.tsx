@@ -511,7 +511,7 @@ export default function Channels() {
         message: t('channels.needAgentMessage'),
         confirmLabel: t('channels.goToAgents'),
       }).then((ok) => {
-        if (ok && alive.current) navigate('/agents')
+        if (ok && alive.current) navigate('/projects')
       })
       return
     }

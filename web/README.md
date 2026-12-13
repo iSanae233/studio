@@ -89,14 +89,7 @@ switcher live in the connection pill in the command bar.
   sessions; storage usage vs cap meter; onboarding checklist; agents and
   channels; credential store; sparklines of sampled counters; the instance
   registry. Refreshes every five seconds.
-- **Projects** — IDE-style workbench for multi-file TypeScript loops, static
-  agents, spawn profiles, shared packages, Orchestrator+Worker scaffolding,
-  docked Run/Docs panels, and interactive Project/Loop **Topology** canvas with
-  live multi-agent SSE trace overlay.
-- **Agents** — dense list of agents and spawn profiles with project filter,
-  multi-file loop badges, capabilities, persisted / runtime-only status, and
-  live sessions. Create from a template, configure, jump to loop files in
-  Projects, chat, or delete.
+- **Projects** — IDE-style workbench with **Agents**, **Editor**, and **Topology** views for managing agents and spawn profiles (project filter, capabilities, persisted/runtime-only & live-session badges, starter templates, chat, Builder, and delete), multi-file TypeScript loops, shared packages, Orchestrator+Worker scaffolding, docked Run/Docs panels, and interactive Project/Loop topology with live multi-agent SSE trace overlay.
 - **Builder** — agent and spawn-profile configuration across three tabs
   (`Config`, `Instructions`, `Raw YAML`) with preset pickers (model, memory, safety,
   net, shell, ssh), limits/budgets, Starter settings, capabilities, tools,

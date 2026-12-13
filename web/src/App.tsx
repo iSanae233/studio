@@ -20,7 +20,6 @@ import { LoginTitleBar, WindowControls, useWindowDrag } from '@/components/shell
 import { useFramelessWindow } from '@/lib/desktop'
 import Login from '@/screens/Login'
 import Overview from '@/screens/Overview'
-import Agents from '@/screens/Agents'
 import { NewAgentDialog } from '@/screens/NewAgentDialog'
 
 // The heavier screens load on first visit; the editors alone are most of the
@@ -270,10 +269,10 @@ export default function App() {
             <Routes key={client.displayURL}>
               <Route path="/" element={<Navigate to={firstVisiblePath()} replace />} />
               <Route path="/overview" element={<VisibleRoute id="overview"><Overview /></VisibleRoute>} />
-              <Route path="/agents" element={<VisibleRoute id="agents"><Agents /></VisibleRoute>} />
+              <Route path="/agents" element={<RedirectWithSearch to="/projects" />} />
               {/* Creating has its own path so an agent may be called anything, "new" included. */}
-              <Route path="/new-agent" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
-              <Route path="/agents/:name" element={<VisibleRoute id="agents"><Builder /></VisibleRoute>} />
+              <Route path="/new-agent" element={<VisibleRoute id="projects"><Builder /></VisibleRoute>} />
+              <Route path="/agents/:name" element={<VisibleRoute id="projects"><Builder /></VisibleRoute>} />
               <Route path="/projects" element={<VisibleRoute id="projects"><Projects /></VisibleRoute>} />
               <Route path="/projects/:project" element={<VisibleRoute id="projects"><Projects /></VisibleRoute>} />
               <Route path="/playground" element={<VisibleRoute id="playground"><Playground /></VisibleRoute>} />

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Template } from '@/api/types'
 import { useI18n } from '@/i18n'
-import { REMOVED_TEMPLATES, templateDescription, templateTitle, visibleTemplates } from './NewAgentDialog'
+import { REMOVED_TEMPLATES, newAgentPath, templateDescription, templateTitle, visibleTemplates } from './NewAgentDialog'
 
 function tplOf(name: string, title = name, description = 'Runtime fallback description'): Template {
   return {
@@ -58,5 +58,12 @@ describe('NewAgentDialog template filtering and i18n', () => {
     const unknown = tplOf('custom-starter', 'Custom Starter', 'Custom starter description')
     expect(templateTitle(unknown)).toBe('Custom Starter')
     expect(templateDescription(unknown)).toBe('Custom starter description')
+  })
+
+  it('builds /new-agent paths with optional template and project', () => {
+    expect(newAgentPath()).toBe('/new-agent')
+    expect(newAgentPath('qq-group-bot-fts')).toBe('/new-agent?template=qq-group-bot-fts')
+    expect(newAgentPath(undefined, 'team')).toBe('/new-agent?project=team')
+    expect(newAgentPath('qq-group-bot-fts', 'team')).toBe('/new-agent?template=qq-group-bot-fts&project=team')
   })
 })

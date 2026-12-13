@@ -76,6 +76,24 @@ export function closeTab(tabs: ProjectTab[], activeId: string, targetId: string)
   return { tabs: nextTabs, activeId: fallback }
 }
 
+export function closeAgentTabs(tabs: ProjectTab[], activeId: string, name: string, spawn: boolean): { tabs: ProjectTab[]; activeId: string } {
+  const removed = new Set<string>()
+  const nextTabs: ProjectTab[] = []
+  for (const tab of tabs) {
+    if (tab.kind !== 'package-file' && tab.name === name && tab.spawn === spawn) {
+      removed.add(tab.id)
+    } else {
+      nextTabs.push(tab)
+    }
+  }
+  if (removed.size === 0) return { tabs, activeId }
+  if (!removed.has(activeId)) return { tabs: nextTabs, activeId }
+  const activeIdx = tabs.findIndex((t) => t.id === activeId)
+  const remainingAfterOrSame = tabs.slice(activeIdx + 1).find((t) => !removed.has(t.id))
+  const remainingBefore = [...tabs.slice(0, activeIdx)].reverse().find((t) => !removed.has(t.id))
+  return { tabs: nextTabs, activeId: remainingAfterOrSame?.id ?? remainingBefore?.id ?? '' }
+}
+
 export type SaveBatchItem =
   | { kind: 'package-file'; draft: PackageFileDraft }
   | { kind: 'agent'; draft: AgentDraft }

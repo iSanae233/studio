@@ -5,9 +5,11 @@ import {
   ChevronRight,
   FileCode2,
   FileText,
+  FlaskConical,
   Folder,
   FolderOpen,
   Package,
+  Pencil,
   Plus,
   Settings2,
   Sparkles,
@@ -15,7 +17,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { AgentRow, ScriptPackage } from '@/api/types'
-import { IconButton, cx } from '@/components/ui'
+import { Chip, IconButton, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { buildFileTree, type FileTreeNode } from '../builder/loopFiles'
 import { agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput } from './model'
@@ -28,6 +30,7 @@ export function Explorer({
   pkgDrafts,
   activeTabId,
   revealKey,
+  showProjectBadge,
   onSelectTab,
   onNewAgent,
   onNewSpawn,
@@ -36,6 +39,9 @@ export function Explorer({
   onDeleteLoopFile,
   onNewPackage,
   onNewPackageFile,
+  onChatAgent,
+  onOpenBuilder,
+  onDeleteAgent,
 }: {
   agents: AgentRow[]
   spawns: AgentRow[]
@@ -44,6 +50,7 @@ export function Explorer({
   pkgDrafts: Record<string, PackageFileDraft>
   activeTabId: string
   revealKey?: string
+  showProjectBadge?: boolean
   onSelectTab: (tab: ProjectTabInput) => void
   onNewAgent: () => void
   onNewSpawn: () => void
@@ -52,6 +59,9 @@ export function Explorer({
   onDeleteLoopFile?: (name: string, spawn: boolean, file: string) => void
   onNewPackage: () => void
   onNewPackageFile: (pkg: string) => void
+  onChatAgent?: (name: string) => void
+  onOpenBuilder?: (name: string, spawn: boolean) => void
+  onDeleteAgent?: (name: string, spawn: boolean) => void
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const toggle = (k: string) => setExpanded((prev) => ({ ...prev, [k]: !prev[k] }))
@@ -164,13 +174,50 @@ export function Explorer({
             {open ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
             {spawn ? <Sparkles className="size-3.5 shrink-0 text-accent" /> : <Bot className="size-3.5 shrink-0 text-accent" />}
             <span className="truncate">{row.name}</span>
+            {showProjectBadge && row.project && <Chip tone="neutral">{row.project}</Chip>}
+            {row.sessions > 0 && (
+              <span
+                title={t('agents.liveSessions', { n: row.sessions })}
+                className="size-1.5 shrink-0 animate-pulse rounded-full bg-success"
+              />
+            )}
             {dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" />}
           </button>
-          <IconButton
-            icon={Plus}
-            label={t('projects.addLoopFile')}
-            onClick={() => onNewLoopFile(row.name, spawn)}
-          />
+          <div className="flex shrink-0 items-center">
+            {!spawn && onChatAgent && (
+              <span className="hidden group-hover:inline-flex">
+                <IconButton
+                  icon={FlaskConical}
+                  label={t('agents.chatWith', { name: row.name })}
+                  onClick={() => onChatAgent(row.name)}
+                />
+              </span>
+            )}
+            {onOpenBuilder && (
+              <span className="hidden group-hover:inline-flex">
+                <IconButton
+                  icon={Pencil}
+                  label={t('agents.editWhat', { name: row.name })}
+                  onClick={() => onOpenBuilder(row.name, spawn)}
+                />
+              </span>
+            )}
+            {onDeleteAgent && (
+              <span className="hidden group-hover:inline-flex">
+                <IconButton
+                  icon={Trash2}
+                  label={t('agents.deleteWhat', { name: row.name })}
+                  tone="danger"
+                  onClick={() => onDeleteAgent(row.name, spawn)}
+                />
+              </span>
+            )}
+            <IconButton
+              icon={Plus}
+              label={t('projects.addLoopFile')}
+              onClick={() => onNewLoopFile(row.name, spawn)}
+            />
+          </div>
         </div>
         {open && (
           <div className="pb-1">

@@ -37,5 +37,9 @@
   "projects.filePathLabel": "Relative file path",
   "projects.valueRequired": "Value is required",
   "projects.copyImport": "import snippet",
-  "projects.topology": "Topology"
+  "projects.topology": "Topology",
+  "projects.allProjects": "All projects",
+  "projects.viewAgents": "Agents",
+  "projects.viewEditor": "Editor",
+  "projects.viewTopology": "Topology"
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildOrchestratorWorkerScaffold,
+  closeAgentTabs,
   closeTab,
   openTab,
   orderDirtyDrafts,
@@ -23,6 +24,29 @@ describe('projects/model', () => {
     const closed = closeTab(r3.tabs, r3.activeId, r3.activeId)
     expect(closed.tabs).toHaveLength(1)
     expect(closed.activeId).toBe(r1.activeId)
+  })
+
+  it('closes all tabs for a deleted agent or spawn profile', () => {
+    let tabs: ProjectTab[] = []
+    tabs = openTab(tabs, { kind: 'agent-config', name: 'lead', spawn: false }).tabs
+    tabs = openTab(tabs, { kind: 'agent-loop', name: 'lead', spawn: false, file: 'loop.ts' }).tabs
+    const pkg = openTab(tabs, { kind: 'package-file', pkg: 'shared', file: 'util.ts' })
+    tabs = pkg.tabs
+    const leadLoopId = openTab(tabs, { kind: 'agent-loop', name: 'lead', spawn: false, file: 'loop.ts' }).activeId
+
+    const res = closeAgentTabs(tabs, leadLoopId, 'lead', false)
+    expect(res.tabs.map((t) => t.id)).toEqual([pkg.activeId])
+    expect(res.activeId).toBe(pkg.activeId)
+
+    // Deleting a spawn profile with the same name only closes spawn tabs.
+    let mixed: ProjectTab[] = []
+    mixed = openTab(mixed, { kind: 'agent-loop', name: 'worker', spawn: false, file: 'loop.ts' }).tabs
+    const sp = openTab(mixed, { kind: 'agent-loop', name: 'worker', spawn: true, file: 'loop.ts' })
+    const res2 = closeAgentTabs(sp.tabs, sp.activeId, 'worker', true)
+    expect(res2.tabs).toHaveLength(1)
+    expect(res2.tabs[0].kind).toBe('agent-loop')
+    if (res2.tabs[0].kind === 'agent-loop') expect(res2.tabs[0].spawn).toBe(false)
+    expect(res2.activeId).toBe(mixed[0].id)
   })
 
   it('orders dirty drafts: packages -> spawn profiles -> static agents', () => {

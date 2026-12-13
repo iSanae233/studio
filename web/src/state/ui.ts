@@ -67,6 +67,7 @@ interface UIState {
   dialog: Dialog | null
   paletteOpen: boolean
   newAgentOpen: boolean
+  newAgentProject: string
   shortcutsOpen: boolean
   railCollapsed: boolean
   guidedTour: boolean
@@ -75,7 +76,7 @@ interface UIState {
   actions: ScreenActions
   unsavedGuard: { dirty: boolean; opts?: Partial<ConfirmOptions> } | null
   setPalette: (open: boolean) => void
-  setNewAgent: (open: boolean) => void
+  setNewAgent: (open: boolean, project?: string) => void
   setShortcuts: (open: boolean) => void
   setGuidedTour: (guidedTour: boolean) => void
   setEmbedded: (embedded: boolean) => void
@@ -95,6 +96,7 @@ export const useUI = create<UIState>((set) => ({
   dialog: null,
   paletteOpen: false,
   newAgentOpen: false,
+  newAgentProject: '',
   shortcutsOpen: false,
   guidedTour: false,
   embedded: false,
@@ -109,7 +111,7 @@ export const useUI = create<UIState>((set) => ({
   actions: {},
   unsavedGuard: null,
   setPalette: (paletteOpen) => set({ paletteOpen }),
-  setNewAgent: (newAgentOpen) => set({ newAgentOpen }),
+  setNewAgent: (newAgentOpen, project) => set({ newAgentOpen, newAgentProject: newAgentOpen ? (project ?? '') : '' }),
   setShortcuts: (shortcutsOpen) => set({ shortcutsOpen }),
   setGuidedTour: (guidedTour) => set({ guidedTour }),
   setEmbedded: (embedded) => set({ embedded }),

@@ -37,5 +37,9 @@
   "projects.filePathLabel": "相对文件路径",
   "projects.valueRequired": "请输入内容",
   "projects.copyImport": "导入代码",
-  "projects.topology": "拓扑图"
+  "projects.topology": "拓扑图",
+  "projects.allProjects": "全部项目",
+  "projects.viewAgents": "智能体",
+  "projects.viewEditor": "编辑器",
+  "projects.viewTopology": "拓扑图"
 }

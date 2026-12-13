@@ -68,7 +68,7 @@ describe('visibleNav', () => {
     expect(ids).not.toContain('access')
     // Configuration hub still has models, memory, safety, credentials, limits, plugins.
     expect(ids).toContain('configuration')
-    for (const kept of ['overview', 'projects', 'agents', 'playground', 'channels', 'configuration', 'events', 'usage', 'docs', 'settings']) {
+    for (const kept of ['overview', 'projects', 'playground', 'channels', 'configuration', 'events', 'usage', 'docs', 'settings']) {
       expect(ids).toContain(kept)
     }
 
@@ -100,9 +100,14 @@ describe('canonicalPath, navForPath, and projectLoopPath', () => {
     expect(canonicalPath('/users/u-123')).toBe('/access/users/u-123')
     expect(canonicalPath('/tenancy')).toBe('/access/tenancy')
 
+    expect(canonicalPath('/agents')).toBe('/projects')
+    expect(canonicalPath('/agents/helper')).toBe('/agents/helper')
+
     expect(navForPath('/models')?.id).toBe('configuration')
     expect(navForPath('/users/u-123')?.id).toBe('access')
-    expect(navForPath('/new-agent')?.id).toBe('agents')
+    expect(navForPath('/new-agent')?.id).toBe('projects')
+    expect(navForPath('/agents')?.id).toBe('projects')
+    expect(navForPath('/agents/helper')?.id).toBe('projects')
   })
 
   it('builds deep links into Projects', () => {

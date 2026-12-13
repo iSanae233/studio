@@ -40,6 +40,10 @@ function useBreadcrumb(): Crumb[] {
   if (!it) return [{ label: 'Studio' }]
   const label = t(it.labelKey)
   if (pathname === '/new-agent') return [{ label, to: it.path }, { label: t('shell.newAgent') }]
+  if (pathname.startsWith('/agents/')) {
+    const name = pathname.slice('/agents/'.length).replace(/^\//, '')
+    return name ? [{ label, to: it.path }, { label: safeDecode(name) }] : [{ label }]
+  }
   const tab = hubTabForPath(pathname)
   if (tab) {
     const rest = pathname.slice(tab.path.length).replace(/^\//, '')
@@ -300,7 +304,7 @@ function TopBar() {
 }
 
 // The rail lists screens and nothing else: creating an agent lives on the
-// Agents screen, in the command palette and on Alt+N, and each screen's
+// Projects screen, in the command palette and on Alt+N, and each screen's
 // shortcut is in its tooltip rather than on every row.
 function Rail() {
   const collapsed = useUI((s) => s.railCollapsed)

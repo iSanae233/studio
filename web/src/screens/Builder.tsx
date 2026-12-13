@@ -139,7 +139,7 @@ function LoadedAgent({ name, spawn, onAdopt, onReopen }: Handoff & { name: strin
 /** Loading, failed, or the studio API switched off: the builder before it has a definition. */
 function LoadState({ name, loading, error, retry }: { name: string; loading: boolean; error: unknown; retry: () => void }) {
   const navigate = useNavigate()
-  const back = () => navigate('/agents')
+  const back = () => navigate('/projects')
   useScreenActions({ back, refresh: retry })
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -555,9 +555,11 @@ function BuilderView({
     if (alive.current) go()
   }
 
+  const projectsPath = form.project ? '/projects/' + encodeURIComponent(form.project) : '/projects'
+
   const back = () => {
     if (inFlight.current || deleting) return
-    navigate('/agents')
+    navigate(projectsPath)
   }
 
   const openPlayground = () => {
@@ -584,7 +586,7 @@ function BuilderView({
     const gone = await deleteSandclave(client, name, form.spawn)
     if (!alive.current) return
     setDeleting(false)
-    if (gone) navigate('/agents', { state: SKIP_GUARD })
+    if (gone) navigate(projectsPath, { state: SKIP_GUARD })
   }
 
   const rebuild = () => {

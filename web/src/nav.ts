@@ -3,7 +3,6 @@
 // screen is one entry here plus its route in App.tsx.
 import {
   Activity,
-  Bot,
   BookOpen,
   Boxes,
   Building2,
@@ -78,13 +77,12 @@ export const ACCESS_TABS: HubTabItem[] = [
 export const NAV: NavItem[] = [
   { id: 'overview', labelKey: 'nav.overview', section: 'Home', icon: LayoutDashboard, path: '/overview', digit: 1, hintKey: 'nav.overviewHint' },
   { id: 'projects', labelKey: 'nav.projects', section: 'Build', icon: FolderKanban, path: '/projects', digit: 2, hintKey: 'nav.projectsHint' },
-  { id: 'agents', labelKey: 'nav.agents', section: 'Build', icon: Bot, path: '/agents', digit: 3, hintKey: 'nav.agentsHint' },
-  { id: 'playground', labelKey: 'nav.playground', section: 'Build', icon: FlaskConical, path: '/playground', digit: 4, hintKey: 'nav.playgroundHint' },
-  { id: 'channels', labelKey: 'nav.channels', section: 'Configure', icon: Network, path: '/channels', digit: 5, hintKey: 'nav.channelsHint' },
-  { id: 'configuration', labelKey: 'nav.configuration', section: 'Configure', icon: SlidersHorizontal, path: '/configuration', digit: 6, hintKey: 'nav.configurationHint' },
-  { id: 'access', labelKey: 'nav.access', section: 'Configure', icon: Users, path: '/access', digit: 7, hintKey: 'nav.accessHint' },
-  { id: 'events', labelKey: 'nav.events', section: 'Operate', icon: Radio, path: '/events', digit: 8, hintKey: 'nav.eventsHint' },
-  { id: 'usage', labelKey: 'nav.usage', section: 'Operate', icon: Activity, path: '/usage', hintKey: 'nav.usageHint' },
+  { id: 'playground', labelKey: 'nav.playground', section: 'Build', icon: FlaskConical, path: '/playground', digit: 3, hintKey: 'nav.playgroundHint' },
+  { id: 'channels', labelKey: 'nav.channels', section: 'Configure', icon: Network, path: '/channels', digit: 4, hintKey: 'nav.channelsHint' },
+  { id: 'configuration', labelKey: 'nav.configuration', section: 'Configure', icon: SlidersHorizontal, path: '/configuration', digit: 5, hintKey: 'nav.configurationHint' },
+  { id: 'access', labelKey: 'nav.access', section: 'Configure', icon: Users, path: '/access', digit: 6, hintKey: 'nav.accessHint' },
+  { id: 'events', labelKey: 'nav.events', section: 'Operate', icon: Radio, path: '/events', digit: 7, hintKey: 'nav.eventsHint' },
+  { id: 'usage', labelKey: 'nav.usage', section: 'Operate', icon: Activity, path: '/usage', digit: 8, hintKey: 'nav.usageHint' },
   { id: 'workers', labelKey: 'nav.workers', section: 'Operate', icon: Server, path: '/workers', hintKey: 'nav.workersHint' },
   { id: 'logs', labelKey: 'nav.logs', section: 'Operate', icon: ScrollText, path: '/logs', digit: 9, hintKey: 'nav.logsHint' },
   { id: 'docs', labelKey: 'nav.docs', section: 'Studio', icon: BookOpen, path: '/docs', hintKey: 'nav.docsHint' },
@@ -105,6 +103,7 @@ const LEGACY_MAP: Record<string, string> = {
 /** Normalizes legacy screen paths into the consolidated hub routes. */
 export function canonicalPath(rawPath: string): string {
   const clean = rawPath.split(/[?#]/, 1)[0] || '/'
+  if (clean === '/agents') return '/projects'
   if (clean === '/users' || clean.startsWith('/users/')) {
     return '/access/users' + clean.slice('/users'.length)
   }
@@ -133,10 +132,10 @@ export function hubTabForPath(pathname: string): HubTabItem | undefined {
   return undefined
 }
 
-/** The destination a path belongs to (the builder highlights Agents). */
+/** The destination a path belongs to (the builder highlights Projects). */
 export function navForPath(pathname: string): NavItem | undefined {
   const canon = canonicalPath(pathname)
-  if (canon === '/new-agent') return NAV.find((it) => it.id === 'agents')
+  if (canon === '/new-agent' || canon.startsWith('/agents/')) return NAV.find((it) => it.id === 'projects')
   return NAV.find((it) => canon === it.path || canon.startsWith(it.path + '/'))
 }
 

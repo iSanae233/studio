@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EditorView } from '@codemirror/view'
 import { startCompletion } from '@codemirror/autocomplete'
-import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Network, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
+import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
-import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
+import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
@@ -15,12 +15,14 @@ import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard }
 import { isPathVisible } from '@/nav'
 import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
 import { useCatalog, useClient, useSession } from '@/state/session'
-import { toast, toastError } from '@/state/ui'
+import { toast, toastError, useUI } from '@/state/ui'
+import { deleteSandclave } from './agentActions'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
 import { addBundleFile, convertSingleToBundle, deleteBundleFile, inferLoopEntry, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
 import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopStatus, type BuilderForm } from './builder/model'
+import { AgentsListView } from './projects/AgentsListView'
 import {
   NewProjectDialog,
   NewResourceDialog,
@@ -34,6 +36,7 @@ import type { TopologyJumpTarget } from '@/lib/topology'
 import {
   agentDraftKey,
   buildOrchestratorWorkerScaffold,
+  closeAgentTabs,
   closeTab,
   draftFromDetail,
   openTab,
@@ -66,7 +69,7 @@ export default function Projects() {
     (s) => client.projects(s),
     [client],
   )
-  const { data: allAgents, reload: reloadAgents } = useAsync((s) => client.agents(s), [client])
+  const { data: allAgents, error: agentsErr, loading: agentsLoad, reload: reloadAgents } = useAsync((s) => client.agents(s), [client])
   const { data: credentialServices } = useAsync(
     async (s) => {
       try {
@@ -90,18 +93,30 @@ export default function Projects() {
   const wantLine = Number(searchParams.get('line') ?? '') || 0
   const wantUnassigned = searchParams.get('unassigned') === '1'
 
-  const [selectedProject, setSelectedProject] = useState<string>(paramProject || '__unassigned__')
-  const autoSelectedProjectRef = useRef(false)
+  const [selectedProject, setSelectedProject] = useState<string>(paramProject || (wantUnassigned ? '__unassigned__' : '__all__'))
   useEffect(() => {
     if (paramProject) {
       setSelectedProject(paramProject)
       return
     }
-    if (!wantAgent && !wantUnassigned && !autoSelectedProjectRef.current && projects && projects.length > 0) {
-      autoSelectedProjectRef.current = true
-      setSelectedProject(projects[0].name)
+    if (wantUnassigned) {
+      setSelectedProject('__unassigned__')
+      return
     }
-  }, [paramProject, projects, wantAgent, wantUnassigned])
+    if (!wantAgent) {
+      setSelectedProject('__all__')
+    }
+  }, [paramProject, wantAgent, wantUnassigned])
+
+  const selectProject = useCallback(
+    (p: string) => {
+      setSelectedProject(p)
+      navigate(p === '__all__' ? '/projects' : p === '__unassigned__' ? '/projects?unassigned=1' : '/projects/' + encodeURIComponent(p), {
+        replace: true,
+      })
+    },
+    [navigate],
+  )
 
   const activeProjectObj = useMemo<StudioProject | null>(
     () => (projects ?? []).find((p) => p.name === selectedProject) ?? null,
@@ -114,7 +129,7 @@ export default function Projects() {
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   const [pkgDrafts, setPkgDrafts] = useState<Record<string, PackageFileDraft>>({})
   const [dock, setDock] = useState<Dock>('')
-  const [viewMode, setViewMode] = useState<'editor' | 'topology'>('editor')
+  const [viewMode, setViewMode] = useState<'agents' | 'editor' | 'topology'>(wantAgent ? 'editor' : 'agents')
   const [issuesOpen, setIssuesOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' | 'danger' } | null>(null)
@@ -166,7 +181,7 @@ export default function Projects() {
   const { projectAgents, projectSpawns, projectPackages } = useMemo(() => {
     const rows = allAgents ?? []
     const filterFn = (r: AgentRow) =>
-      selectedProject === '__unassigned__' ? !r.project : r.project === selectedProject
+      selectedProject === '__all__' ? true : selectedProject === '__unassigned__' ? !r.project : r.project === selectedProject
     const matched = rows.filter(filterFn)
     const allPkgs: ScriptPackage[] = pluginsData?.packages ?? []
     const linked = activeProjectObj
@@ -217,6 +232,7 @@ export default function Projects() {
           resolved = { ...tab, file: entry }
         }
       }
+      setViewMode('editor')
       setTabs((prev) => {
         const next = openTab(prev, resolved)
         setActiveTabId(next.activeId)
@@ -534,7 +550,7 @@ export default function Projects() {
       const spawn = kind === 'spawn'
       const form: BuilderForm = {
         ...initialForm(value, null, null, catalog),
-        project: selectedProject === '__unassigned__' ? '' : selectedProject,
+        project: selectedProject === '__all__' || selectedProject === '__unassigned__' ? '' : selectedProject,
         spawn,
         model: catalog.models?.[0] ?? '',
         capabilities: [...(catalog.default_capabilities ?? ['llm.chat'])],
@@ -588,10 +604,45 @@ export default function Projects() {
   }
 
   const projectOptions: Option[] = useMemo(() => {
-    const opts: Option[] = (projects ?? []).map((p) => ({ value: p.name, label: p.name }))
-    opts.push({ value: '__unassigned__', label: t('projects.unassignedGroup') })
+    const opts: Option[] = [
+      { value: '__all__', label: t('projects.allProjects') },
+      ...(projects ?? []).map((p) => ({ value: p.name, label: p.name })),
+      { value: '__unassigned__', label: t('projects.unassignedGroup') },
+    ]
     return opts
   }, [projects, lang])
+
+  const activeProjectName =
+    selectedProject !== '__all__' && selectedProject !== '__unassigned__' ? selectedProject : ''
+
+  const openNewAgentDialog = useCallback(() => {
+    useUI.getState().setNewAgent(true, activeProjectName)
+  }, [activeProjectName])
+
+  const openNewSpawn = useCallback(() => {
+    const qs = new URLSearchParams({ spawn: 'true' })
+    if (activeProjectName) qs.set('project', activeProjectName)
+    navigate('/new-agent?' + qs.toString())
+  }, [activeProjectName, navigate])
+
+  const handleDeleteAgent = useCallback(
+    async (name: string, spawn: boolean) => {
+      const gone = await deleteSandclave(client, name, spawn)
+      if (!gone) return
+      const next = closeAgentTabs(tabs, activeTabId, name, spawn)
+      setTabs(next.tabs)
+      setActiveTabId(next.activeId)
+      const akey = agentDraftKey(name, spawn)
+      setDrafts((prev) => {
+        if (!(akey in prev)) return prev
+        const copy = { ...prev }
+        delete copy[akey]
+        return copy
+      })
+      refreshAll()
+    },
+    [client, tabs, activeTabId, refreshAll],
+  )
 
   const activeRunAgent = useMemo(() => {
     if (activeTab && activeTab.kind !== 'package-file' && !activeTab.spawn) return activeTab.name
@@ -899,9 +950,31 @@ export default function Projects() {
     [navigate, handleSelectTab],
   )
 
-  const center = viewMode === 'topology' ? (
+  const center = viewMode === 'agents' ? (
+    <AgentsListView
+      rows={allAgents ?? null}
+      loading={agentsLoad}
+      error={agentsErr}
+      projects={projects ?? []}
+      selectedProject={selectedProject}
+      onSelectProject={selectProject}
+      onRetry={refreshAll}
+      onEditLoop={(row, isSpawn) => void handleSelectTab({ kind: 'agent-loop', name: row.name, spawn: isSpawn, file: 'loop.ts' })}
+      onChat={(name) => navigate('/playground?agent=' + encodeURIComponent(name))}
+      onOpenBuilder={(name, isSpawn) => navigate('/agents/' + encodeURIComponent(name) + (isSpawn ? '?spawn=true' : ''))}
+      onDeleteAgent={handleDeleteAgent}
+      onNewAgent={openNewAgentDialog}
+      onNewSpawn={openNewSpawn}
+    />
+  ) : viewMode === 'topology' ? (
     <TopologyView
-      projectName={selectedProject}
+      projectName={
+        selectedProject === '__all__'
+          ? t('projects.allProjects')
+          : selectedProject === '__unassigned__'
+            ? t('projects.unassignedGroup')
+            : selectedProject
+      }
       agents={projectAgents}
       spawns={projectSpawns}
       drafts={drafts}
@@ -985,6 +1058,7 @@ export default function Projects() {
       pkgDrafts={pkgDrafts}
       activeTabId={activeTabId}
       revealKey={revealKey}
+      showProjectBadge={selectedProject === '__all__'}
       onSelectTab={(tab) => void handleSelectTab(tab)}
       onNewAgent={() => setNewRes({ open: true, kind: 'agent' })}
       onNewSpawn={() => setNewRes({ open: true, kind: 'spawn' })}
@@ -993,6 +1067,9 @@ export default function Projects() {
       onDeleteLoopFile={handleDeleteLoopFile}
       onNewPackage={() => setNewRes({ open: true, kind: 'package' })}
       onNewPackageFile={(pkg) => setNewRes({ open: true, kind: 'package-file', target: pkg })}
+      onChatAgent={(name) => navigate('/playground?agent=' + encodeURIComponent(name))}
+      onOpenBuilder={(name, spawn) => navigate('/agents/' + encodeURIComponent(name) + (spawn ? '?spawn=true' : ''))}
+      onDeleteAgent={(name, spawn) => void handleDeleteAgent(name, spawn)}
     />
   )
 
@@ -1024,10 +1101,7 @@ export default function Projects() {
         <FolderKanban className="size-4 text-accent" />
         <Select
           value={selectedProject}
-          onChange={(p) => {
-            setSelectedProject(p)
-            navigate(p === '__unassigned__' ? '/projects?unassigned=1' : '/projects/' + encodeURIComponent(p), { replace: true })
-          }}
+          onChange={selectProject}
           options={projectOptions}
         />
         <Button size="sm" icon={Plus} onClick={() => setNewProjOpen(true)}>
@@ -1045,15 +1119,15 @@ export default function Projects() {
         <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
           {dirtyCount > 0 ? t('projects.saveAllCount', { n: dirtyCount }) : t('projects.saveAll')}
         </Button>
-        <Button
-          size="sm"
-          icon={Network}
-          variant={viewMode === 'topology' ? 'primary' : 'default'}
-          aria-pressed={viewMode === 'topology'}
-          onClick={() => setViewMode((m) => (m === 'topology' ? 'editor' : 'topology'))}
-        >
-          {t('projects.topology')}
-        </Button>
+        <Segmented
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'agents', label: t('projects.viewAgents') },
+            { value: 'editor', label: t('projects.viewEditor') },
+            { value: 'topology', label: t('projects.viewTopology') },
+          ]}
+        />
         <Button
           size="sm"
           icon={Play}

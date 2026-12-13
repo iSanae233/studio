@@ -316,7 +316,7 @@ export default function Overview() {
                   title={t('overview.agents')}
                   subtitle={t('overview.agentsSubtitle')}
                   action={
-                    <Button size="sm" icon={ArrowRight} onClick={() => navigate('/agents')}>
+                    <Button size="sm" icon={ArrowRight} onClick={() => navigate('/projects')}>
                       {t('common.open')}
                     </Button>
                   }
