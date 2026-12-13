@@ -13,7 +13,7 @@ import { useClient, useSession } from '@/state/session'
 import { confirm, info, toast } from '@/state/ui'
 import { t } from '@/i18n'
 import { ChannelEditor } from './channels/ChannelEditor'
-import { DISCORD_DEFAULT_SCENES, FEISHU_DEFAULT_SCENES, QQ_DEFAULT_SCENES, SLACK_DEFAULT_SCENES, channelAgents, channelTitle, humanBytes } from './channels/model'
+import { DISCORD_DEFAULT_SCENES, FEISHU_DEFAULT_SCENES, ONEBOT11_DEFAULT_SCENES, ONEBOT12_DEFAULT_SCENES, QQ_DEFAULT_SCENES, SLACK_DEFAULT_SCENES, channelAgents, channelTitle, humanBytes } from './channels/model'
 import { useAlive } from './channels/useAlive'
 
 interface ChannelsData {
@@ -245,6 +245,61 @@ function ChannelFacts({ ch }: { ch: Channel }) {
         facts.push(
           <Fact key="secret" label={t('channels.fact.signingSecret')}>
             <SecretChip set={ch.has_secret} secretRef={ch.secret_ref} />
+          </Fact>,
+        )
+      }
+      break
+    case 'onebot11':
+      facts.push(
+        <Fact key="mode" label={t('channels.fact.mode')}>
+          <Value>{ch.mode || 'ws'}</Value>
+        </Fact>,
+        <Fact key="scenes" label={t('channels.fact.scenes')}>
+          <Value>{(ch.scenes ?? []).length > 0 ? (ch.scenes ?? []).join(', ') : ONEBOT11_DEFAULT_SCENES.join(', ')}</Value>
+        </Fact>,
+      )
+      if (ch.api_base) {
+        facts.push(
+          <Fact key="api" label={t('channels.fact.apiBase')}>
+            <Value title={ch.api_base}>{ch.api_base}</Value>
+          </Fact>,
+        )
+      }
+      if (ch.has_token || ch.token_ref) {
+        facts.push(
+          <Fact key="token" label={t('channels.fact.token')}>
+            <SecretChip set={ch.has_token} secretRef={ch.token_ref} />
+          </Fact>,
+        )
+      }
+      if (ch.has_secret || ch.secret_ref) {
+        facts.push(
+          <Fact key="secret" label={t('channels.fact.signingSecret')}>
+            <SecretChip set={ch.has_secret} secretRef={ch.secret_ref} />
+          </Fact>,
+        )
+      }
+      break
+    case 'onebot12':
+      facts.push(
+        <Fact key="mode" label={t('channels.fact.mode')}>
+          <Value>{ch.mode || 'ws'}</Value>
+        </Fact>,
+        <Fact key="scenes" label={t('channels.fact.scenes')}>
+          <Value>{(ch.scenes ?? []).length > 0 ? (ch.scenes ?? []).join(', ') : ONEBOT12_DEFAULT_SCENES.join(', ')}</Value>
+        </Fact>,
+      )
+      if (ch.api_base) {
+        facts.push(
+          <Fact key="api" label={t('channels.fact.apiBase')}>
+            <Value title={ch.api_base}>{ch.api_base}</Value>
+          </Fact>,
+        )
+      }
+      if (ch.has_token || ch.token_ref) {
+        facts.push(
+          <Fact key="token" label={t('channels.fact.token')}>
+            <SecretChip set={ch.has_token} secretRef={ch.token_ref} />
           </Fact>,
         )
       }

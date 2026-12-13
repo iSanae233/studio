@@ -465,6 +465,18 @@ export class Client {
     return r.bot
   }
 
+  /** Verifies candidate or saved OneBot 11 HTTP/WS endpoint via get_login_info without exposing tokens. */
+  async testOneBot11Credentials(req: { index?: number; api_base?: string; token?: string }): Promise<T.OneBot11BotInfo> {
+    const r = await this.json<{ ok: boolean; bot: T.OneBot11BotInfo }>('POST', '/admin/api/studio/channels/onebot11/test', req)
+    return r.bot
+  }
+
+  /** Verifies candidate or saved OneBot 12 HTTP/WS endpoint via get_version without exposing tokens. */
+  async testOneBot12Credentials(req: { index?: number; api_base?: string; token?: string }): Promise<T.OneBot12BotInfo> {
+    const r = await this.json<{ ok: boolean; bot: T.OneBot12BotInfo }>('POST', '/admin/api/studio/channels/onebot12/test', req)
+    return r.bot
+  }
+
   /** Tests IMAP login/mailbox select and SMTP authentication without modifying mailbox flags. */
   async testEmailConnection(req: {
     index?: number

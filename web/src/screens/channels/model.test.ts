@@ -413,4 +413,62 @@ describe('discord and slack channel forms', () => {
     })
     expect(r.draft?.path).toBeUndefined()
   })
+
+  it('builds onebot11 and onebot12 drafts and enforces api_base in ws/webhook modes', () => {
+    const v11 = buildDraft({
+      ...formFor(null, ['assistant']),
+      name: 'ob11',
+      type: 'onebot11',
+      onebot11Mode: 'ws',
+      apiBase: 'ws://127.0.0.1:3001',
+      path: '/ws/onebot11/',
+      onebot11Scenes: ['group_all', 'private'],
+    })
+    expect(v11.error).toBeUndefined()
+    expect(v11.draft).toMatchObject({
+      name: 'ob11',
+      type: 'onebot11',
+      mode: 'ws',
+      api_base: 'ws://127.0.0.1:3001',
+      scenes: ['private', 'group_all'],
+    })
+    expect(v11.draft?.path).toBeUndefined()
+
+    expect(
+      buildDraft({
+        ...formFor(null, ['assistant']),
+        name: 'ob11-bad',
+        type: 'onebot11',
+        onebot11Mode: 'webhook',
+        apiBase: '',
+      }).error,
+    ).toMatch(/api_base/)
+
+    const v12Rev = buildDraft({
+      ...formFor(null, ['assistant']),
+      name: 'ob12',
+      type: 'onebot12',
+      onebot12Mode: 'ws_reverse',
+      path: '/ws/onebot12/ob12/',
+      onebot12Scenes: ['channel', 'private'],
+    })
+    expect(v12Rev.error).toBeUndefined()
+    expect(v12Rev.draft).toMatchObject({
+      name: 'ob12',
+      type: 'onebot12',
+      mode: 'ws_reverse',
+      path: '/ws/onebot12/ob12/',
+      scenes: ['private', 'channel'],
+    })
+
+    const hydrated = formFor(
+      { ...base, type: 'onebot12', mode: 'webhook', api_base: 'http://127.0.0.1:8088', scenes: ['channel_all'] },
+      ['assistant'],
+    )
+    expect(hydrated).toMatchObject({
+      onebot12Mode: 'webhook',
+      apiBase: 'http://127.0.0.1:8088',
+      onebot12Scenes: ['channel_all'],
+    })
+  })
 })

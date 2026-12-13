@@ -280,7 +280,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 - **智能体** —— 每个已配置的智能体，带模型、能力、活跃会话数，以及它只存在于运行时还是已持久化。可从新手模板或空白创建、编辑或删除。
 - **构建器** —— 聚焦智能体配置的三个标签页（**设置**、**指令**、**YAML**），编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（循环代码编辑已整合进**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
 - **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
-- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`email`、`ghhook`、`bridge` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
+- **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`ghhook`、`bridge` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety` 与 `safety.classifiers`）、**工具 / MCP / 搜索 / 浏览器**、**凭据**（全局与按用户）、**限额**、**预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始配置**（`/admin/api/config*`）。
 - **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
 - **事件中心** —— 展示入站与出站渠道事件（`answered`、`session.skip()` 的 `ignored`、`dropped`、`failed`）并支持按轮次下钻查看操作耗时（`/admin/api/studio/events`）。
@@ -663,7 +663,7 @@ profiles:
 
 ### `gateway` —— 一个共享 HTTP 监听器
 
-所有 HTTP 渠道（`webhook`、`ghhook`、`bridge`、`telegram` webhook/auto、`qq` webhook、`feishu` webhook、`wecom`、`discord` interactions、`slack` events、`openai`）都把路径挂到**一个共享 HTTP 服务器**上 —— 没有按渠道的 `listen`。入站轮询/WebSocket/Gateway/Socket/邮件渠道主动向外建连，并可在 Studio 保存后热重载。监听器在 `gateway.listen` 设一次（默认 `:8080`），这个服务器还提供 `GET /health` → `200 {"ok":true}`，供探针和反代健康检查使用。`gateway.public_url` 是外部可达的基础地址（例如 `https://bot.example.com`），运行时需要替你注册 webhook 时用它。
+所有 HTTP 渠道（`webhook`、`ghhook`、`bridge`、`telegram` webhook/auto、`qq` webhook、`feishu` webhook、`wecom`、`discord` interactions、`slack` events、`onebot11`/`onebot12` `ws_reverse` 与 `webhook`、`openai`）都把路径挂到**一个共享 HTTP 服务器**上 —— 没有按渠道的 `listen`。入站轮询/WebSocket/Gateway/Socket/邮件渠道主动向外建连，并可在 Studio 保存后热重载。监听器在 `gateway.listen` 设一次（默认 `:8080`），这个服务器还提供 `GET /health` → `200 {"ok":true}`，供探针和反代健康检查使用。`gateway.public_url` 是外部可达的基础地址（例如 `https://bot.example.com`），运行时需要替你注册 webhook 时用它。
 
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -692,6 +692,8 @@ profiles:
 | `wecom` | 企业微信机器人/应用（`path` 上配置 `corp_id`、`agent_id`、`secret`、`token`、`encoding_aes_key`） |
 | `discord` | Discord 机器人（`token`，Gateway WebSocket 或 `path` 上的 Interactions webhook `public_key`） |
 | `slack` | Slack 应用（`bot_token`，`app_token` Socket 模式或 `path` 上的 `signing_secret` Events API） |
+| `onebot11` | OneBot v11（`ws`、`ws_reverse` 或 `webhook`，可选 `token`，webhook 可选 `secret` HMAC-SHA1） |
+| `onebot12` | OneBot v12（`ws`、`ws_reverse` 或 `webhook`，可选 `token`，支持 `private`/`group`/`channel` 场景） |
 | `email` | IMAP 轮询 + SMTP 回复渠道（`imap_host`/`port`、`smtp_host`/`port`、凭据、`poll_interval`） |
 | `openai` | 在 `<path>chat/completions` 提供 OpenAI Chat Completions API，在 `<path>models` 提供模型列表。`model` 是暴露的 `agents` 之一，每个跑自己的 `loop:`；把智能体指向一个调用 `llm.forward()` 的透传循环，就能把客户端的消息、工具和采样参数原样转发给它的模型。`auth` 可以是 `user_token`（按用户 Bearer，需要 `runtime.identity.enabled`）、`key`（来自 `keys` 的共享密钥）或 `none`（仅回环监听器）。此类型的 `journal` 默认是 `metadata`，对话文本因此永不进入审计日志。见 [OpenAI 兼容 API](openai-api.md) |
 

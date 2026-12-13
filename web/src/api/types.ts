@@ -1194,6 +1194,32 @@ export interface SlackBotInfo {
   api_base?: string
 }
 
+export interface OneBot11BotInfo {
+  user_id: number
+  nickname: string
+  app_name?: string
+  app_version?: string
+  protocol_version?: string
+  api_base?: string
+}
+
+export interface OneBot12BotStatus {
+  self: {
+    platform: string
+    user_id: string
+  }
+  online: boolean
+}
+
+export interface OneBot12BotInfo {
+  impl: string
+  version: string
+  onebot_version: string
+  good?: boolean
+  bots?: OneBot12BotStatus[]
+  api_base?: string
+}
+
 export interface BundleImportReport {
   profile: boolean
   identities: number

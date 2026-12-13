@@ -10,6 +10,8 @@ import type {
   DiscordBotInfo,
   EmailConnectionInfo,
   FeishuBotInfo,
+  OneBot11BotInfo,
+  OneBot12BotInfo,
   QQBotInfo,
   SlackBotInfo,
   TelegramBotInfo,
@@ -30,6 +32,9 @@ import {
   FEISHU_MODES,
   FEISHU_SCENES,
   JOURNAL_MODES,
+  ONEBOT11_SCENES,
+  ONEBOT12_SCENES,
+  ONEBOT_MODES,
   OPENAI_AUTH_MODES,
   QQ_MODES,
   QQ_SCENES,
@@ -130,6 +135,8 @@ export function ChannelEditor({
   const [feishuInfo, setFeishuInfo] = useState<FeishuBotInfo | null>(null)
   const [discordInfo, setDiscordInfo] = useState<DiscordBotInfo | null>(null)
   const [slackInfo, setSlackInfo] = useState<SlackBotInfo | null>(null)
+  const [onebot11Info, setOnebot11Info] = useState<OneBot11BotInfo | null>(null)
+  const [onebot12Info, setOnebot12Info] = useState<OneBot12BotInfo | null>(null)
   const [emailInfo, setEmailInfo] = useState<EmailConnectionInfo | null>(null)
 
   const set = <K extends keyof ChannelForm>(key: K, value: ChannelForm[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -159,6 +166,8 @@ export function ChannelEditor({
     setFeishuInfo(null)
     setDiscordInfo(null)
     setSlackInfo(null)
+    setOnebot11Info(null)
+    setOnebot12Info(null)
     setEmailInfo(null)
     setNotice(null)
   }
@@ -514,6 +523,48 @@ export function ChannelEditor({
     }
   }
 
+  const testOneBot11 = async () => {
+    if (busy) return
+    setBusy('test')
+    setNotice(null)
+    try {
+      const info = await client.testOneBot11Credentials({
+        index: existing?.index,
+        api_base: form.apiBase.trim() || existing?.api_base || undefined,
+        token: form.token.trim() || undefined,
+      })
+      if (!alive.current) return
+      setOnebot11Info(info)
+    } catch (err) {
+      if (!alive.current) return
+      setOnebot11Info(null)
+      setNotice({ tone: 'danger', text: errorMessage(err) })
+    } finally {
+      if (alive.current) setBusy(null)
+    }
+  }
+
+  const testOneBot12 = async () => {
+    if (busy) return
+    setBusy('test')
+    setNotice(null)
+    try {
+      const info = await client.testOneBot12Credentials({
+        index: existing?.index,
+        api_base: form.apiBase.trim() || existing?.api_base || undefined,
+        token: form.token.trim() || undefined,
+      })
+      if (!alive.current) return
+      setOnebot12Info(info)
+    } catch (err) {
+      if (!alive.current) return
+      setOnebot12Info(null)
+      setNotice({ tone: 'danger', text: errorMessage(err) })
+    } finally {
+      if (alive.current) setBusy(null)
+    }
+  }
+
   const reloadAfterConflict = () => {
     setConflict(false)
     // A new channel is appended, so the form survives the reload. An edit is
@@ -557,6 +608,8 @@ export function ChannelEditor({
   const wecom = form.type === 'wecom'
   const discord = form.type === 'discord'
   const slack = form.type === 'slack'
+  const onebot11 = form.type === 'onebot11'
+  const onebot12 = form.type === 'onebot12'
   const email = form.type === 'email'
   const toggleScene = (id: string, on: boolean) =>
     set('scenes', on ? [...form.scenes.filter((s) => s !== id), id] : form.scenes.filter((s) => s !== id))
@@ -566,6 +619,10 @@ export function ChannelEditor({
     set('discordScenes', on ? [...form.discordScenes.filter((s) => s !== id), id] : form.discordScenes.filter((s) => s !== id))
   const toggleSlackScene = (id: string, on: boolean) =>
     set('slackScenes', on ? [...form.slackScenes.filter((s) => s !== id), id] : form.slackScenes.filter((s) => s !== id))
+  const toggleOneBot11Scene = (id: string, on: boolean) =>
+    set('onebot11Scenes', on ? [...form.onebot11Scenes.filter((s) => s !== id), id] : form.onebot11Scenes.filter((s) => s !== id))
+  const toggleOneBot12Scene = (id: string, on: boolean) =>
+    set('onebot12Scenes', on ? [...form.onebot12Scenes.filter((s) => s !== id), id] : form.onebot12Scenes.filter((s) => s !== id))
   const appTokenField = (label: string, empty: string, hint?: string) => (
     <SecretField
       label={label}
@@ -705,7 +762,9 @@ export function ChannelEditor({
             !(qq && form.qqMode === 'websocket') &&
             !(feishu && form.feishuMode === 'websocket') &&
             !(discord && form.discordMode === 'gateway') &&
-            !(slack && form.slackMode === 'socket') && (
+            !(slack && form.slackMode === 'socket') &&
+            !(onebot11 && (form.onebot11Mode === '' || form.onebot11Mode === 'ws')) &&
+            !(onebot12 && (form.onebot12Mode === '' || form.onebot12Mode === 'ws')) && (
             <Field
               label={t('channels.field.path')}
               hint={
@@ -721,7 +780,15 @@ export function ChannelEditor({
                           ? t('channels.hint.pathDiscord')
                           : slack
                             ? t('channels.hint.pathSlack')
-                            : t('channels.hint.pathDefault')
+                            : onebot11
+                              ? form.onebot11Mode === 'ws_reverse'
+                                ? t('channels.hint.pathOneBot11Reverse')
+                                : t('channels.hint.pathOneBot11Webhook')
+                              : onebot12
+                                ? form.onebot12Mode === 'ws_reverse'
+                                  ? t('channels.hint.pathOneBot12Reverse')
+                                  : t('channels.hint.pathOneBot12Webhook')
+                                : t('channels.hint.pathDefault')
               }
             >
               <Input
@@ -739,7 +806,15 @@ export function ChannelEditor({
                             ? t('channels.placeholder.pathDiscord')
                             : slack
                               ? t('channels.placeholder.pathSlack')
-                              : t('channels.placeholder.pathDefault')
+                              : onebot11
+                                ? form.onebot11Mode === 'ws_reverse'
+                                  ? t('channels.placeholder.pathOneBot11Reverse')
+                                  : t('channels.placeholder.pathOneBot11Webhook')
+                                : onebot12
+                                  ? form.onebot12Mode === 'ws_reverse'
+                                    ? t('channels.placeholder.pathOneBot12Reverse')
+                                    : t('channels.placeholder.pathOneBot12Webhook')
+                                  : t('channels.placeholder.pathDefault')
                 }
                 {...text('path')}
               />
@@ -1178,6 +1253,120 @@ export function ChannelEditor({
                   {slackInfo.user && <Chip>@{slackInfo.user}</Chip>}
                   {slackInfo.user_id && <span className="font-mono text-faint">{slackInfo.user_id}</span>}
                   <StatusChip tone="success">{t('channels.slack.connected')}</StatusChip>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {onebot11 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field
+              label={t('channels.field.eventDelivery')}
+              hint={
+                form.onebot11Mode === 'ws_reverse'
+                  ? t('channels.hint.onebotReverse')
+                  : form.onebot11Mode === 'webhook'
+                    ? t('channels.hint.onebotWebhook')
+                    : t('channels.hint.onebotWS')
+              }
+            >
+              <Select value={form.onebot11Mode} onChange={(v) => set('onebot11Mode', v)} options={ONEBOT_MODES} />
+            </Field>
+            <Field
+              label={t('channels.field.apiBase')}
+              hint={form.onebot11Mode === 'ws_reverse' ? t('channels.hint.onebotApiBaseOptional') : t('channels.hint.onebot11ApiBase')}
+            >
+              <Input mono placeholder={form.onebot11Mode === 'ws' ? 'ws://127.0.0.1:3001' : 'http://127.0.0.1:3000'} {...text('apiBase')} />
+            </Field>
+            {tokenField(t('channels.field.accessToken'), t('channels.placeholder.onebotToken'), t('channels.hint.onebotToken'))}
+            {form.onebot11Mode === 'webhook' &&
+              secretField(t('channels.field.webhookHmacSecret'), t('channels.placeholder.onebot11Secret'), t('channels.hint.onebot11Secret'))}
+            <Field label={t('channels.field.scenes')} hint={t('channels.hint.onebot11Scenes')} className="sm:col-span-2">
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {ONEBOT11_SCENES.map((s) => (
+                  <Checkbox key={s.id} checked={form.onebot11Scenes.includes(s.id)} onChange={(v) => toggleOneBot11Scene(s.id, v)} label={t(s.labelKey)} />
+                ))}
+              </div>
+            </Field>
+            <div className="flex flex-col gap-2 rounded-ctl border border-line bg-surface2 p-2.5 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-muted">
+                  {(form.onebot11Mode === '' || form.onebot11Mode === 'ws')
+                    ? t('channels.onebot.wsLiveHint')
+                    : t('channels.onebot.verifyHint')}
+                </div>
+                <Button
+                  size="sm"
+                  onClick={testOneBot11}
+                  loading={busy === 'test'}
+                  disabled={busy !== null || reloading || (form.apiBase.trim() === '' && !existing?.api_base)}
+                >
+                  {t('channels.onebot.testConnection')}
+                </Button>
+              </div>
+              {onebot11Info && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
+                  {onebot11Info.nickname && <Chip tone="accent">{onebot11Info.nickname}</Chip>}
+                  {onebot11Info.user_id > 0 && <span className="font-mono text-faint">#{onebot11Info.user_id}</span>}
+                  {onebot11Info.app_name && <Chip>{onebot11Info.app_name}</Chip>}
+                  <StatusChip tone="success">{t('channels.onebot.connected')}</StatusChip>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {onebot12 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field
+              label={t('channels.field.eventDelivery')}
+              hint={
+                form.onebot12Mode === 'ws_reverse'
+                  ? t('channels.hint.onebotReverse')
+                  : form.onebot12Mode === 'webhook'
+                    ? t('channels.hint.onebotWebhook')
+                    : t('channels.hint.onebotWS')
+              }
+            >
+              <Select value={form.onebot12Mode} onChange={(v) => set('onebot12Mode', v)} options={ONEBOT_MODES} />
+            </Field>
+            <Field
+              label={t('channels.field.apiBase')}
+              hint={form.onebot12Mode === 'ws_reverse' ? t('channels.hint.onebotApiBaseOptional') : t('channels.hint.onebot12ApiBase')}
+            >
+              <Input mono placeholder={form.onebot12Mode === 'ws' ? 'ws://127.0.0.1:8088' : 'http://127.0.0.1:8088'} {...text('apiBase')} />
+            </Field>
+            {tokenField(t('channels.field.accessToken'), t('channels.placeholder.onebotToken'), t('channels.hint.onebotToken'))}
+            <Field label={t('channels.field.scenes')} hint={t('channels.hint.onebot12Scenes')} className="sm:col-span-2">
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {ONEBOT12_SCENES.map((s) => (
+                  <Checkbox key={s.id} checked={form.onebot12Scenes.includes(s.id)} onChange={(v) => toggleOneBot12Scene(s.id, v)} label={t(s.labelKey)} />
+                ))}
+              </div>
+            </Field>
+            <div className="flex flex-col gap-2 rounded-ctl border border-line bg-surface2 p-2.5 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-muted">
+                  {(form.onebot12Mode === '' || form.onebot12Mode === 'ws')
+                    ? t('channels.onebot.wsLiveHint')
+                    : t('channels.onebot.verifyHint')}
+                </div>
+                <Button
+                  size="sm"
+                  onClick={testOneBot12}
+                  loading={busy === 'test'}
+                  disabled={busy !== null || reloading || (form.apiBase.trim() === '' && !existing?.api_base)}
+                >
+                  {t('channels.onebot.testConnection')}
+                </Button>
+              </div>
+              {onebot12Info && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-line/60 pt-2 text-xs">
+                  {onebot12Info.impl && <Chip tone="accent">{onebot12Info.impl}</Chip>}
+                  {onebot12Info.version && <span className="font-mono text-faint">v{onebot12Info.version}</span>}
+                  {onebot12Info.onebot_version && <Chip>OB{onebot12Info.onebot_version}</Chip>}
+                  <StatusChip tone="success">{t('channels.onebot.connected')}</StatusChip>
                 </div>
               )}
             </div>

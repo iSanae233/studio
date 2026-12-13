@@ -400,4 +400,31 @@ describe('Studio Telegram test & Event Center client APIs', () => {
     expect(info.messages).toBe(4)
     expect(String(mockFetch.mock.calls[0][0])).toBe('http://127.0.0.1:8080/admin/api/studio/channels/email/test')
   })
+
+  it('calls POST /admin/api/studio/channels/onebot11/test and onebot12/test', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, bot: { user_id: 1001, nickname: 'OB11' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, bot: { impl: 'go-ob12', version: '1.0', onebot_version: '12' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    globalThis.fetch = mockFetch as unknown as typeof fetch
+
+    const client = new Client({ url: 'http://127.0.0.1:8080', token: 'tok', viaProxy: false })
+    const b11 = await client.testOneBot11Credentials({ api_base: 'ws://127.0.0.1:3001' })
+    expect(b11.user_id).toBe(1001)
+    expect(String(mockFetch.mock.calls[0][0])).toBe('http://127.0.0.1:8080/admin/api/studio/channels/onebot11/test')
+
+    const b12 = await client.testOneBot12Credentials({ api_base: 'http://127.0.0.1:8088' })
+    expect(b12.impl).toBe('go-ob12')
+    expect(String(mockFetch.mock.calls[1][0])).toBe('http://127.0.0.1:8080/admin/api/studio/channels/onebot12/test')
+  })
 })

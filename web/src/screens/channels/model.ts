@@ -5,13 +5,14 @@ import type { Channel, ChannelDraft } from '@/api/types'
 import { splitList } from '@/lib/format'
 import { t } from '@/i18n'
 
-export const CHANNEL_TYPES = ['webhook', 'telegram', 'qq', 'feishu', 'wecom', 'discord', 'slack', 'email', 'ghhook', 'bridge', 'openai']
+export const CHANNEL_TYPES = ['webhook', 'telegram', 'qq', 'feishu', 'wecom', 'discord', 'slack', 'onebot11', 'onebot12', 'email', 'ghhook', 'bridge', 'openai']
 export const TELEGRAM_MODES = ['polling', 'webhook', 'auto']
 export const QQ_MODES = ['websocket', 'webhook']
 export const FEISHU_MODES = ['websocket', 'webhook']
 export const FEISHU_LARK_API_BASE = 'https://open.larksuite.com'
 export const DISCORD_MODES = ['gateway', 'interactions']
 export const SLACK_MODES = ['socket', 'events']
+export const ONEBOT_MODES = ['ws', 'ws_reverse', 'webhook']
 export const EMAIL_MODES = ['idle', 'polling']
 /** QQ scenes in display order, each with the key of its label; the runtime listens to the first three when none are listed. */
 export const QQ_SCENES = [
@@ -40,6 +41,20 @@ export const SLACK_SCENES = [
   { id: 'channel_all', labelKey: 'channels.scene.slackChannelAll' },
 ]
 export const SLACK_DEFAULT_SCENES = ['dm', 'mention']
+export const ONEBOT11_SCENES = [
+  { id: 'private', labelKey: 'channels.scene.onebotPrivate' },
+  { id: 'group', labelKey: 'channels.scene.onebotGroup' },
+  { id: 'group_all', labelKey: 'channels.scene.onebotGroupAll' },
+]
+export const ONEBOT11_DEFAULT_SCENES = ['private', 'group']
+export const ONEBOT12_SCENES = [
+  { id: 'private', labelKey: 'channels.scene.onebotPrivate' },
+  { id: 'group', labelKey: 'channels.scene.onebotGroup' },
+  { id: 'group_all', labelKey: 'channels.scene.onebotGroupAll' },
+  { id: 'channel', labelKey: 'channels.scene.onebotChannel' },
+  { id: 'channel_all', labelKey: 'channels.scene.onebotChannelAll' },
+]
+export const ONEBOT12_DEFAULT_SCENES = ['private', 'group', 'channel']
 export const OPENAI_AUTH_MODES = ['key', 'user_token', 'none']
 export const JOURNAL_MODES = ['metadata', 'full', 'off']
 
@@ -101,6 +116,10 @@ export interface ChannelForm {
   publicKey: string
   slackMode: string
   slackScenes: string[]
+  onebot11Mode: string
+  onebot11Scenes: string[]
+  onebot12Mode: string
+  onebot12Scenes: string[]
   appToken: string
   clearAppToken: boolean
   appID: string
@@ -165,6 +184,10 @@ export function formFor(existing: Channel | null, agents: string[], virtualCell 
     publicKey: '',
     slackMode: 'socket',
     slackScenes: [...SLACK_DEFAULT_SCENES],
+    onebot11Mode: 'ws',
+    onebot11Scenes: [...ONEBOT11_DEFAULT_SCENES],
+    onebot12Mode: 'ws',
+    onebot12Scenes: [...ONEBOT12_DEFAULT_SCENES],
     appToken: '',
     clearAppToken: false,
     appID: '',
@@ -239,6 +262,16 @@ export function formFor(existing: Channel | null, agents: string[], virtualCell 
       existing.type === 'slack' && (existing.scenes ?? []).length > 0
         ? (existing.scenes ?? []).map((s) => s.toLowerCase())
         : [...SLACK_DEFAULT_SCENES],
+    onebot11Mode: existing.type === 'onebot11' && ONEBOT_MODES.includes(existing.mode) ? existing.mode : 'ws',
+    onebot11Scenes:
+      existing.type === 'onebot11' && (existing.scenes ?? []).length > 0
+        ? (existing.scenes ?? []).map((s) => s.toLowerCase())
+        : [...ONEBOT11_DEFAULT_SCENES],
+    onebot12Mode: existing.type === 'onebot12' && ONEBOT_MODES.includes(existing.mode) ? existing.mode : 'ws',
+    onebot12Scenes:
+      existing.type === 'onebot12' && (existing.scenes ?? []).length > 0
+        ? (existing.scenes ?? []).map((s) => s.toLowerCase())
+        : [...ONEBOT12_DEFAULT_SCENES],
     appID: existing.app_id ?? '',
     corpID: existing.corp_id ?? '',
     agentID: (existing.agent_id ?? 0) > 0 ? String(existing.agent_id) : '',
@@ -397,6 +430,32 @@ export function buildDraft(f: ChannelForm): DraftResult {
       const base = f.apiBase.trim()
       if (base) draft.api_base = base
       if (draft.mode === 'socket') delete draft.path
+      break
+    }
+    case 'onebot11': {
+      draft.mode = f.onebot11Mode || 'ws'
+      const base = f.apiBase.trim()
+      if ((draft.mode === 'ws' || draft.mode === 'webhook') && base === '') {
+        return { error: t('channels.error.onebotApiBaseRequired') }
+      }
+      if (base) draft.api_base = base
+      const scenes = ONEBOT11_SCENES.map((s) => s.id).filter((id) => f.onebot11Scenes.includes(id))
+      if (scenes.length === 0) return { error: t('channels.error.sceneRequired') }
+      draft.scenes = scenes
+      if (draft.mode === 'ws') delete draft.path
+      break
+    }
+    case 'onebot12': {
+      draft.mode = f.onebot12Mode || 'ws'
+      const base = f.apiBase.trim()
+      if ((draft.mode === 'ws' || draft.mode === 'webhook') && base === '') {
+        return { error: t('channels.error.onebotApiBaseRequired') }
+      }
+      if (base) draft.api_base = base
+      const scenes = ONEBOT12_SCENES.map((s) => s.id).filter((id) => f.onebot12Scenes.includes(id))
+      if (scenes.length === 0) return { error: t('channels.error.sceneRequired') }
+      draft.scenes = scenes
+      if (draft.mode === 'ws') delete draft.path
       break
     }
     case 'email': {
