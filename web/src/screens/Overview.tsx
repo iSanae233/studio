@@ -13,6 +13,7 @@ import { t, useLang } from '@/i18n'
 import { projectLoopPath } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { toastError, useUI } from '@/state/ui'
+import { RuntimeMetrics } from './overview/RuntimeMetrics'
 
 const COUNTERS = [
   { name: 'sandclave_llm_calls', labelKey: 'overview.counterLlmCalls' },
@@ -20,6 +21,8 @@ const COUNTERS = [
   { name: 'sandclave_ingress_total', labelKey: 'overview.counterIngress' },
   { name: 'sandclave_safety_drops', labelKey: 'overview.counterSafetyDrops' },
 ]
+
+const PRIMARY_COUNTERS = new Set(COUNTERS.map((c) => c.name))
 
 interface OverviewData {
   state: State
@@ -380,38 +383,7 @@ export default function Overview() {
               </div>
             </div>
 
-            {data.metrics && (() => {
-              const primary = new Set(COUNTERS.map((c) => c.name))
-              const extraNames = Object.keys(data.metrics.series ?? {})
-                .filter((name) => !primary.has(name))
-                .sort()
-              if (extraNames.length === 0) return null
-              return (
-                <Section title={t('overview.extraMetrics')} subtitle={t('overview.extraMetricsSubtitle', { n: extraNames.length })}>
-                  <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3 xl:grid-cols-4">
-                    {extraNames.map((name) => {
-                      const vals = (data.metrics!.series?.[name] ?? []).map((p) => p.v)
-                      const raw = vals.length > 1 ? vals[vals.length - 1] - vals[0] : null
-                      const delta =
-                        raw !== null
-                          ? t('overview.counterDelta', {
-                              delta: (raw > 0 ? '+' : raw < 0 ? '-' : '') + humanCount(Math.abs(raw)),
-                            })
-                          : undefined
-                      return (
-                        <StatTile
-                          key={name}
-                          label={name.replace(/^sandclave_/, '').replace(/_/g, ' ')}
-                          value={humanCount(data.metrics!.latest?.[name] ?? 0)}
-                          sub={delta}
-                          spark={vals}
-                        />
-                      )
-                    })}
-                  </div>
-                </Section>
-              )
-            })()}
+            {data.metrics && <RuntimeMetrics metrics={data.metrics} exclude={PRIMARY_COUNTERS} />}
 
             {!isVirtualCell && (
               <Section
