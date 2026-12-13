@@ -264,7 +264,7 @@ function TopBar() {
         <button
           type="button"
           onClick={() => setPalette(true)}
-          className="hidden h-[1.875rem] w-44 min-w-0 shrink items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left hover:border-faint md:flex lg:w-64"
+          className="hidden h-[1.875rem] w-44 min-w-0 shrink items-center gap-2 rounded-ctl border border-line bg-bg px-2.5 text-left transition-colors duration-100 hover:border-faint md:flex lg:w-64"
         >
           <Search className="size-3.5 shrink-0 text-faint" />
           <span className="min-w-0 flex-1 truncate text-base text-faint">{t('shell.goToHint')}</span>

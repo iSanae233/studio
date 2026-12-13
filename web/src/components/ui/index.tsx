@@ -12,8 +12,10 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type KeyboardEventHandler,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   type TextareaHTMLAttributes,
 } from 'react'
 import { createPortal } from 'react-dom'
@@ -437,30 +439,57 @@ export function SearchBox({
   placeholder,
   className,
   autoFocus,
+  size = 'md',
+  inputRef,
+  onKeyDown,
+  'aria-label': ariaLabel,
+  invalid,
+  name,
 }: {
   value: string
   onChange: (v: string) => void
   placeholder?: string
   className?: string
   autoFocus?: boolean
+  size?: 'sm' | 'md'
+  inputRef?: RefObject<HTMLInputElement | null>
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>
+  'aria-label'?: string
+  invalid?: boolean
+  name?: string
 }) {
+  const fallbackRef = useRef<HTMLInputElement>(null)
+  const resolvedRef = inputRef ?? fallbackRef
   return (
-    <div className={cx('relative', className)}>
+    <div className={cx('relative min-w-0', className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
       <input
+        ref={resolvedRef}
+        name={name}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
         placeholder={placeholder ?? t('common.filter')}
+        aria-label={ariaLabel}
         spellCheck={false}
+        autoComplete="off"
         autoFocus={autoFocus}
-        className={cx(CONTROL, 'pl-8 pr-7')}
+        className={cx(
+          CONTROL,
+          size === 'sm' && 'h-7 text-sm',
+          invalid && 'border-danger focus:border-danger focus:ring-danger/20',
+          'pl-8 pr-7',
+        )}
       />
       {value !== '' && (
         <button
           type="button"
           aria-label={t('common.clear')}
-          onClick={() => onChange('')}
-          className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-faint hover:bg-hover hover:text-text"
+          onClick={() => {
+            onChange('')
+            resolvedRef.current?.focus()
+          }}
+          className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-ctl text-faint transition-colors duration-100 hover:bg-hover hover:text-text"
         >
           <X className="size-3.5" />
         </button>

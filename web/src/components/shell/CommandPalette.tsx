@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCcw, RotateCw, Search, Send, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
+import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCcw, RotateCw, Search, Send, X, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { Kbd, cx } from '@/components/ui'
 import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { ACCESS_TABS, ALT, CONFIG_TABS, MOD, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
@@ -47,6 +47,7 @@ export function CommandPalette() {
   const [selected, setSelected] = useState(0)
   const [agents, setAgents] = useState<string[]>([])
   const list = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const lang = useLang()
 
   useEffect(() => {
@@ -172,6 +173,7 @@ export function CommandPalette() {
         <div className="flex items-center gap-2 border-b border-line px-3.5">
           <Search className="size-4 shrink-0 text-faint" />
           <input
+            ref={inputRef}
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -195,6 +197,19 @@ export function CommandPalette() {
               }
             }}
           />
+          {query !== '' && (
+            <button
+              type="button"
+              aria-label={t('common.clear')}
+              onClick={() => {
+                setQuery('')
+                inputRef.current?.focus()
+              }}
+              className="flex size-6 shrink-0 items-center justify-center rounded-ctl text-faint transition-colors duration-100 hover:bg-hover hover:text-text"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
           <Kbd>Esc</Kbd>
         </div>
         <div ref={list} className="min-h-0 flex-1 overflow-y-auto p-1.5">
