@@ -1,5 +1,6 @@
-// "On this page": the h2/h3 outline, with the section being read marked.
-import { useEffect, useRef } from 'react'
+// "On this page": the h2/h3/h4 outline, with the section being read marked.
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import type { DocHeading } from '@/docs/library'
 import { cx } from '@/components/ui'
 import { t } from '@/i18n'
@@ -26,7 +27,7 @@ export function Outline({ outline, active, onPick }: { outline: DocHeading[]; ac
             title={h.text}
             className={cx(
               'block w-full truncate border-l py-[3px] text-left text-xs leading-snug transition-colors duration-100',
-              h.level > 2 ? 'pl-5' : 'pl-2.5',
+              h.level === 2 ? 'pl-2.5' : h.level === 3 ? 'pl-5' : 'pl-7',
               i === active ? 'border-accent font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-text',
             )}
           >
@@ -35,5 +36,46 @@ export function Outline({ outline, active, onPick }: { outline: DocHeading[]; ac
         ))}
       </div>
     </aside>
+  )
+}
+
+export function InlineOutline({ outline, active, onPick }: { outline: DocHeading[]; active: number; onPick: (index: number) => void }) {
+  const [open, setOpen] = useState(false)
+  if (outline.length === 0) return null
+  return (
+    <div className="mb-4 rounded-card border border-line bg-surface min-[1200px]:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-semibold text-muted hover:text-text"
+      >
+        {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
+        <span>{t('docs.onThisPage')}</span>
+      </button>
+      {open && (
+        <div className="max-h-60 overflow-y-auto border-t border-line px-2 py-1.5">
+          {outline.map((h, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-current={i === active ? 'true' : undefined}
+              onClick={() => {
+                onPick(i)
+                setOpen(false)
+              }}
+              title={h.text}
+              className={cx(
+                'block w-full truncate rounded py-1 text-left text-xs transition-colors duration-100 hover:bg-hover',
+                h.level === 2 ? 'pl-2' : h.level === 3 ? 'pl-5' : 'pl-8',
+                i === active ? 'font-medium text-accent' : 'text-muted hover:text-text',
+              )}
+            >
+              {h.text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

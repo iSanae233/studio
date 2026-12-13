@@ -30,10 +30,10 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'session.push', signature: 'session.push(channel, reply_to, text, opts?)', summary: 'Send proactively to a channel. reply_to may be null.', capability: 'channel.push', kind: 'function', insert: 'push(${1:channel}, ${2:reply_to}, ${3:text})', yields: true },
   { path: 'session.push_user', signature: 'session.push_user(uuid, text)', summary: 'Deliver a proactive message to a user channel resolved by identity.', capability: 'channel.push', kind: 'function', insert: 'push_user(${1:uuid}, ${2:text})', yields: true },
   { path: 'session.skip', signature: 'session.skip(reason?): boolean', summary: 'Skip replying to the active message cleanly and record the reason in Event Center without ending the session.', kind: 'function', insert: 'skip(${1:"not_mentioned"})', yields: true },
-  { path: 'session.exit', signature: 'session.exit(): void', summary: 'End the session permanently. The loop never resumes.', kind: 'function', insert: 'exit()' },
+  { path: 'session.exit', signature: 'session.exit(): never', summary: 'End the session permanently. The loop never resumes.', kind: 'function', insert: 'exit()' },
   { path: 'session.state', signature: 'session.state', summary: 'Durable per-session key/value store (64 KiB values, 256 keys).', kind: 'table' },
-  { path: 'session.state.set', signature: 'session.state.set(key, value)', summary: 'Store a JSON-encodable value for this session.', capability: 'session.state', kind: 'function', insert: 'set(${1:key}, ${2:value})', yields: true },
-  { path: 'session.state.get', signature: 'session.state.get(key): unknown | undefined', summary: 'Read a stored value; undefined/null when the key was never set.', capability: 'session.state', kind: 'function', insert: 'get(${1:key})', yields: true },
+  { path: 'session.state.set', signature: 'session.state.set(key, value): boolean', summary: 'Store a JSON-encodable value for this session.', capability: 'session.state', kind: 'function', insert: 'set(${1:key}, ${2:value})', yields: true },
+  { path: 'session.state.get', signature: 'session.state.get(key): unknown | null', summary: 'Read a stored value; null when the key was never set.', capability: 'session.state', kind: 'function', insert: 'get(${1:key})', yields: true },
   { path: 'session.state.delete', signature: 'session.state.delete(key)', summary: 'Remove a key from the session store.', capability: 'session.state', kind: 'function', insert: 'delete(${1:key})', yields: true },
   { path: 'session.state.list', signature: 'session.state.list(): Record<string, unknown>', summary: 'Every stored key and value for this session.', capability: 'session.state', kind: 'function', insert: 'list()', yields: true },
 
@@ -66,20 +66,20 @@ export const preludeEntries: readonly ApiEntry[] = [
   // llm
   { path: 'llm', signature: 'llm', summary: 'Model calls: chat, streaming, decisions, embeddings and reranking.', kind: 'table' },
   { path: 'llm.chat', signature: 'llm.chat(messages, opts?): ChatResponse', summary: 'One model call. opts: model, temperature, max_tokens, thinking, tools, tool_choice.', capability: 'llm.chat', kind: 'function', insert: 'chat(${1:messages}, ${2:opts})', yields: true },
-  { path: 'llm.stream', signature: 'llm.stream(messages, opts?): Iterable<StreamEvent | string>', summary: 'Token stream iterable. Use `for (const ev of llm.stream(...))`; early break closes automatically.', capability: 'llm.chat', kind: 'function', insert: 'stream(${1:messages})', yields: true },
+  { path: 'llm.stream', signature: 'llm.stream(messages, opts?): LLMStream', summary: 'Token stream iterable yielding string deltas. Use `for (const delta of llm.stream(...))`; early break closes automatically.', capability: 'llm.chat', kind: 'function', insert: 'stream(${1:messages})', yields: true },
   { path: 'llm.forward', signature: 'llm.forward(opts?): ChatResponse', summary: 'Forward the current OpenAI-channel request on the metered path. Pass the result to session.reply().', capability: 'llm.chat', kind: 'function', insert: 'forward()', yields: true },
-  { path: 'llm.embed', signature: 'llm.embed(inputs, opts?): { vectors, usage }', summary: 'Embed a string, an array of strings, or multimodal parts.', capability: 'llm.chat', kind: 'function', insert: 'embed(${1:inputs})', yields: true },
-  { path: 'llm.rerank', signature: 'llm.rerank(query, documents, opts?): { results }', summary: 'Rerank documents; result indexes are zero-based.', capability: 'llm.chat', kind: 'function', insert: 'rerank(${1:query}, ${2:documents})', yields: true },
+  { path: 'llm.embed', signature: 'llm.embed(inputs, opts?): LLMEmbedResult', summary: 'Embed a string, an array of strings, or multimodal parts.', capability: 'llm.chat', kind: 'function', insert: 'embed(${1:inputs})', yields: true },
+  { path: 'llm.rerank', signature: 'llm.rerank(query, documents, opts?): LLMRerankResult', summary: 'Rerank documents; result indexes are zero-based.', capability: 'llm.chat', kind: 'function', insert: 'rerank(${1:query}, ${2:documents})', yields: true },
   { path: 'llm.decide', signature: 'llm.decide(input, questions, opts?): DecisionResponse', summary: 'Evaluate closed-set boolean, choice, and score questions with calibrated probabilities.', capability: 'llm.chat', kind: 'function', insert: 'decide(${1:input}, ${2:questions})', yields: true },
 
   // openai
   { path: 'openai', signature: 'openai', summary: 'The request behind the current OpenAI-compatible turn (read-only).', kind: 'table' },
-  { path: 'openai.request', signature: 'openai.request(): Record<string, unknown>', summary: 'Full inbound request as JSON data (refused above 4 MiB; use llm.forward instead).', capability: 'llm.chat', kind: 'function', insert: 'request()', yields: true },
+  { path: 'openai.request', signature: 'openai.request(): OpenAIRequest', summary: 'Full inbound request as JSON data (refused above 4 MiB; use llm.forward instead).', capability: 'llm.chat', kind: 'function', insert: 'request()', yields: true },
 
   // memory / store
   { path: 'memory', signature: 'memory', summary: 'Personal memory records scoped by the turn identity.', kind: 'table' },
   { path: 'memory.write', signature: 'memory.write(record): boolean', summary: 'Write a memory record into the agent memory profile.', capability: 'memory', kind: 'function', insert: 'write(${1:record})', yields: true },
-  { path: 'memory.recall', signature: 'memory.recall(query, opts?): StoreRecord[]', summary: 'Recall memories. Returns an array of matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
+  { path: 'memory.recall', signature: 'memory.recall(query?, opts?): StoreRecord[]', summary: 'Recall memories using a query object ({ store, kind, text, k, ... }). Returns matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
   { path: 'store', signature: 'store', summary: 'Raw scoped stores for custom schemas and tables.', kind: 'table' },
   { path: 'store.put', signature: 'store.put(table, key, value, opts?)', summary: 'Write a record. opts: ttl seconds, vector embedding.', capability: 'memory', kind: 'function', insert: 'put(${1:table}, ${2:key}, ${3:value})', yields: true },
   { path: 'store.get', signature: 'store.get(table, key): { value, found }', summary: 'Read one record.', capability: 'memory', kind: 'function', insert: 'get(${1:table}, ${2:key})', yields: true },
@@ -97,7 +97,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   // shell
   { path: 'shell', signature: 'shell', summary: 'On-demand sandbox project jobs and Nix package management.', kind: 'table' },
   { path: 'shell.run', signature: 'shell.run(command, opts?): ExecResult', summary: 'Run one sandbox command on a project. opts: project, environment, workdir, env, packages, timeout.', capability: 'shell.exec', kind: 'function', insert: 'run(${1:command})', yields: true },
-  { path: 'shell.start', signature: 'shell.start(command, opts?): { id, state }', summary: 'Queue a sandbox job in the background; result arrives as a "shell.result" inbox message.', capability: 'shell.exec', kind: 'function', insert: 'start(${1:command})', yields: true },
+  { path: 'shell.start', signature: 'shell.start(command, opts?): SandboxJob', summary: 'Queue a sandbox job in the background; result arrives as a "shell.result" inbox message.', capability: 'shell.exec', kind: 'function', insert: 'start(${1:command})', yields: true },
   { path: 'shell.status', signature: 'shell.status(job_id): SandboxJob', summary: 'Background job state and output tail.', capability: 'shell.exec', kind: 'function', insert: 'status(${1:job_id})', yields: true },
   { path: 'shell.cancel', signature: 'shell.cancel(job_id): SandboxJob', summary: 'Stop a running background job of this session.', capability: 'shell.exec', kind: 'function', insert: 'cancel(${1:job_id})', yields: true },
   { path: 'shell.packages', signature: 'shell.packages(opts?: ShellPackagesOpts): ShellPackagesResult', summary: 'Inspect or update project sandbox packages (opts: action, packages, project, verify, translate_apt).', capability: 'shell.exec', kind: 'function', insert: 'packages()', yields: true },
@@ -105,7 +105,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   // ssh
   { path: 'ssh', signature: 'ssh', summary: 'Remote SSH connections (host credentials stay in Go).', kind: 'table' },
   { path: 'ssh.spawn', signature: 'ssh.spawn(opts?): SSHHandle', summary: 'Open a remote SSH connection, inheriting agents.<name>.ssh defaults. Supports checkout (project, ref, volumes) and scratch_mount.', capability: 'net.ssh', kind: 'function', insert: 'spawn({ ${1:host: "box:22"} })', yields: true },
-  { path: 'ssh.exec', signature: 'ssh.exec(id, command, opts?): ExecResult', summary: 'Run a command on an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'exec(${1:id}, ${2:command})', yields: true },
+  { path: 'ssh.exec', signature: 'ssh.exec(id, command, opts?): SSHExecResult', summary: 'Run a command on an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'exec(${1:id}, ${2:command})', yields: true },
   { path: 'ssh.read', signature: 'ssh.read(id, path): { ok, path, content }', summary: 'Read a text file over an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'read(${1:id}, ${2:path})', yields: true },
   { path: 'ssh.write', signature: 'ssh.write(id, path, content)', summary: 'Write a text file over an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'write(${1:id}, ${2:path}, ${3:content})', yields: true },
   { path: 'ssh.close', signature: 'ssh.close(id)', summary: 'Close an open SSH handle.', capability: 'net.ssh', kind: 'function', insert: 'close(${1:id})', yields: true },
@@ -122,8 +122,8 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // mail
   { path: 'mail', signature: 'mail', summary: 'IMAP and SMTP; credentials resolve in Go, never in script.', kind: 'table' },
-  { path: 'mail.imap_fetch', signature: 'mail.imap_fetch(opts): { ok, mailbox, count, messages }', summary: 'Fetch mailbox messages. opts: host, port, user, mailbox, unseen, limit, auth.', capability: 'net.mail', kind: 'function', insert: 'imap_fetch({ ${1:host: "..."} })', yields: true },
-  { path: 'mail.smtp_send', signature: 'mail.smtp_send(opts): { ok, sent }', summary: 'Send email. opts: host, port, user, from, to, subject, text_body, auth.', capability: 'net.mail', kind: 'function', insert: 'smtp_send({ ${1:to: []} })', yields: true },
+  { path: 'mail.imap_fetch', signature: 'mail.imap_fetch(opts): MailImapFetchResult', summary: 'Fetch mailbox messages. opts: host, port, user, mailbox, unseen, limit, auth.', capability: 'net.mail', kind: 'function', insert: 'imap_fetch({ ${1:host: "..."} })', yields: true },
+  { path: 'mail.smtp_send', signature: 'mail.smtp_send(opts): MailSmtpSendResult', summary: 'Send email; returns recipient count in sent. opts: host, port, user, from, to, subject, text_body, auth.', capability: 'net.mail', kind: 'function', insert: 'smtp_send({ ${1:to: []} })', yields: true },
 
   // search
   { path: 'search', signature: 'search', summary: 'Native multi-engine web search governed by unified network ACLs.', capability: 'net.search', kind: 'table' },
@@ -153,9 +153,9 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'files.patch', signature: 'files.patch(project, path, patch, opts?): FilePatchResult', summary: 'Apply exact search-and-replace edits to a project file with optional expected_revision check.', capability: 'files', kind: 'function', insert: 'patch(${1:project}, ${2:path}, ${3:{ old_text: "", new_text: "" }})', yields: true },
   { path: 'files.list', signature: 'files.list(project, prefix?): { ok, entries }', summary: 'List files under a prefix.', capability: 'files', kind: 'function', insert: 'list(${1:project})', yields: true },
   { path: 'files.delete', signature: 'files.delete(project, path): { ok }', summary: 'Delete a file.', capability: 'files', kind: 'function', insert: 'delete(${1:project}, ${2:path})', yields: true },
-  { path: 'files.projects', signature: 'files.projects(): { ok, projects }', summary: 'List caller projects.', capability: 'files', kind: 'function', insert: 'projects()', yields: true },
-  { path: 'files.commit', signature: 'files.commit(project, opts?): { ok, commit }', summary: 'Snapshot project files; opts: ref, message.', capability: 'files', kind: 'function', insert: 'commit(${1:project})', yields: true },
-  { path: 'files.checkout', signature: 'files.checkout(project, ref): { ok, manifest }', summary: 'Restore a ref or commit id.', capability: 'files', kind: 'function', insert: 'checkout(${1:project}, ${2:ref})', yields: true },
+  { path: 'files.projects', signature: 'files.projects(): string[]', summary: 'List caller projects.', capability: 'files', kind: 'function', insert: 'projects()', yields: true },
+  { path: 'files.commit', signature: 'files.commit(project, opts?): FileCommitResult', summary: 'Snapshot project files; opts: ref, message.', capability: 'files', kind: 'function', insert: 'commit(${1:project})', yields: true },
+  { path: 'files.checkout', signature: 'files.checkout(project, ref): FileCheckoutResult', summary: 'Restore a ref or commit id.', capability: 'files', kind: 'function', insert: 'checkout(${1:project}, ${2:ref})', yields: true },
   { path: 'files.scratch', signature: 'files.scratch', summary: 'Scratch files shared with HTTP save_to and media handles.', kind: 'table' },
   { path: 'files.scratch.put', signature: 'files.scratch.put(name, content, opts?): { ok, entry }', summary: 'Write a scratch file.', capability: 'files', kind: 'function', insert: 'put(${1:name}, ${2:text})', yields: true },
   { path: 'files.scratch.meta', signature: 'files.scratch.meta(name): { ok, entry }', summary: 'Read scratch file handle and metadata without loading contents into the VM.', capability: 'files', kind: 'function', insert: 'meta(${1:name})', yields: true },
@@ -166,11 +166,11 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // user / runtime / credential
   { path: 'user', signature: 'user', summary: 'Read-only facts about the user served by the turn.', kind: 'table' },
-  { path: 'user.current', signature: 'user.current(): UserInfo', summary: 'The current user or registered=false.', capability: 'users', kind: 'function', insert: 'current()', yields: true },
-  { path: 'user.usage', signature: 'user.usage(): { input, output, used, limit }', summary: 'Token and quota usage for the user.', capability: 'users', kind: 'function', insert: 'usage()', yields: true },
-  { path: 'user.has_credential', signature: 'user.has_credential(service): { ok, present }', summary: 'Whether a stored credential exists; never returns its secret value.', capability: 'users', kind: 'function', insert: 'has_credential(${1:service})', yields: true },
-  { path: 'user.get', signature: 'user.get(id): Record<string, unknown>', summary: 'Read one profile. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'get(${1:id})', yields: true, maintenance: true },
-  { path: 'user.list', signature: 'user.list(): Array<Record<string, unknown>>', summary: 'List profiles. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'list()', yields: true, maintenance: true },
+  { path: 'user.current', signature: 'user.current(): UserCurrent', summary: 'The current user or { registered: false }.', capability: 'users', kind: 'function', insert: 'current()', yields: true },
+  { path: 'user.usage', signature: 'user.usage(): UserUsage', summary: 'Token and quota usage for the user.', capability: 'users', kind: 'function', insert: 'usage()', yields: true },
+  { path: 'user.has_credential', signature: 'user.has_credential(service): UserHasCredentialResult', summary: 'Whether a stored credential exists; never returns its secret value.', capability: 'users', kind: 'function', insert: 'has_credential(${1:service})', yields: true },
+  { path: 'user.get', signature: 'user.get(id): UserProfile', summary: 'Read one profile. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'get(${1:id})', yields: true, maintenance: true },
+  { path: 'user.list', signature: 'user.list(): UserProfile[] | null', summary: 'List profiles. Maintenance provenance only.', capability: 'users', kind: 'function', insert: 'list()', yields: true, maintenance: true },
   { path: 'runtime', signature: 'runtime', summary: 'Read-only deployment data.', kind: 'table' },
   { path: 'runtime.triggers', signature: 'runtime.triggers(): { ok, triggers }', summary: 'Merged trigger list snapshotted at boot.', kind: 'function', insert: 'triggers()' },
   { path: 'credential', signature: 'credential', summary: 'Per-agent credential access.', kind: 'table' },

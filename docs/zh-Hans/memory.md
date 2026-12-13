@@ -59,7 +59,7 @@ memory:
 
 - **密钥。** `url`、`password` 和 `api_key` 接受 `${VAR}`、`${VAR:-default}` 或 `cred:<service>`，密钥因此不会进文件。密钥解析不出来的后端会被跳过并给出警告，它的存储区转到还活着的后端上。
 - **`dim`** 在向量表首次创建时固定，必须和嵌入模型一致（`text-embedding-3-small` 是 1536，很多开源模型是 768）。
-- **`main_db`** 是内置方案的后端。配置里一旦声明了任何后端，就要把 `main_db` 也声明出来，否则用 `conversational` 的智能体会退回到 `./data/sandclave.db`。Studio 的“记忆”页面会替你写出来。
+- **`main_db`** 是内置方案的后端。`memory.backends` 为空时，`conversational` 会自动启用 `./data/sandclave.db`。一旦配置里声明了任何后端，如果自定义方案引用了 `main_db`，就必须把 `main_db` 也声明出来（否则用 `conversational` 的智能体会退回到 `./data/sandclave.db`）。Studio 的“记忆”页面会替你写出来。
 
 完整的提供商表、locality 规则和 Qdrant 传输细节见[配置](configuration.md)。
 
@@ -213,7 +213,7 @@ memory.recall({ text: msg.text, k: 5 });                         // 语义召回
 
 在智能体构建器里，**记忆方案**（挨着安全方案）提供 *无*、*conversational（内置）*、每个具名方案，以及该智能体已有的内联方案（按原样保留）。
 
-智能体在 sandclave 启动时打开存储区，所以记忆的改动要重启后才生效。在“记忆”页面新建的方案也要等那次重启后才会出现在构建器的选择器里。
+在宿主实例上，智能体在 sandclave 启动时打开存储区，所以记忆的改动要重启后才生效（在“记忆”页面新建的方案也要等那次重启后才会出现在选择器里）。在虚拟单元（`runtime.config_store: database`）中，方案变更无需重启宿主即可立即生效，而后端变更仍仅限宿主实例。
 
 页面使用这些管理路由：
 
@@ -221,7 +221,7 @@ memory.recall({ text: msg.text, k: 5 });                         // 语义召回
 | --- | --- |
 | `GET /admin/api/studio/memory` | 后端（密钥以引用或打码 URL 呈现）、方案、各自被谁使用，以及编辑器可选的提供商、模型和插件。 |
 | `POST /admin/api/studio/memory/validate` | 对方案或后端草稿做一次试运行。 |
-| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `.../backends/{name}` | 创建、替换或删除方案或后端。名称不可更改；后端变更仅限宿主实例（虚拟单元内不可用）。 |
+| `POST .../profiles`、`PUT/DELETE .../profiles/{name}`（`.../backends` 同理） | 位于 `/admin/api/studio/memory` 下：创建、替换或删除方案或后端。名称不可更改；后端变更仅限宿主实例（虚拟单元内不可用）。 |
 
 ## 配方
 
@@ -278,7 +278,7 @@ profiles:
 | --- | --- |
 | `agent "x" uses memory but lacks memory capability` | 把 `memory` 加进智能体的 `capabilities`，或删掉这个列表以使用默认值。 |
 | `agent "x" references unknown memory profile "p"` | 定义 `profiles.memory.p`，或修正名字。在 Studio 里建的方案要重启后智能体才能用。 |
-| `store "s" references unknown backend "b"` | 定义 `memory.backends.b`。一旦声明了任何后端，`main_db` 也必须声明。 |
+| `store "s" references unknown backend "b"` | 定义 `memory.backends.b`（如果自定义方案引用了 `main_db`，也需声明它）。 |
 | `profiles.memory defines "conversational", which is reserved` | 换个名字。 |
 | `invalid retention "soon"` | 用 `ms`、`s`、`m`、`h`、`d` 单位，或 `forever`。 |
 | `... volatile backend ... grows without bound` | 在后端上设 `max_entries`，或在存储区上设 `retention`。 |

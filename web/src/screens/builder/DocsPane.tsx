@@ -1,37 +1,47 @@
-// The builder's inline documentation pane. The guide selector stays pinned at
-// the top of the card while the reference body scrolls below.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { BookOpen } from 'lucide-react'
+// The builder's inline documentation pane. The guide and section selectors stay
+// pinned at the top of the card while the reference body scrolls below.
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { BookOpen, FileCode } from 'lucide-react'
 import { Button, Select } from '@/components/ui'
 import { Markdown } from '@/components/ui/Markdown'
 import { t, useLang } from '@/i18n'
-import { docHeadingIDs, docPage, docPages, readDoc } from '@/docs/library'
-import { docPath } from '@/screens/docs/helpers'
-
-const BUILDER_DOC_PAGES = [
-  { slug: 'loops-reference', labelKey: 'builder.docLoopsReference' },
-  { slug: 'loops', labelKey: 'builder.docLoopsTutorial' },
-]
+import { docHeadingIDs, docOutline, docPage, docPages, docTitle, readDoc } from '@/docs/library'
+import { docPath, findHeading, offsetIn, outlineElements } from '@/screens/docs/helpers'
 
 export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void }) {
-  const [slug, setSlug] = useState(BUILDER_DOC_PAGES[0].slug)
+  const [nav, setNav] = useState({ slug: 'loops-reference', anchor: '', seq: 0 })
+  const [section, setSection] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
-  // Memoised per page and language: a fresh list would re-parse the guide on
-  // every render of the builder.
   const lang = useLang()
-  const headingIds = useMemo(() => docHeadingIDs(slug, lang), [slug, lang])
 
-  useEffect(() => {
-    scroll.current?.scrollTo({ top: 0 })
-  }, [slug])
+  const pages = useMemo(() => {
+    const all = docPages()
+    const priority = new Map([['loops-reference', 0], ['loops', 1]])
+    return [...all].sort((a, b) => (priority.get(a.slug) ?? 2 + a.order) - (priority.get(b.slug) ?? 2 + b.order))
+  }, [])
+
+  const slug = nav.slug
+  const headingIds = useMemo(() => docHeadingIDs(slug, lang), [slug, lang])
+  const source = useMemo(() => readDoc(slug, lang), [slug, lang])
+  const outline = useMemo(() => (source ? docOutline(source, headingIds) : []), [source, headingIds])
+
+  useLayoutEffect(() => {
+    const el = scroll.current
+    if (!el) return
+    if (nav.anchor !== '') {
+      const target = findHeading(el, nav.anchor)
+      el.scrollTop = target ? Math.max(0, offsetIn(target, el) - 12) : 0
+    } else {
+      el.scrollTop = 0
+    }
+  }, [nav.slug, nav.anchor, nav.seq, source])
 
   let body
-  if (docPages().length === 0) {
+  if (pages.length === 0) {
     body = <p className="text-sm text-muted">{t('builder.docsNotBundled')}</p>
   } else if (!docPage(slug)) {
     body = <p className="text-sm text-muted">{t('builder.guideNotBundled')}</p>
   } else {
-    const source = readDoc(slug, lang)
     body =
       source === undefined ? (
         <p className="text-sm text-muted">{t('builder.guideUnreadable')}</p>
@@ -41,10 +51,12 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
           source={source}
           headingIds={headingIds}
           onNavigate={(next, anchor) => {
-            // The two builder guides link to each other; those stay in the
-            // pane. Any other guide opens in the documentation viewer.
-            if (BUILDER_DOC_PAGES.some((p) => p.slug === next)) setSlug(next)
-            else onOpenDocs(docPath(next, anchor))
+            if (docPage(next)) {
+              setSection('')
+              setNav((prev) => ({ slug: next, anchor: anchor ?? '', seq: prev.seq + 1 }))
+            } else {
+              onOpenDocs(docPath(next, anchor))
+            }
           }}
           onAsset={(assetPath) => onOpenDocs('/docs/' + slug + '?asset=' + encodeURIComponent(assetPath))}
         />
@@ -54,13 +66,50 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
   return (
     <aside className="flex min-h-0 flex-1 flex-col rounded-card border border-line bg-surface">
       <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <h2 className="min-w-0 flex-1 truncate text-md font-semibold leading-tight">{t('builder.scriptReference')}</h2>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={FileCode}
+            title={t('builder.typesApiTitle')}
+            onClick={() => onOpenDocs('/docs/' + slug + '?asset=' + encodeURIComponent('ts/af.d.ts'))}
+          >
+            {t('builder.typesApi')}
+          </Button>
           <Button size="sm" variant="ghost" icon={BookOpen} title={t('builder.fullDocsTitle')} onClick={() => onOpenDocs('/docs/' + slug)}>
             {t('builder.fullDocs')}
           </Button>
         </div>
-        <Select value={slug} onChange={setSlug} aria-label={t('builder.guide')} options={BUILDER_DOC_PAGES.map((p) => ({ value: p.slug, label: t(p.labelKey) }))} />
+        <Select
+          value={slug}
+          onChange={(nextSlug) => {
+            setSection('')
+            setNav((prev) => ({ slug: nextSlug, anchor: '', seq: prev.seq + 1 }))
+          }}
+          aria-label={t('builder.guide')}
+          options={pages.map((p) => ({ value: p.slug, label: docTitle(p) }))}
+        />
+        {outline.length > 0 && (
+          <Select
+            value={section}
+            onChange={(val) => {
+              setSection(val)
+              const idx = Number(val)
+              const el = scroll.current
+              const target = el && Number.isInteger(idx) ? outlineElements(el, outline)[idx] : null
+              if (el && target) {
+                el.scrollTo({ top: Math.max(0, offsetIn(target, el) - 12), behavior: 'smooth' })
+              }
+            }}
+            placeholder={t('builder.jumpToSection')}
+            aria-label={t('builder.section')}
+            options={outline.map((h, i) => ({
+              value: String(i),
+              label: (h.level === 2 ? '' : h.level === 3 ? '  ' : '    ') + h.text,
+            }))}
+          />
+        )}
       </div>
       <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {body}

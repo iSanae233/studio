@@ -118,7 +118,7 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `region` | string | "" | Names the region this instance serves: a metric label `region`, a field in `/admin/api/state`, and part of the instance registry. A region is one independent cell, not a shard of a global deployment |
 | `log_plane.persistence` | string | "" | A directory for the append-only planes — the message journal and the per-call usage detail — written as one JSONL file per UTC day. Empty keeps both in the runtime store |
 | `timezone_offset_hours` | float | 0 | UTC offset cron triggers are matched in (e.g. `8`, `-5.5`); `every:` is unaffected |
-| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `shared_models`, `shared_shell_profiles`, `default_max_agents/channels/sessions/storage/memory/task_memory`, `default_daily_cpu_time_ms/bandwidth/tokens_cap`, `default_worker_labels`, `plan_worker_labels`, `max_demo_cells`, `demo_cell_ttl`) |
+| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `telegram_webhook_prefix`, `shared_models`, `shared_shell_profiles`, `default_shell_profile`, `default_max_agents/channels/sessions/storage/memory/task_memory`, `default_daily_cpu_time_ms/memory_mb_min/bandwidth`, `default_worker_labels`, `plan_worker_labels`, `max_demo_cells`, `demo_cell_ttl`) |
 | `cells.telegram_manager.*` | object | — | Shared Telegram bot manager (`enabled`, `bot_token`, `mode: webhook \| polling`, `webhook_path`, `webhook_secret`) |
 
 > **Turning the identity layer on re-scopes everything**: `identity.enabled` is not a cosmetic switch. With it on, every inbound `from` is rewritten from the channel-native sender to a stable `user:<identity>`. The personal scope comes later: once a handle is linked to a profile — or claims one on first contact, which happens only when `runtime.identity.require_registration: false` — the engine stamps `user_uuid` on the message’s core-owned `provenance` (the field a loop reads; it is never written into the payload, which a delegation hop rebuilds from script), and that stamp is what the user-scoped subsystems resolve against. The file store's scope then moves from `agent:<agent>` to `user:<uuid>`, a turn's memory moves from the shared service stratum to the interactive one, and per-user quotas have an account to charge. Until a handle is linked it keeps no personal scope at all: only `from` has changed. Anything a loop keys on `from` or composes into a scope of its own moves with it.
@@ -265,7 +265,7 @@ Both commands are safe to interrupt and rerun.
 
 ### User API
 
-The engine ships **no user interface**. Instead it exposes a JSON-only profile API on the same public listener the HTTP channels use (`runtime.users.enabled`, requires `runtime.identity.enabled`), so a frontend can live in its own repository and deploy on its own cadence. The contract is published as OpenAPI at `openapi/users.yaml`.
+The engine ships **no user interface**. Instead it exposes a JSON-only profile API on the same public listener the HTTP channels use (`runtime.users.enabled`, requires `runtime.identity.enabled`), so a frontend can live in its own repository and deploy on its own cadence. The contract is published as OpenAPI at [openapi/users.yaml](openapi/users.yaml).
 
 - **Registration** — `POST /v1/users/register` creates a profile and returns its API token *once*. `runtime.users.registration: invite` makes it invite-only, with codes an operator issues from the admin API (`POST /admin/api/users/invites`).
 - **Channel linking** — `POST /v1/users/me/links` returns a single-use code; the user sends `/link <code>` *from the handle being linked*, and the engine completes the link when that message arrives. Only the profile owner sees the code and only the handle's owner can send from the handle, so neither half alone links anything. A message carrying a code never reaches a loop. Channels whose sender identity the platform authenticates (`telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`) are recorded as verified, and channels with asserted handles (`onebot11`, `onebot12`, `email`) are also linkable via `/link <code>`; only `webhook` and `github` cannot be linked.
@@ -402,9 +402,13 @@ models:
     model: claude-sonnet-5
     api_key: ${ANTHROPIC_API_KEY}
     base_url: ~                # override endpoint host
-    timeout: 30s
+    timeout: 60s
     retry: 2
     max_tokens: 4096
+    max_tokens_cap: 0          # optional hard cap on per-call max_tokens
+    stream: true               # set false to force non-streaming transport
+    key_source: config         # config | user
+    credential: ""             # service name when key_source: user
     thinking: medium         # off | low | medium | high | xhigh | max; empty = provider default
     server_tools: []           # provider-native server-side tools
 ```
@@ -570,9 +574,9 @@ safety:
         harassment: review
         prompt_injection: block
       timeout: 2s
-      on_error: block                    # block | pass | redirect:<model>
-      on_saturated: block                # block | pass | redirect:<model>
-      on_budget_exhausted: block         # block | pass | redirect:<model>
+      on_error: block                    # block | pass
+      on_saturated: block                # block | pass
+      on_budget_exhausted: block         # block | pass
       max_tokens: 64
       max_input_chars: 8000
       max_concurrency: 8
@@ -589,7 +593,7 @@ profiles:
 
 The model returns only a label and a score; the runtime applies `categories` and `threshold`, so model output cannot choose its own action (`allow`, `review`, `block`, or `redirect:<model>`). `safe: allow` (or another `allow` label) is required. The classifier model must be engine-keyed (`key_source: config`, the default); a `key_source: user` model is rejected at boot because a user without a key could otherwise disable moderation. The model is called with no tools and no server tools.
 
-Failures follow explicit policy instead of silently passing: `on_error` (provider error, invalid output, timeout), `on_saturated` (concurrency limit full), and `on_budget_exhausted` (dedicated moderation budget). Each accepts `block` (default), `pass`, or `redirect:<model>`. Set `mode: shadow` to record verdicts without enforcing them; the model call still happens (and its latency still applies), only the action is suppressed. `sources` uses the normalized vocabulary `channel`, `agent`, `scheduler`, `system` (channel drivers stamp `user`, timers stamp `timer` internally).
+Failures follow explicit policy instead of silently passing: `on_error` (provider error, invalid output, timeout), `on_saturated` (concurrency limit full), and `on_budget_exhausted` (dedicated moderation budget). Each accepts `block` (default) or `pass` (`redirect:<model>` is valid under `categories.*`). Set `mode: shadow` to record verdicts without enforcing them; the model call still happens (and its latency still applies), only the action is suppressed. `sources` uses the normalized vocabulary `channel`, `agent`, `scheduler`, `system` (channel drivers stamp `user`, timers stamp `timer` internally).
 
 An ingress block skips the turn: the loop never sees the message, and `refusal` is sent if configured. An egress block suppresses the reply and sends `fallback` if configured. Refusals and fallbacks are rate-limited to one per session per 30 seconds so blocked-message floods cannot become outbound floods. Classifier spend is recorded under a synthetic `__moderation_<name>` ledger bucket, so it does not drain an agent's `tokens_per_day` budget or a user's LLM quota. A spawn profile with no `safety:` inherits the spawning session's chain; set `safety:` on `profiles.agent.*` to give children a different profile.
 
@@ -757,7 +761,7 @@ Every HTTP channel `path` must end in `/` (a subtree mount). A UUID-style path s
 
 **QQ Bot** (`type: qq`) details:
 
-- **Scenes and intents.** `c2c` (private chats with the bot) and `group` (@-mentions of the bot in QQ groups) share the `GROUP_AND_C2C_EVENT` intent; `guild` (@-mentions in guild channels) uses `PUBLIC_GUILD_MESSAGES`; `dm` (guild direct messages) uses `DIRECT_MESSAGE`, which the platform grants on application, so it is not in the default set.
+- **Scenes and intents.** `c2c` (private chats with the bot) and `group` (@-mentions of the bot in QQ groups; `group_all` receives all group messages) share the `GROUP_AND_C2C_EVENT` intent; `guild` (@-mentions in guild channels) uses `PUBLIC_GUILD_MESSAGES`; `dm` (guild direct messages) uses `DIRECT_MESSAGE`, which the platform grants on application, so it is not in the default set.
 - **Sessions.** Each message's reply target, and its `payload.chat_id` for the router, is `c2c:<user_openid>`, `group:<group_openid>`, `guild:<channel_id>` or `dm:<guild_id>`, so a group or channel is one conversation and each private chat is its own. The sender is `user:qq:<openid>` (`member_openid` in groups, the author id in guilds); the payload also carries the scene, message id, event id, `union_openid` and the nickname when the platform sends them. QQ authenticates senders, so the identity layer treats them as verified and linkable.
 - **Replies.** Within the platform's passive-reply window (60 minutes for private chats, 5 for groups and guilds) a reply references the latest inbound message with `msg_id` and an increasing `msg_seq`, up to 4 replies per message in private chats and 5 in groups. After that, or when the platform answers that the window has closed, the reply goes out as a proactive message, which the platform rate-limits and a user can turn off. Long text is split into chunks of at most 1800 characters.
 - **Markdown.** With `markdown: true`, text replies in private chats and groups go out as markdown messages (`msg_type: 2`), still passive within the reply window; guild channels and DMs stay plain text. Markdown is a capability the platform grants per bot. If it refuses a markdown message, the same text is resent as plain text and markdown pauses for 10 minutes, so nothing is lost while the bot lacks it. A fenced code block cut by chunking is closed at the end of one chunk and reopened at the start of the next.
@@ -785,7 +789,7 @@ gateway:
 #       allow: [image/*, application/pdf]
     - type: github
       path: /webhook/github/9f2c.../
-      secret: ${GITHUB_WEBHOOK_SECRET}   # HMAC key; empty skips verify (dev only)
+      secret: ${GITHUB_WEBHOOK_SECRET}   # required HMAC key (cannot be empty)
       agent: bot
     - type: telegram
       token: ${TG_TOKEN}
@@ -803,9 +807,21 @@ gateway:
       secret: ${QQ_BOT_SECRET}       # the AppSecret
       mode: websocket                # websocket (default) | webhook
 #     path: /webhook/qq/qq/          # webhook mode only (this is the default)
-#     scenes: [c2c, group, guild]    # c2c | group | guild | dm (default c2c, group, guild)
+#     scenes: [c2c, group, guild]    # c2c | group | group_all | guild | dm (default c2c, group, guild)
 #     api_base: https://api.bot.qq.com   # default
 #     markdown: true                 # markdown replies in private chats and groups
+#   - type: email
+#     name: mail
+#     agent: bot
+#     mode: idle                     # idle | polling
+#     imap_host: imap.example.com
+#     smtp_host: smtp.example.com
+#     username: ${MAIL_USER}
+#     password: ${MAIL_PASS}
+#   - type: discord                  # token, public_key, mode: gateway | interactions
+#   - type: slack                    # token, app_token (socket) | secret (events)
+#   - type: feishu                   # app_id, secret, token, encrypt_key
+#   - type: wecom                    # corp_id, agent_id, secret, token, encrypt_key
 #   - type: onebot11
 #     name: ob11
 #     agent: bot
@@ -992,8 +1008,8 @@ pricing:
   models:
     default: { input_usd: 3.0, cached_input_usd: 0.3, output_usd: 15.0 } # per 1M tokens
   worker_cpu_sec_usd: 0.00002
-  worker_memory_mb_min_usd: 0.000001
-  sandbox_bandwidth_gb_usd: 0.09
+  worker_memory_mb_min_usd: 0.000001 # reserved (not yet wired into cost estimation)
+  sandbox_bandwidth_gb_usd: 0.09     # reserved (not yet wired into cost estimation)
 ```
 
 ### `observability.tracing` — OTLP and Langfuse export
@@ -1137,6 +1153,8 @@ plugins:
     - agent.request
   enforce_capabilities: true    # default; false allowed only when runtime.mode is self_hosted
 ```
+
+> **Pitfall:** when `allow_capabilities` is omitted, the built-in default ceiling intentionally omits `net.search` and `net.browser` — list them explicitly here whenever agents need web search or browser automation.
 
 `plugins.dir` also **shadows builtins by name**: a file `<dir>/<name>.ts` (or `.js`, e.g. `./plugins/recency.ts`) replaces the embedded builtin of that name everywhere — loop/route refs (`loop: plugin:recency`, including the hot-reload watch path) and the support chunks loaded into every session. The shadow files are watched: a shadowed support chunk is re-read at every session start (the first one and each reload restart), and an edit restarts every live session, so it takes effect without a process restart. An unshadowed chunk is embedded and has no file to edit.
 

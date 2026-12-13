@@ -21,7 +21,7 @@ function op(req: Record<string, unknown>) {
 }
 ```
 
-阻塞操作包括 `send`、`llm.chat`、`llm.decide`、`llm.forward`、`tools.run`、全部 `store.*`、全部 `shell.*`、`http.request`、`search.web`、全部 `browser.*`、全部 `files.*`、`mail.*` 操作、`agent.*` 和 `scheduler.*`。像 `inbox`、`log`、`tools.list`、`os.env`、`search.engines`、`openai.request` 和 `agent.info` 这样的快速操作会在 actor goroutine 上内联执行。
+阻塞操作包括 `session.send`、`session.reply`、`session.send_delta`、`session.push`、`session.push_user`、`session.state.*`、`llm.chat`、`llm.decide`、`llm.forward`、`llm.embed`、`llm.rerank`、`llm.stream`（open/next）、`tools.run`（用于原生 Go 工具）、全部 `store.*`、全部 `shell.*`、全部 `ssh.*`、`http.request`、`search.web`、全部 `browser.*`、全部 `files.*`、全部 `mail.*`、`user.*`、`credential.get`、`scheduler.*` 和 `agent.{send,request,reply,list,spawn}`。像 `session.inbox`、`session.skip`、`session.exit`、`log.*`、`time.sleep`、`tools.list`、`os.env`、`search.engines`、`openai.request`、`runtime.triggers`、`agent.info` 和 `agent.config` 这样的快速操作会在 actor goroutine 上内联执行。`json.*` 和 `os.{time,date}` 纯粹在 JS 中运行。
 
 ### 消息生命周期
 
@@ -67,7 +67,7 @@ ReAct 风格的循环会调 LLM，可选地调工具：用 `memory.recall` 取�
 
 ### 内置脚本 API 参考
 
-下面所有命名空间在加载时注入并冻结为只读；智能体缺少所需能力时，受能力门控的操作会在调用时直接报错。完整的 TypeScript 声明见 `docs/ts/af.d.ts`（文档和编辑器里都有）。
+下面所有命名空间在加载时注入并冻结为只读；智能体缺少所需能力时，受能力门控的操作会在调用时直接报错。完整的 TypeScript 声明见 [ts/af.d.ts](ts/af.d.ts)（文档和编辑器里都有）。
 
 #### `session` —— 核心
 
@@ -82,10 +82,10 @@ session.push(channel, reply_to, text) // 主动出站；能力：channel.push
 session.push(channel, reply_to, text, { attachments: parts })
 session.push_user(uuid, text)         // 主动向某个用户 UUID 出站；能力：channel.push
 session.skip(reason?)                 // 干净地跳过回复并记录原因
-session.exit()                        // 结束本会话
+session.exit()                        // 终止当前会话（永不返回）
 
 session.state.set(key, value)         // 能力：session.state（需声明）
-session.state.get(key)                // 该键从未设置过时返回 null/undefined
+session.state.get(key)                // 该键从未设置过时返回 null
 session.state.delete(key)
 session.state.list()                  // 本会话的 { [key]: value }
 ```
@@ -102,10 +102,10 @@ session.state.list()                  // 本会话的 { [key]: value }
 
 ```ts
 llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
-llm.stream(messages, opts?) -> Iterable<string>
+llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
 llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
-llm.decide(input, questions, opts?) -> { answers, usage, model }
-llm.embed(inputs, opts?) -> { vectors, usage }     // 字符串和 / 或部件对象
+llm.decide(input, questions, opts?) -> { model, answers, usage }
+llm.embed(inputs, opts?) -> { vectors, usage }     // 字符串、MediaPart 或混合数组
 llm.rerank(query, documents, opts?) -> { results } // results：[{ index, score }]，从 0 开始
 
 // opts: { model: "default", temperature: 0.7, max_tokens: 4096,
@@ -156,6 +156,36 @@ const r = llm.embed([
 const r2 = llm.embed(["trip to the beach", imgPart], { model: "omni", merged: true });
 ```
 
+```ts
+// llm.decide：闭集分类与打分（提供商：openai-decisions、gemini-decisions、systemone，或标准 openai/gemini）。
+const verdict = llm.decide(
+  msg.text || "",
+  {
+    needs_tools: {
+      type: "boolean",
+      instructions: "Return true if answering requires running shell commands or reading files.",
+    },
+    intent: {
+      type: "choice",
+      instructions: "Pick the primary user intent.",
+      choices: [
+        { value: "question", description: "General explanation or Q&A" },
+        { value: "task", description: "Action or code modification request" },
+      ],
+    },
+    urgency: {
+      type: "score",
+      instructions: "Rate urgency from 0 (low) to 2 (urgent).",
+      levels: ["low", "normal", "urgent"],
+    },
+  },
+  { model: "decide" },
+);
+if (verdict.answers.needs_tools.value) {
+  log.info("routing to tool loop; confidence=" + String(verdict.answers.intent.confidence));
+}
+```
+
 #### `agent` —— 能力：`agent.send`、`agent.request`、`agent.spawn`
 
 ```ts
@@ -183,12 +213,13 @@ agent.spawn(profile) -> { address, session_id, agent }
 #### `user` —— 能力：`users`
 
 ```ts
-user.current() -> { registered, id, display_name, identities }
-user.usage() -> { registered, input, output, cached, reasoning, calls,
-                  failed, billable, used, limit, remaining, unlimited, in_flight }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.usage() -> { registered: false }
+             | { registered: true, input, output, cached, reasoning, calls,
+                 failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
 user.has_credential(service) -> { service, present }
-user.get(id) -> { ... }    // 仅限维护来源
-user.list() -> [ { ... } ] // 仅限维护来源
+user.get(id) -> { id, display_name?, identities }    // 仅限维护来源
+user.list() -> [ { id, display_name?, identities } ] | null // 仅限维护来源
 ```
 
 关于本轮所属用户的只读信息。`users` 是默认能力，所以循环不用声明就能调用。循环拿到的是一个名字和一个渠道，永远拿不到邮箱，也拿不到凭据值 —— `has_credential` 回答的是密钥存不存在，而不是它是什么。`get`/`list` 仅限引擎触发的维护来源（`system` 或 `scheduler` 轮次），正因如此才能写按用户的维护循环，又不会把一个用户的资料暴露给另一个用户的轮次。
@@ -226,13 +257,13 @@ scheduler.cancel(timer_id)
 
 ```ts
 memory.write(record) -> boolean                         // 由 plugin:routing_table 路由
-memory.recall(query, opts?) -> [ { key, value, meta } ] // 当前生效的召回处理程序
+memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, prefix?, from?, to? }
 
 store.put(table, key, value, opts?)                     // opts: { ttl: seconds, vector: [...] }
-store.get(table, key) -> { value, found }
-store.query(table, query) -> { records }
+store.get(table, key) -> { value, found }               // found 为 false 时 value 为 null
+store.query(table?, query?) -> { records }              // records 为 StoreRecord[] | null
 store.delete(table, key)
-store.scopes(table) -> string[]                         // 仅限维护
+store.scopes(table?) -> string[]                        // 仅限维护
 ```
 
 存储查询接受 `{ kind: "all" | "prefix" | "text" | "vector" | "time_range", ... }`；向量查询用 `{ kind: "vector", vector: [...], k: n }`。给不支持 `vector` 特性的后端传 `vector` 是明确报错，绝不悄悄丢弃。智能体记忆优先用 `memory.write`/`memory.recall`；只有需要原始表访问时才用 `store.*`。
@@ -274,14 +305,18 @@ tool.def({
 
 ```ts
 shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
-                              project, environment, changed, deleted, conflicts, skipped }
-shell.start(cmd, opts?)  -> { id, state: "running", ... }     // 结果会送到收件箱
-shell.status(job_id)     -> job
-shell.cancel(job_id)     -> job
-shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, effective_packages, verified }
+                              project, environment, changed?, deleted?, conflicts?, skipped? }
+shell.start(cmd, opts?)  -> SandboxJob                        // 完整作业；结果会送到收件箱
+shell.status(job_id)     -> SandboxJob
+shell.cancel(job_id)     -> SandboxJob
+shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, profile_packages?,
+                              environment_packages?, effective_packages, added?, removed?,
+                              translated?, apt_hints?, verified }
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout 单位为秒
+// packages opts: { action: "list" | "add" | "remove" | "set" | "clear",
+//                  packages?: ["jq"], project?: "site", verify?: true, translate_apt?: false }
 ```
 
 **沙箱 Shell 并不是一个持续存在的东西。** `shell.run` 是在一次性沙箱（[gVisor](https://gvisor.dev) `runsc`、[microsandbox](https://github.com/superradcompany/microsandbox) `msb`，或通过 `runtime.sandbox.provider: remote` 连接远程 `sandclave worker`）里跑一条命令，为这条命令启动、跑完销毁。沙箱拿到一个声明的**环境**（配置后还可加 Nix/`nova-nix` 声明式 `packages`）作为工具链根，以及从文件存储挂到 `/workspace`（命令的起始目录）的一个**项目**，可读写。`/workspace` 之外的临时状态会被丢弃。网络默认 `none`（启用 `network: public` 时，出站流量受统一 `net` ACL 和每日带宽上限约束）。命令结束后，引擎对比项目目录和它放进去的内容，把差异写回项目的工作树 —— 也就是 `files.*` 读写的那棵树（远程执行时，取消会抑制回写）。什么时候 `files.commit` 由循环决定。
@@ -315,8 +350,8 @@ ignore: ["node_modules/", "dist/"]
 #### `ssh` —— 能力：`net.ssh`
 
 ```ts
-ssh.spawn(opts?)             -> { id, provider, state }
-ssh.exec(id, cmd, opts?)     -> { stdout, stderr, exit_code, duration_ms }
+ssh.spawn(opts?)             -> { id, provider, state }       // state: 1 = 运行中, 3 = 已销毁
+ssh.exec(id, cmd, opts?)     -> { stdout, stderr, exit_code, duration_ms } // 无 ok 字段
 ssh.read(id, path)           -> { ok, path, content }
 ssh.write(id, path, content) -> true
 ssh.close(id)                -> true
@@ -330,21 +365,31 @@ ssh.close(id)                -> true
 
 ```ts
 search.engines() -> { engines, default }
-search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
-// opts: { engine?, count?, time_range? }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
+// opts: { engine?, count?, time_range?: "OneDay"|"OneWeek"|"OneMonth"|"OneYear"|"YYYY-MM-DD..YYYY-MM-DD" }
+// results[]: { title, url?, site?, summary?, snippet?, content?, published?, score?, engine? }
 ```
+
+内置引擎驱动包括 `doubao`、`ollama`、`google_search`、`x_search`、`stackoverflow`、`github`、`youtube`。
 
 #### `browser` —— 能力：`net.browser`
 
 ```ts
-browser.open(opts?) -> { id, url }
-browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
-browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
-browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, size, saved? } // save_to -> 会话临时文件
+browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
+browser.goto(id, url, opts?) -> { ok, url, title?, status? }
+browser.click(id, selector, opts?) -> { ok }
+browser.fill(id, selector, value, opts?) -> { ok }
+browser.type(id, selector, text, opts?) -> { ok }
+browser.press(id, selector, key, opts?) -> { ok }
+browser.wait_for(id, selector, opts?) -> { ok }
+browser.content(id, opts?) -> { ok, url, title?, mode, text?, html?, markdown?, links?, count?, chars?, truncated?, saved?, save_error? }
+browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, data_base64?, base64_truncated?, saved?, save_error? }
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
+
+// 务必在 `try { ... } finally { browser.close(id); }` 中关闭句柄。
+// 启用 `files` 时 browser.screenshot 会自动写入会话临时区；
+// browser.content 支持 `mode: "text" | "html" | "markdown" | "links"` 与 `save_to`（"links" 除外）。
 ```
 
 #### `http` 与 `os` —— 能力：`net.http`
@@ -352,15 +397,16 @@ browser.close(id) -> { ok }
 ```ts
 http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
 http.get(url, opts?)
-http.post(url, body, opts?)
+http.post(url, body?, opts?)
 
 // opts: { method, url, headers, body, json, query, timeout, auth,
 //         save_to: "name", idempotency_key: "..." }
+// 即使设置了 `save_to`，`body` 仍会返回给 JS（上限 10 MiB）。
 // auth: { service: "..." } 会在请求时解析已存储的凭据。
 
 os.env(name) -> string                    // 未设置时返回 ""；托管/cell 模式会报错
 os.time() -> number                       // Unix 秒数（UTC）
-os.date([format,] time?) -> DateFields | string // UTC；除非给出格式，否则返回对象
+os.date([format,] time?) -> OSDateFields | string // UTC；除非给出格式，否则返回对象
 ```
 
 **墙上时钟。** `os.time()` 返回整秒 Unix 时间，不接受参数。`os.date()` 返回日期对象 —— `{ year, month, day, hour, min, sec, wday, yday, isdst }`，其中 `wday` 1 = 周日 … 7 = 周六，`yday` 1–366，`isdst` 恒为 `false` —— 接受一个可选的 Unix 秒时间（默认当前）。该对象可 JSON 编码，所以能放进载荷。传 strftime 字符串则返回文本：`os.date("%Y-%m-%d %H:%M:%S", t)`。支持的指令有 `%Y %y %m %d %e %H %I %M %S %p %A %a %B %b %j %w %u %Z %%`；未知指令原样保留。**一切都是 UTC** —— 沙箱没有本地时区，所以字段在每台主机上都一样，前导 `!`（`os.date("!*t")`）会被当作无操作接受。相比之下，cron 触发器按 `runtime.timezone_offset_hours` 匹配；两者之间的换算由你的循环负责。
@@ -371,22 +417,22 @@ os.date([format,] time?) -> DateFields | string // UTC；除非给出格式，�
 files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
 files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // 本轮次范围内的项目
 files.delete(project, path) -> { ok: true }
-files.commit(project, { ref: "main", message }?) -> { ok, commit } // 快照；父链即历史
-files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: [{ path, handle, size }] }
+files.commit(project, { ref: "main", message }?) -> { ok, commit } // commit: { id, parent?, ts, message, tree, sizes?, exec? }
+files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: FileEntry[] }
 files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 
-一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：一次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。`files.meta` / `files.scratch.meta` 只返回句柄加元数据，`files.read` / `files.scratch.read` 返回有界 UTF-8 文本（可通过 `opts` 指定行范围），二进制实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `tools.http` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
+一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：每次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。`files.meta` / `files.scratch.meta` 只返回句柄加元数据，`files.read` / `files.scratch.read` 返回有界 UTF-8 文本（默认 256 KiB、上限 1 MiB，或可通过 `opts: { start_line, end_line, limit, max_bytes }` 指定行范围），二进制实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `browser.content` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
 
 #### `mail` —— 能力：`net.mail`
 
@@ -399,7 +445,7 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 
 mail.smtp_send(opts) -> { ok, sent }
 // opts: { host, port: 465, user, from, to: [...], subject, text_body (or body), auth }
-// 端口 465 = 隐式 TLS；587/25 = STARTTLS；sent 为收件人数量
+// 端口 465 = 隐式 TLS；587/25 = STARTTLS；sent 为整数收件人数量
 ```
 
 和 `http.request` 一样，`auth: { service: "..." }` 指向一个由 Go 在调用时解析的已存储凭据 —— 密码永远不过脚本桥。主机、端口和用户名来自循环（通常经 `os.env`），脚本源码里因此不存任何密钥。`net.mail` 不在默认能力集里；智能体必须声明它。
@@ -459,29 +505,58 @@ try {
 
 把下面任意一个放进循环文件，把智能体的 `loop:` 指向它即可：
 
-#### 工具循环
+#### 多轮工具循环
 
 ```ts
 // af-prelude-version: 2
+tool.def({
+  name: "sum_numbers",
+  description: "Add two numbers.",
+  params: {
+    type: "object",
+    properties: { a: { type: "number" }, b: { type: "number" } },
+    required: ["a", "b"],
+  },
+  handler(args: Record<string, unknown>) {
+    return { sum: Number(args.a || 0) + Number(args.b || 0) };
+  },
+});
+
 function loop() {
   while (true) {
     const msg = session.inbox();
     if (msg.type === "user" && msg.text) {
       const info = agent.info();
       const toolsList = tools.list();
+      const messages: ChatMessage[] = [{ role: "user", content: msg.text }];
       try {
-        const reply = llm.chat(
-          [{ role: "user", content: msg.text }],
-          { model: info.model, tools: toolsList, tool_choice: "auto" },
-        );
-        if (reply.tool_calls && reply.tool_calls.length > 0) {
-          for (const tc of reply.tool_calls) {
-            const r = tools.run(tc.name, tc.args || {});
-            log.info("tool result: " + json.encode(r));
+        for (let round = 0; round < 6; round++) {
+          const reply = llm.chat(messages, {
+            model: info.model,
+            tools: toolsList,
+            tool_choice: "auto",
+          });
+          const calls = reply.tool_calls || [];
+          if (calls.length === 0) {
+            session.send(reply.text || "");
+            break;
           }
-          session.send(reply.text || "done");
-        } else {
-          session.send(reply.text || "");
+          messages.push({
+            role: "assistant",
+            content: reply.text || "",
+            tool_calls: calls,
+            thinking_blocks: reply.thinking_blocks || undefined,
+          });
+          for (let i = 0; i < calls.length; i++) {
+            const tc = calls[i];
+            const args = tc.args || (tc.arguments ? json.decode<Record<string, unknown>>(tc.arguments) : {});
+            const result = tools.run(tc.name, args);
+            messages.push({
+              role: "tool",
+              tool_call_id: String(tc.id || "call_" + round + "_" + i),
+              content: json.encode(result),
+            });
+          }
         }
       } catch (err) {
         session.send("error: " + String(err));
@@ -491,7 +566,7 @@ function loop() {
 }
 ```
 
-#### Shell 循环
+#### Shell 与 Nix 包循环
 
 ```ts
 // af-prelude-version: 2
@@ -500,11 +575,64 @@ function loop() {
     const msg = session.inbox();
     if (msg.type === "user" && msg.text) {
       try {
-        const r = shell.run("echo hello from " + msg.text);
+        shell.packages({ project: "workspace", action: "add", packages: ["jq"], verify: true });
+        const r = shell.run("echo hello from " + msg.text, { project: "workspace" });
         session.send("exit=" + r.exit_code + " stdout=" + r.stdout);
       } catch (err) {
         session.send("the shell is not available: " + String(err));
       }
+    }
+  }
+}
+```
+
+#### 浏览器与搜索循环
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "user" && msg.text) {
+      const hits = search.web(msg.text, { count: 3 });
+      const topUrl = hits.results[0] && hits.results[0].url;
+      if (!topUrl) {
+        session.send("No search results found.");
+        continue;
+      }
+      const page = browser.open({ url: topUrl, wait_until: "domcontentloaded" });
+      try {
+        const doc = browser.content(page.handle, { mode: "markdown", max_chars: 4000 });
+        session.send(doc.markdown || "");
+      } finally {
+        browser.close(page.handle);
+      }
+    }
+  }
+}
+```
+
+#### 文件读取、检索与 CAS 补丁
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "user" && msg.text) {
+      const found = files.grep("docs", "TODO", { max_matches: 5 });
+      const first = found.matches[0];
+      if (!first) {
+        session.send("No TODOs found.");
+        continue;
+      }
+      const file = files.read("docs", first.path, { start_line: 1, limit: 50 });
+      const patched = files.patch("docs", first.path, {
+        old_text: "TODO",
+        new_text: "DONE",
+        expected_revision: file.entry.revision,
+      });
+      session.send("Updated " + patched.entry.path + " (rev " + patched.entry.revision + ")");
     }
   }
 }

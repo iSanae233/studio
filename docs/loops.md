@@ -51,8 +51,7 @@ agents:
     loop: ./loops/echo.ts
 ```
 
-Run the runtime and send it a message (the example config has a webhook
-channel):
+Point an agent at the file and enable a webhook channel (note that `sandclave.example.yaml` starts with `channels: []`):
 
 ```bash
 ./sandclave run -config sandclave.yaml
@@ -125,8 +124,8 @@ What happens around `loop()`:
 | Event | Result |
 |---|---|
 | `session.inbox()` | parks until a message arrives |
-| `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | yields across the Go bridge; resumes with the result |
-| `log.*`, `agent.info`, `agent.config`, `tools.list`, `os.env`, `search.engines`, `openai.request`, `json.*` | fast host calls; no pool offload needed |
+| `session.send` / `reply` / `send_delta` / `push` / `push_user` / `session.state.*` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `ssh.*` / `http.request` / `search.web` / `browser.*` / `files.*` / `mail.*` / `user.*` / `credential.get` / `scheduler.*` / `agent.{send,request,reply,list,spawn}` | yields across the Go bridge; resumes with the result |
+| `session.exit`, `session.skip`, `log.*`, `time.sleep`, `agent.info`, `agent.config`, `tools.list`, `os.env`, `search.engines`, `openai.request`, `runtime.triggers`, `json.*`, `os.{time,date}` | inline / JS-local calls; no pool offload needed |
 | `loop()` returns | the loop is **restarted** immediately (a finished loop is not an exited session) |
 | an unhandled JS error escapes `loop()` | the loop crashes and restarts with exponential backoff (`1s` to `60s`), pausing for a 60s cooldown (or until hot reload) if 5 crashes occur within 60s |
 | `session.exit()` | the session ends; the VM is torn down; timers/requests are reaped |
@@ -301,8 +300,8 @@ memory.write({
   reply: reply.text,
 });
 
-// A fact: routed to the "facts" store.
-memory.write({ type: "fact", key: "name:" + msg.from, value: { text: "..." } });
+// A fact: routed to the "facts" store (top-level `text` triggers auto-embedding).
+memory.write({ type: "fact", key: "name:" + msg.from, text: "..." });
 
 // Explicit targets bypass the routing table.
 memory.write({ targets: [{ store: "dialogue", key: "custom:" + msg.id, value: "..." }] });
@@ -455,8 +454,8 @@ agent.info() -> {
   name, session_id, address, model, instructions,
   history_budget,
   memory: { stores: { [name]: { backend, table, features, locality } },
-            recall, embed_model, rerank_model, oversample },
-  shell, skills, capabilities,
+            write, recall, embed_model, rerank_model, oversample },
+  shell, ssh, skills, capabilities,
   agent_model, instructions_append, ...          // per-user overrides
 }
 agent.config() -> {
@@ -665,9 +664,10 @@ http.post(url, body, opts?)
 
 Any HTTP status is a successful request result (`ok` says the request
 completed; `status` says what the server said). The body is capped at 10 MiB
-(`truncated` is set when it was cut); `save_to` keeps a large body out of JS
-and returns `saved: { name, handle, size }`. Private, loopback, link-local and
-reserved destinations are refused in the dialer. Needs `net.http` (which also
+(`truncated` is set when it was cut); `save_to` also writes the full response
+bytes to scratch (`saved: { name, handle, size }`) while still returning `body`
+up to the 10 MiB cap. Private, loopback, link-local and reserved destinations
+are refused in the dialer unless allowed by `net` ACLs. Needs `net.http` (which also
 gates `os.env`; `os.env` returns `""` when unset and errors in hosted/cell mode).
 
 Declarative `tools.http` entries also register as model-visible tools under `http:<name>`, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
@@ -779,7 +779,7 @@ search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
 ```ts
 browser.open(opts?) -> { id, url }
 browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.click(id, selector, opts?) / browser.fill(id, selector, value, opts?) / browser.type(id, selector, text, opts?)
 browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
 browser.content(id, opts?) -> { html, text, url, title }
 browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
@@ -791,11 +791,11 @@ browser.close(id) -> { ok }
 
 ## 7. Patterns
 
-Each pattern below shows the core loop code. For whole deployments that combine them — QQ and Telegram group chatbots with FTS5 or vector memory — see the scenarios in [`examples/`](https://github.com/sandclave/studio/tree/main/examples).
+Each pattern below shows the core loop code. For whole deployments that combine them — QQ and Telegram group chatbots with FTS5 or vector memory — see [`examples/qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts), [`examples/qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec), [`examples/telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts), and [`examples/telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec).
 
 ### 7.1 Request/response
 
-`echo.ts` — the smallest loop.
+The smallest loop reads from `session.inbox()` and replies with `session.send()`:
 
 ```ts
 // af-prelude-version: 2
@@ -809,8 +809,7 @@ function loop() {
 
 ### 7.2 Conversational agent with memory
 
-`chat.ts` recalls recent turns, builds the
-prompt, trims it to the history budget, replies, and records the turn.
+Recall recent turns, build the prompt, trim it to `history_budget`, reply, and record the turn:
 
 ```ts
 const info = agent.info();
@@ -840,45 +839,134 @@ provider accepts.
 
 ### 7.3 Streaming
 
-`stream.ts` — iterate with `for (const delta of llm.stream(messages, opts))`; breaking early triggers `return()` to close the stream automatically (or call `.close()` manually). Remember: text delta strings only.
+Iterate `llm.stream(messages, opts)` with `for ... of` and push deltas with `session.send_delta()`. Breaking out early triggers `return()` to close the stream automatically (or call `iter.close()` manually). Remember: `llm.stream` yields text delta strings only — use `llm.chat` when you need `usage` or `tool_calls`.
+
+```ts
+let full = "";
+for (const delta of llm.stream(messages, { model: agent.info().model })) {
+  full += delta;
+  session.send_delta(delta);
+}
+session.send(full);
+```
 
 ### 7.4 Multi-round tool loop
 
-`tool_loop.ts` — the full shape:
+The full tool-calling shape:
 
 1. send the user turn with `tools: tools.list()`;
 2. if the reply has `tool_calls`, append the **assistant** turn (including its
-   tool calls and thinking blocks);
+   tool calls and `thinking_blocks`);
 3. run each call, append a `role: "tool"` turn with `tool_call_id`;
 4. ask again — and keep looping, because the model may request another tool;
 5. stop at a final text reply or a round cap.
+
+```ts
+const available = tools.list();
+for (let round = 0; round < 6; round++) {
+  const reply = llm.chat(messages, { tools: available, tool_choice: "auto" });
+  if (!reply.tool_calls || reply.tool_calls.length === 0) {
+    session.send(reply.text || "");
+    break;
+  }
+  messages.push({
+    role: "assistant",
+    content: reply.text || "",
+    tool_calls: reply.tool_calls,
+    thinking_blocks: reply.thinking_blocks,
+  });
+  for (const call of reply.tool_calls) {
+    const args = typeof call.arguments === "string"
+      ? json.decode(call.arguments)
+      : (call.arguments || {});
+    const res = tools.run(call.name, args);
+    messages.push({
+      role: "tool",
+      tool_call_id: call.id,
+      content: json.encode(res),
+    });
+  }
+}
+```
 
 A loop that runs tools but never sends their results back, or never asks again,
 produces a model that appears to ignore its tools.
 
 ### 7.5 Declaring a tool in TypeScript/JS
 
-Use `tool.def` at top level (see the API reference). The handler runs on the
-session VM and may call any op; a thrown error becomes
-`{ ok: false, error: ... }`.
+Use `tool.def` at top level, before `loop()`. The handler runs on the
+session VM and may call any op; a thrown error becomes `{ ok: false, error: ... }`:
+
+```ts
+// af-prelude-version: 2
+tool.def({
+  name: "script:word_count",
+  description: "Count words in a string.",
+  params: {
+    type: "object",
+    properties: { text: { type: "string" } },
+    required: ["text"],
+  },
+  handler: (args) => {
+    const words = String(args.text || "").trim().split(/\s+/).filter(Boolean);
+    return { ok: true, count: words.length };
+  },
+});
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    session.send(String(tools.run("script:word_count", { text: msg.text || "" }).count));
+  }
+}
+```
 
 ### 7.6 Timers and periodic work
 
-`scheduled.ts` registers timers
-idempotently and distinguishes them by `payload.timer_id`. Timer turns have no
-channel; do not `session.send` from one.
+Register timers idempotently using `session.state` so hot reloads do not create duplicates, and distinguish them by `payload.timer_id`. Timer turns have no channel; use `session.push` / `session.push_user` instead of `session.send`:
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  const prev = session.state.get("heartbeat_timer_id");
+  if (typeof prev === "string" && prev) scheduler.cancel(prev);
+  const t = scheduler.every(300);
+  session.state.set("heartbeat_timer_id", t.id);
+
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "timer" && msg.payload?.timer_id === t.id) {
+      log.info("heartbeat tick");
+    } else if (msg.type === "user") {
+      session.send("ok");
+    }
+  }
+}
+```
 
 ### 7.7 Daemon agents
 
-`daemon.ts` handles the synthetic `boot`
-message a `persistent: true` agent receives at startup, then serves user
-messages and its own timer ticks. A daemon is one session; in a fleet exactly
-one instance owns it.
+A `persistent: true` agent receives a synthetic `boot` message at startup, then serves user messages and its own timer ticks. A daemon is one session; in a fleet exactly one instance owns it:
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "boot") {
+      log.info("daemon booted");
+      continue;
+    }
+    if (msg.type === "user") {
+      session.send("daemon active: " + (msg.text || ""));
+    }
+  }
+}
+```
 
 ### 7.8 Multi-agent delegation
 
-`delegate.ts` spawns a child from a
-`profiles.agent` template and waits for a request/reply:
+Spawn a child from a `profiles.agent` template and wait for a request/reply:
 
 ```ts
 const child = agent.spawn("researcher");
@@ -902,9 +990,17 @@ opted out with `inherit_user: false`.
 
 ### 7.9 Files and snapshots
 
-`files.ts` writes a note, lists the project,
-and commits a snapshot. Use `files.checkout` to restore a tree, or
-`shell.run("make", { project: "..." })` to run a command on the working tree.
+Write files, inspect the tree, commit a snapshot, or run a command on the working tree with `shell.run`:
+
+```ts
+files.put("notes", "inbox/1.md", msg.text || "");
+const tree = files.list("notes", "inbox/");
+const snap = files.commit("notes", { ref: "main", message: "note " + msg.id });
+const res = shell.run("wc -l inbox/1.md", { project: "notes" });
+session.send(`saved ${tree.entries.length} files (${snap.commit.id}): ${res.stdout.trim()}`);
+```
+
+Use `files.checkout("notes", "main")` to restore a tree to a ref or commit ID.
 
 ### 7.10 HTTP with a stored credential
 
@@ -925,8 +1021,8 @@ if (r.status === 200) {
 ```
 
 For a large body, add `save_to: "response.json"` and read it with
-`files.scratch.read`. Destinations are address-guarded unless the deployment
-opts out with `net.http.allow_private`.
+`files.scratch.read`. Destinations are address-guarded unless allowed by the
+deployment's `net` ACLs (`net:` / `profiles.net`).
 
 ### 7.11 Mail
 
@@ -1042,12 +1138,8 @@ const reply = llm.chat(messages, { model: info.model });
 ### In Studio
 
 1. Start the runtime and connect Studio (`runtime.studio.enabled`, default on).
-2. Edit the loop in **Projects** (and configure agent settings/instructions in **Builder**), then press **Validate** — it checks the prelude
-   directive, strips TypeScript annotations, compiles the chunk, and validates
-   the agent definition.
-3. **Apply** and open the playground. Each turn streams a trace:
-   `turn.start`, `op.start`/`op.end` (model, tool, duration, tokens), safety
-   decisions, replies, and loop errors.
+2. In **Projects**, edit the loop in the **Editor** tab, configure agent settings and instructions in **Agents**, and inspect the live control-flow graph in **Topology**; press **Validate** to check the prelude directive, strip TypeScript annotations, compile the chunk, and validate the agent definition.
+3. **Apply** and open **Playground** (**Chat** + **Flow**, **Trace**, **Replay & Eval**, and **Compare** tabs). Each turn streams a trace: `turn.start`, `op.start`/`op.end` (model, tool, duration, tokens), safety decisions, replies, and loop errors.
 4. Set `runtime.studio.trace_payloads: true` to capture prompt and reply text
    in the trace (off by default).
 
@@ -1116,7 +1208,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
 - **`scheduler.cron` is a subset.** Use `every`/`after` or engine triggers for
   day/month/weekday schedules.
 - **`http.request` refuses private destinations** in the dialer (redirect hops
-  included) unless the deployment sets `net.http.allow_private`.
+  included) unless allowed by `net` ACL rules (`net:` / `profiles.net`).
 
 ---
 

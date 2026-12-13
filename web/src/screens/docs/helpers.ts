@@ -38,39 +38,71 @@ export function offsetIn(el: HTMLElement, scroller: HTMLElement): number {
 }
 
 /**
- * The id of the section a search hit falls in: the last h2/h3 at or before
+ * The id of the section a search hit falls in: the last h2/h3/h4 at or before
  * the first line containing the query. Empty when the hit precedes every
  * heading (or is only in the page title).
  */
 export function sectionForMatch(source: string, query: string, ids?: string[]): string {
   const q = query.trim().toLowerCase()
   if (q === '') return ''
-  let fenced = false
-  let last = ''
-  // n counts every heading, as docHeadings does, so ids (a translated page's
-  // English heading ids, in order) line up with the headings here.
-  let n = 0
-  for (const line of source.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced
-    } else if (!fenced) {
-      // The same heading rule as docOutline, so the id is one the page has.
-      const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
-      if (m) {
-        const id = ids?.[n] || headingID(m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, ''))
-        n++
-        if (m[1].length === 2 || m[1].length === 3) last = id
+  const terms = q.split(/\s+/).filter(Boolean)
+  const scan = (matcher: (lowerLine: string) => boolean): string | null => {
+    let fenced = false
+    let last = ''
+    // n counts every heading, as docHeadings does, so ids (a translated page's
+    // English heading ids, in order) line up with the headings here.
+    let n = 0
+    for (const line of source.split('\n')) {
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced
+      } else if (!fenced) {
+        // The same heading rule as docOutline, so the id is one the page has.
+        const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
+        if (m) {
+          const id = ids?.[n] || headingID(m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, ''))
+          n++
+          if (m[1].length >= 2 && m[1].length <= 4) last = id
+        }
       }
+      if (matcher(line.toLowerCase())) return last
     }
-    if (line.toLowerCase().includes(q)) return last
+    return null
+  }
+
+  const exact = scan((l) => l.includes(q))
+  if (exact !== null) return exact
+  if (terms.length > 1) {
+    const allTerms = scan((l) => terms.every((t) => l.includes(t)))
+    if (allTerms !== null) return allTerms
+    const firstTerm = scan((l) => l.includes(terms[0]))
+    if (firstTerm !== null) return firstTerm
   }
   return ''
 }
 
-/** Splits text around the first case-insensitive occurrence of the query. */
+/** Splits text around the first case-insensitive occurrence of the query (or first term). */
 export function splitMatch(text: string, query: string): [string, string, string] {
   const q = query.trim().toLowerCase()
-  const i = q === '' ? -1 : text.toLowerCase().indexOf(q)
+  if (q === '') return [text, '', '']
+  const lower = text.toLowerCase()
+  let i = lower.indexOf(q)
+  let len = q.length
+  if (i < 0) {
+    const terms = q.split(/\s+/).filter(Boolean)
+    if (terms.length > 1) {
+      let bestIdx = -1
+      let bestLen = 0
+      for (const term of terms) {
+        const idx = lower.indexOf(term)
+        if (idx >= 0 && (bestIdx < 0 || idx < bestIdx)) {
+          bestIdx = idx
+          bestLen = term.length
+        }
+      }
+      i = bestIdx
+      len = bestLen
+    }
+  }
   if (i < 0) return [text, '', '']
-  return [text.slice(0, i), text.slice(i, i + q.length), text.slice(i + q.length)]
+  return [text.slice(0, i), text.slice(i, i + len), text.slice(i + len)]
 }

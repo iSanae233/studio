@@ -156,15 +156,39 @@ export function assetFor(href: string): DocAsset | undefined {
 export function searchDocs(query: string, limit = 20): DocResult[] {
   const q = query.trim().toLowerCase()
   if (q === '') return []
+  const terms = q.split(/\s+/).filter(Boolean)
   const out: DocResult[] = []
   for (const p of available) {
     const body = readDoc(p.slug) ?? ''
-    const idx = body.toLowerCase().indexOf(q)
-    if (idx < 0 && !docTitle(p).toLowerCase().includes(q)) continue
+    const titleLower = docTitle(p).toLowerCase()
+    const bodyLower = body.toLowerCase()
+    const exactIdx = bodyLower.indexOf(q)
+    const multiMatch =
+      exactIdx < 0 &&
+      !titleLower.includes(q) &&
+      terms.length > 1 &&
+      terms.every((term) => titleLower.includes(term) || bodyLower.includes(term))
+    if (exactIdx < 0 && !titleLower.includes(q) && !multiMatch) continue
     let snippet = ''
-    if (idx >= 0) {
-      const start = body.lastIndexOf('\n', idx - 1) + 1
-      let end = body.indexOf('\n', idx)
+    let hitIdx = exactIdx
+    if (hitIdx < 0 && multiMatch) {
+      const lines = body.split('\n')
+      let offset = 0
+      let fallbackOffset = -1
+      for (const line of lines) {
+        const lowerLine = line.toLowerCase()
+        if (terms.every((term) => lowerLine.includes(term))) {
+          hitIdx = offset
+          break
+        }
+        if (fallbackOffset < 0 && lowerLine.includes(terms[0])) fallbackOffset = offset
+        offset += line.length + 1
+      }
+      if (hitIdx < 0) hitIdx = fallbackOffset
+    }
+    if (hitIdx >= 0) {
+      const start = body.lastIndexOf('\n', hitIdx - 1) + 1
+      let end = body.indexOf('\n', hitIdx)
       if (end < 0) end = body.length
       snippet = body.slice(start, end).trim()
       const runes = Array.from(snippet)
@@ -174,6 +198,102 @@ export function searchDocs(query: string, limit = 20): DocResult[] {
     if (out.length >= limit) break
   }
   return out.sort((a, b) => a.page.order - b.page.order)
+}
+
+export interface DocAssetResult {
+  asset: DocAsset
+  line: number
+  snippet: string
+}
+
+/** Searches bundled contract files (ts/af.d.ts, openapi/users.yaml) line-by-line. */
+export function searchAssets(query: string, limit = 15): DocAssetResult[] {
+  const q = query.trim().toLowerCase()
+  if (q === '') return []
+  const terms = q.split(/\s+/).filter(Boolean)
+  const out: DocAssetResult[] = []
+  for (const asset of DOC_ASSETS) {
+    const text = readAsset(asset.path)
+    if (!text) continue
+    const lines = text.split('\n')
+    let perAsset = 0
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i]
+      const lower = raw.toLowerCase()
+      const matched = lower.includes(q) || (terms.length > 1 && terms.every((term) => lower.includes(term)))
+      if (!matched) continue
+      let snippet = raw.trim()
+      const runes = Array.from(snippet)
+      if (runes.length > 140) snippet = runes.slice(0, 137).join('') + '…'
+      out.push({ asset, line: i + 1, snippet })
+      perAsset++
+      if (out.length >= limit || perAsset >= 8) break
+    }
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+export interface AssetSymbol {
+  label: string
+  line: number
+}
+
+/** Extracts top-level symbols / endpoints / schemas from a bundled contract file. */
+export function assetSymbols(asset: DocAsset, text: string): AssetSymbol[] {
+  const out: AssetSymbol[] = []
+  const lines = text.split('\n')
+  if (asset.language === 'typescript') {
+    let inBlockComment = false
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim()
+      if (inBlockComment) {
+        if (trimmed.includes('*/')) inBlockComment = false
+        continue
+      }
+      if (trimmed.startsWith('/*')) {
+        if (!trimmed.includes('*/')) inBlockComment = true
+        continue
+      }
+      if (trimmed === '' || trimmed.startsWith('//')) continue
+      const decl = /^(?:export\s+)?(?:declare\s+)?(?:const|let|var|function|namespace)\s+([A-Za-z_$][\w$]*)/.exec(trimmed)
+      if (decl && lines[i].search(/\S/) <= 2) {
+        out.push({ label: decl[1], line: i + 1 })
+        continue
+      }
+      const ty = /^(?:export\s+)?(?:interface|type)\s+([A-Za-z_$][\w$]*)/.exec(trimmed)
+      if (ty) out.push({ label: ty[1], line: i + 1 })
+    }
+    return out
+  }
+  if (asset.language === 'yaml') {
+    let section: '' | 'paths' | 'components' | 'schemas' = ''
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (/^[a-zA-Z_][\w-]*:/.test(line)) {
+        if (line.startsWith('paths:')) section = 'paths'
+        else if (line.startsWith('components:')) section = 'components'
+        else section = ''
+        continue
+      }
+      if (section === 'components' && /^  schemas:/.test(line)) {
+        section = 'schemas'
+        continue
+      }
+      if (section === 'paths') {
+        const m = /^  (\/[^:\s]+):/.exec(line)
+        if (m) out.push({ label: m[1], line: i + 1 })
+      } else if (section === 'schemas') {
+        if (/^  [a-zA-Z_][\w-]*:/.test(line)) {
+          section = 'components'
+          continue
+        }
+        const m = /^    ([A-Za-z_][\w-]*):/.exec(line)
+        if (m) out.push({ label: 'schema: ' + m[1], line: i + 1 })
+      }
+    }
+  }
+  return out
 }
 
 export interface DocHeading {
@@ -216,11 +336,11 @@ export function docHeadings(source: string): DocHeading[] {
 }
 
 /**
- * The h2/h3 outline of a page, for section navigation. ids, when given, are
+ * The h2/h3/h4 outline of a page, for section navigation. ids, when given, are
  * the ids for every heading in order (docHeadingIDs), for a translated page.
  */
 export function docOutline(source: string, ids?: string[]): DocHeading[] {
   return docHeadings(source)
     .map((h, i) => (ids?.[i] ? { ...h, id: ids[i] } : h))
-    .filter((h) => h.level === 2 || h.level === 3)
+    .filter((h) => h.level >= 2 && h.level <= 4)
 }

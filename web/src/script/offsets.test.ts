@@ -114,7 +114,7 @@ describe('completion and hover by offset', () => {
   it('describes prelude symbols, locals and stdlib names', () => {
     const at = loop.indexOf('recall')
     const h = hoverAt(loop, at, opts)
-    expect(h?.markdown).toContain('memory.recall(query, opts?)')
+    expect(h?.markdown).toContain('memory.recall(query?, opts?): StoreRecord[]')
     expect(h?.entry?.path).toBe('memory.recall')
     expect(loop.slice(h!.from, h!.to)).toBe('memory.recall')
     expect(plainDoc(h!.markdown)).toContain('capability: memory')

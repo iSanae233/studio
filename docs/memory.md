@@ -70,9 +70,11 @@ memory:
   surviving backend.
 - **`dim`** is fixed when the vector table is first created. It must match the
   embedding model (1536 for `text-embedding-3-small`, 768 for many open models).
-- **`main_db`** is the built-in profile's backend. Once the config declares any
-  backend, declare `main_db` too, or agents on `conversational` fall back to
-  `./data/sandclave.db`. Studio's Memory screen writes it out for you.
+- **`main_db`** is the built-in profile's backend. When `memory.backends` is
+  empty, `conversational` provisions `./data/sandclave.db` automatically. Once
+  the config declares any backend, declare `main_db` too if custom profiles
+  reference it (agents on `conversational` otherwise fall back to
+  `./data/sandclave.db`). Studio's Memory screen writes it out for you.
 
 The full provider table, locality rules and Qdrant transport details are in
 [Configuration](configuration.md).
@@ -225,7 +227,7 @@ name with no routing or embedding. They are covered in [Script loops](loops.md#r
   turns do not show up in another's recall. `scope: agent` turns that off for a
   store, for knowledge every user should see.
 - **Shared on purpose.** `pool: <name>` binds a store to a pool created on the
-  Tenancy screen. Grants decide which tenants may read or write it.
+  **Access → Tenancy** screen. Grants decide which tenants may read or write it.
 
 ## Retention, window and bounds
 
@@ -264,9 +266,11 @@ In the agent builder, **Memory profile** (beside the safety profile) offers
 *none*, *conversational (built-in)*, every named profile, and an inline profile
 the agent already has, which is kept as written.
 
-Agents open their stores when sandclave starts, so memory changes take effect
-after a restart. A profile created on the Memory screen also appears in the
-builder's picker after that restart.
+On a host instance, agents open their stores when sandclave starts, so memory
+changes take effect after a restart (and a profile created on the Memory screen
+appears in the picker after that restart). Inside a virtual cell
+(`runtime.config_store: database`), profile changes take effect immediately
+without restarting the host, while backend mutations remain host-only.
 
 The screen uses these admin routes:
 
@@ -274,7 +278,7 @@ The screen uses these admin routes:
 | --- | --- |
 | `GET /admin/api/studio/memory` | Backends (secrets as references or masked URLs), profiles, what uses each, and the providers, models and plugins an editor can offer. |
 | `POST /admin/api/studio/memory/validate` | Dry run of a profile or backend draft. |
-| `POST/PUT/DELETE /admin/api/studio/memory/profiles` · `.../backends/{name}` | Create, replace or remove a profile or backend. Names are immutable; backend mutations are host-only (not available inside virtual cells). |
+| `POST .../profiles`, `PUT/DELETE .../profiles/{name}` (`.../backends`) | Under `/admin/api/studio/memory`: create, replace or remove a profile or backend. Names are immutable; backend mutations are host-only (not available inside virtual cells). |
 
 ## Recipes
 
@@ -335,7 +339,7 @@ profiles:
 | --- | --- |
 | `agent "x" uses memory but lacks memory capability` | Add `memory` to the agent's `capabilities`, or remove the list to use the defaults. |
 | `agent "x" references unknown memory profile "p"` | Define `profiles.memory.p`, or fix the name. A profile created in Studio needs a restart before an agent can use it. |
-| `store "s" references unknown backend "b"` | Define `memory.backends.b`. Once any backend is declared, `main_db` must be declared too. |
+| `store "s" references unknown backend "b"` | Define `memory.backends.b` (including `main_db` when referenced by a custom profile). |
 | `profiles.memory defines "conversational", which is reserved` | Pick another name. |
 | `invalid retention "soon"` | Use `ms`, `s`, `m`, `h`, `d` units or `forever`. |
 | `... volatile backend ... grows without bound` | Set `max_entries` on the backend or a `retention` on the store. |

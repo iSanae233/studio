@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { FileCode } from 'lucide-react'
-import { DOC_ASSETS, DOC_SECTIONS, docHeadingIDs, docPages, docTitle, readDoc, searchDocs, type DocPage } from '@/docs/library'
+import { DOC_ASSETS, DOC_SECTIONS, docHeadingIDs, docPages, docTitle, readDoc, searchAssets, searchDocs, type DocPage } from '@/docs/library'
 import { SearchBox, cx } from '@/components/ui'
 import { t, useLang } from '@/i18n'
 import { docPath, sectionForMatch, splitMatch } from './helpers'
@@ -38,7 +38,7 @@ export function Sidebar({
   asset: string
   query: string
   onQuery: (q: string) => void
-  onAsset: (path: string) => void
+  onAsset: (path: string, line?: number) => void
 }) {
   const pages = docPages()
   const searching = query.trim() !== ''
@@ -53,6 +53,8 @@ export function Sidebar({
       })),
     [query, lang],
   )
+  const assetResults = useMemo(() => (searching ? searchAssets(query, 15) : []), [query, searching])
+  const totalResults = results.length + assetResults.length
   // Sections in their declared order, then any a page names that the list does not.
   // They hold catalogue keys; the headings are translated where rendered.
   const sections = useMemo(() => {
@@ -72,8 +74,8 @@ export function Sidebar({
       <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {searching ? (
           <>
-            <div className={CAPTION}>{t('docs.results', { n: results.length })}</div>
-            {results.length === 0 && <div className="px-2.5 py-6 text-center text-sm text-muted">{t('docs.noMatches')}</div>}
+            <div className={CAPTION}>{t('docs.results', { n: totalResults })}</div>
+            {totalResults === 0 && <div className="px-2.5 py-6 text-center text-sm text-muted">{t('docs.noMatches')}</div>}
             {results.map((r) => (
               <Link
                 key={r.page.slug}
@@ -90,6 +92,26 @@ export function Sidebar({
                 )}
               </Link>
             ))}
+            {assetResults.length > 0 && (
+              <>
+                <div className={CAPTION}>{t('docs.contractResults')}</div>
+                {assetResults.map((r) => (
+                  <button
+                    key={`${r.asset.path}:${r.line}`}
+                    type="button"
+                    onClick={() => onAsset(r.asset.path, r.line)}
+                    className={cx(ITEM, 'flex-col !items-start gap-0.5 py-1.5', asset === r.asset.path ? ACTIVE : IDLE)}
+                  >
+                    <span className="w-full truncate font-mono text-xs text-text">
+                      {r.asset.path}:{r.line}
+                    </span>
+                    <span className="line-clamp-2 w-full break-words font-mono text-xs font-normal leading-snug text-muted">
+                      <Marked text={r.snippet} query={query} />
+                    </span>
+                  </button>
+                ))}
+              </>
+            )}
           </>
         ) : (
           <>

@@ -25,7 +25,20 @@ gateway:
       keys: ["${COMPAT_API_KEY}"]
 ```
 
-把客户端指向 `http://<host>:8080/v1` 并带上密钥，模型名用 `coder`。
+把客户端指向 `http://<host>:8080/v1` 并带上密钥，模型名用 `coder`：
+
+```bash
+curl -X POST http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $COMPAT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"coder","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+```ts
+import OpenAI from "openai";
+const client = new OpenAI({ baseURL: "http://127.0.0.1:8080/v1", apiKey: process.env.COMPAT_API_KEY });
+const res = await client.chat.completions.create({ model: "coder", messages: [{ role: "user", content: "Hello" }] });
+```
 
 ## 配置
 
@@ -141,7 +154,7 @@ gateway:
 | --- | --- |
 | `openai.request()` | 完整请求，作为对象：`{ model, stream, messages, tools, tool_choice, params, user, metadata }`。超过 4 MiB 的 JSON 会被拒绝 |
 | `llm.forward(opts?)` | 把本轮的请求转发给模型，不必先实体化。返回 `{ text, tool_calls, finish_reason, usage, thinking, thinking_blocks }` |
-| `session.reply(t)` | 以结构化答案结束本轮：`{ text, tool_calls, finish_reason, usage, reasoning }` |
+| `session.reply(t)` | 以结构化答案结束本轮：`{ text, tool_calls, finish_reason, usage, reasoning }`（`thinking` 也可作为 `reasoning` 的别名） |
 | `session.send_delta(text)` | 发送答案的一个文本片段 |
 | `session.send(text)` | 把文本追加到答案；循环去取下一条消息时本轮结束 |
 
@@ -192,7 +205,22 @@ function loop() {
 }
 ```
 
-这个循环在透传模式上加上了持久化的事实召回。
+这个循环在透传模式上加上了持久化的事实召回。你也可以读取 `openai.request()`，并用 `llm.decide()` 在不同模型之间路由：
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    const req = openai.request();
+    const d = llm.decide(msg.text || "", {
+      complex: "Does this coding request require deep multi-file reasoning?",
+    }, { model: "router_fast" });
+    const target = d.answers.complex ? "smart" : "fast";
+    session.reply(llm.forward({ model: target, params: req.params }));
+  }
+}
+```
 
 `llm.forward` 的选项：`model`（另一个 `models:` 条目）、`messages`（替换客户端的）、`prepend` / `append`（在前后加轮次）、`tools`（在客户端的基础上加定义）、`params`（覆盖采样：`temperature`、`max_tokens`、`top_p`、`stop`、`seed`、`response_format`、`parallel_tool_calls`、`tool_choice`、`thinking`）以及 `max_tokens_cap`（给客户端的 `max_tokens` 设上限）。
 
@@ -213,7 +241,7 @@ function loop() {
 | `openai` | 上面说的一切原样发送，包括 `developer` 消息。`max_completion_tokens` 以 `max_tokens` 发出 |
 | `openai-responses` | `stop` 和 `seed` 没有对应项，会被丢弃 |
 | `anthropic` | `system` 和 `developer` 消息会合并进系统提示词。`seed` 被丢弃。`response_format` 除 `{"type": "text"}` 之外一律返回 400 |
-| `gemini` | 客户端的 `tools` 会被 400 拒绝，所以会发工具的编程客户端用不了 Gemini 智能体。`temperature`、`top_p`、`parallel_tool_calls` 被丢弃。`response_format` 除 `text` 之外，以及以远程 URL 给出的媒体，都会被 400 拒绝 |
+| `gemini` | 客户端的 `tools` 会被 400 拒绝，所以会发工具的编程客户端用不了 Gemini 智能体。`temperature`、`top_p`、`parallel_tool_calls` 被丢弃。`response_format` 除 `text` 之外，以及以远程 URL 给出的媒体，都会被 400 拒绝。注意 Gemini 的 `max_tokens` 同时涵盖思考与可见输出，开启 `thinking` 时请适当调高 `max_tokens` |
 | `sandclave` | 经由 Sandclave Router 路由（省略 `base_url` 时默认 `https://api.sandclave.cloud/v1`，省略 `api_key` 时读取 `SANDCLAVE_CLOUD_KEY`，支持 `sandclave/auto` 复杂度路由）；其余传输规则与 `openai` 相同 |
 
 **输出上限。** 客户端既没发 `max_tokens` 也没发 `max_completion_tokens` 时，用模型条目自己的 `max_tokens`，默认 4096。编程客户端经常不设上限，指望拿到模型自己的最大值，所以请把暴露智能体所用模型的 `max_tokens` 设成你希望这类请求获得的值。被上限截断的答案会以 `finish_reason: "length"` 报告。

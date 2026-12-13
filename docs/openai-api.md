@@ -39,7 +39,20 @@ gateway:
 ```
 
 Point the client at `http://<host>:8080/v1` with the key, and use `coder` as the
-model name.
+model name:
+
+```bash
+curl -X POST http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer $COMPAT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"coder","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+```ts
+import OpenAI from "openai";
+const client = new OpenAI({ baseURL: "http://127.0.0.1:8080/v1", apiKey: process.env.COMPAT_API_KEY });
+const res = await client.chat.completions.create({ model: "coder", messages: [{ role: "user", content: "Hello" }] });
+```
 
 ## Configuration
 
@@ -198,7 +211,7 @@ a tool result); it is what the safety profile screens on the way in.
 | --- | --- |
 | `openai.request()` | The full request as an object: `{ model, stream, messages, tools, tool_choice, params, user, metadata }`. Refused above 4 MiB of JSON |
 | `llm.forward(opts?)` | Forward the turn's request to a model without materialising it. Returns `{ text, tool_calls, finish_reason, usage, thinking, thinking_blocks }` |
-| `session.reply(t)` | Finish the turn with a structured answer: `{ text, tool_calls, finish_reason, usage, reasoning }` |
+| `session.reply(t)` | Finish the turn with a structured answer: `{ text, tool_calls, finish_reason, usage, reasoning }` (`thinking` is accepted as an alias for `reasoning`) |
 | `session.send_delta(text)` | Send one text fragment of the answer |
 | `session.send(text)` | Append text to the answer; the turn ends when the loop asks for the next message |
 
@@ -260,7 +273,23 @@ function loop() {
 }
 ```
 
-That loop extends the pass-through pattern with durable fact recall.
+That loop extends the pass-through pattern with durable fact recall. You can also
+inspect `openai.request()` and route between models with `llm.decide()`:
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    const req = openai.request();
+    const d = llm.decide(msg.text || "", {
+      complex: "Does this coding request require deep multi-file reasoning?",
+    }, { model: "router_fast" });
+    const target = d.answers.complex ? "smart" : "fast";
+    session.reply(llm.forward({ model: target, params: req.params }));
+  }
+}
+```
 
 Options to `llm.forward`: `model` (another `models:` entry), `messages` (replace
 the client's), `prepend` / `append` (add turns around them), `tools` (add
@@ -298,7 +327,7 @@ provider, and providers differ.
 | `openai` | Everything above is sent as given, including `developer` messages. `max_completion_tokens` is sent as `max_tokens` |
 | `openai-responses` | `stop` and `seed` have no equivalent and are dropped |
 | `anthropic` | `system` and `developer` messages are joined into the system prompt. `seed` is dropped. `response_format` other than `{"type": "text"}` is refused with 400 |
-| `gemini` | Client `tools` are refused with 400, so a coding client that sends tools cannot use a Gemini agent. `temperature`, `top_p` and `parallel_tool_calls` are dropped. `response_format` other than `text` and media given as a remote URL are refused with 400 |
+| `gemini` | Client `tools` are refused with 400, so a coding client that sends tools cannot use a Gemini agent. `temperature`, `top_p` and `parallel_tool_calls` are dropped. `response_format` other than `text` and media given as a remote URL are refused with 400. Note that `max_tokens` covers both thinking and visible output on Gemini, so raise `max_tokens` when `thinking` is enabled |
 | `sandclave` | Routes to Sandclave Router (defaults `base_url` to `https://api.sandclave.cloud/v1` and reads `SANDCLAVE_CLOUD_KEY` when `api_key` is omitted, including `sandclave/auto` complexity routing); follows the same wire rules as `openai` |
 
 **Output limit.** When the client sends neither `max_tokens` nor

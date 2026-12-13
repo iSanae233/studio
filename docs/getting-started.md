@@ -29,7 +29,7 @@ Sandclave runs LLM-powered agents that can remember, use tools, execute shell co
 - **Storage & vector search**: SQLite, Redis, and PostgreSQL for key/value and document rows, an in-memory volatile store, and vector search across pgvector, Qdrant, Redis Stack/RediSearch, PostgreSQL (`vector`), or SQLite.
 - **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, decision providers (`openai-decisions`, `gemini-decisions`, `systemone` for `llm.decide()`), and `rerank` providers; MCP (sandboxed stdio / Streamable HTTP), declarative HTTP tools, script-declared tools (`tool.def`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs and declarative Nix packages (`shell.packages()`, `nova-nix` on Windows).
 - **Channels & delivery**: Webhook (sync/async), GitHub webhooks (`github`), Telegram, QQ Bot, OneBot v11/v12 (`onebot11`, `onebot12`), Feishu/Lark, WeCom, Discord, Slack, Email (IMAP/SMTP), and `openai` Chat Completions sharing one listener.
-- **Operations & tenancy**: Unified media/files store with snapshot versioning, user/group identity and quota layers, encrypted credentials, append-only log plane, disaggregated remote workers (`sandclave worker`) with isolated per-job netstack, regional fleet mode, and the headless Studio Admin API (`/admin/api/`).
+- **Operations & tenancy**: Unified media/files store with snapshot versioning, user/group identity and quota layers, tenant shared memory pools, encrypted credentials, append-only log plane, disaggregated remote workers (`sandclave worker`) with isolated per-job netstack, regional fleet mode, and the headless Studio Admin API (`/admin/api/`).
 
 ## Install Guide
 
@@ -128,27 +128,7 @@ go build -o sandclave ./cmd/sandclave   # or `make clean && make`
 
 ## Quick Start
 
-### Build
-
-Sandclave is pure Go (`CGO_ENABLED=0`) — build directly with `go` or `make`:
-
-```
-go build -o sandclave ./cmd/sandclave   # or `make`
-go test ./...                           # or `make test`
-```
-
-### Run
-
-The fastest path needs no model — a file-based echo loop replies out of the box. Point the binary at your config:
-
-```
-./sandclave run -config sandclave.yaml
-curl -X POST localhost:8080/webhook/ -d '{"from":"alice","text":"hello"}'   # note trailing /
-```
-
-For an LLM-backed bot, point a real model at it (next block) and set an agent's `model` to that entry.
-
-### Or start from a scenario
+### Start from a scenario
 
 Sandclave Studio hosts complete sample deployments under [`examples/`](https://github.com/sandclave/studio/tree/main/examples): a config, its TypeScript loop, persona prompt, `.env.example` and a README each. Copy the one closest to what you want, or point the runtime binary at it:
 
@@ -164,7 +144,17 @@ Sandclave Studio hosts complete sample deployments under [`examples/`](https://g
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in the builder, and the **Projects** workbench lets you edit multi-file loop bundles and inspect live Project/Loop topologies.
+Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in **Projects**.
+
+### Connecting & Using Studio
+
+Sandclave's headless admin plane is enabled by default (`runtime.studio.enabled: true`) under `/admin/api/`. To connect Sandclave Studio:
+
+1. **Authenticate**: set `ADMIN_TOKEN` (or `runtime.studio.admin_token`) so Studio can sign in over TCP. For local desktop/proxy use, you can also bind a Unix domain socket (`runtime.studio.socket`) or Windows named pipe (`\\.\pipe\sandclave-admin`) without exposing `/admin/api/` on the public listener.
+2. **CORS (web Studio)**: when serving the Studio web app from a different origin than the runtime, list its origin in `runtime.studio.cors_origins` (for example `["http://127.0.0.1:5173"]`).
+3. **Workbench**:
+   - **Projects**: edit multi-file loop bundles in **Editor**, configure models/capabilities/instructions in **Agents**, and inspect the live control-flow graph in **Topology**.
+   - **Playground**: chat in **Chat** while following the executing node in **Flow**, inspect op timings/tokens/safety decisions in **Trace**, run deterministic mocked scenarios in **Replay & Eval**, and diff runs in **Compare**.
 
 ### Connect a real model
 
@@ -181,4 +171,4 @@ models:
     server_tools: []          # provider-native tools (gemini: google_search; openai-responses: web_search)
 ```
 
-`provider` selects the request/response format. `base_url` selects the host. `api_key` may be empty for keyless local endpoints (Ollama) — except on `gemini`, whose client refuses to build without one. `thinking` sets the model's default thinking level — one provider-neutral vocabulary (`off` | `low` | `medium` | `high` | `xhigh` | `max`) that the runtime maps to each provider's native knob: an Anthropic `budget_tokens`, an OpenAI `reasoning_effort`, or a Gemini `thinking_level` (plus `thinking_summaries`, which is what asks for the summaries back). Empty sends nothing and the provider uses its own default; overridable per call via `llm.chat` `opts.thinking`. Two Gemini limits follow from its SDK: the request has no rung below `minimal`, so `off` maps to `minimal` rather than disabling thinking, and its generation config has no temperature field, so `llm.chat(messages, { temperature: ... })` is refused by name there. `server_tools` names provider-native server-side tools that run inside the provider's completion — the runtime injects only the native tool entry, no client-side schema.
+`provider` selects the request/response format. `base_url` selects the host. `api_key` may be empty for keyless local endpoints (Ollama) — except on `gemini`, whose client refuses to build without one. `thinking` sets the model's default thinking level — one provider-neutral vocabulary (`off` | `low` | `medium` | `high` | `xhigh` | `max`) that the runtime maps to each provider's native knob: an Anthropic `budget_tokens`, an OpenAI `reasoning_effort`, or a Gemini `thinking_level` (plus `thinking_summaries`, which is what asks for the summaries back). Empty sends nothing and the provider uses its own default; overridable per call via `llm.chat` `opts.thinking`. Three Gemini limits follow from its Interactions API SDK: the request has no rung below `minimal`, so `off` maps to `minimal` rather than disabling thinking; its generation config has no temperature field, so `llm.chat(messages, { temperature: ... })` is refused by name; and it refuses client-side function `tools` (use `openai`, `openai-responses`, `anthropic`, or `sandclave` when passing `tools: tools.list()`). `server_tools` names provider-native server-side tools that run inside the provider's completion — the runtime injects only the native tool entry, no client-side schema.

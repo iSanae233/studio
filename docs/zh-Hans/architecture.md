@@ -82,7 +82,7 @@ user ─► [channel driver]
 
 ### 多智能体编排
 
-静态智能体（各自带模型和指令）通过 `agent.send`/`agent.request` 在 `can_contact` ACL 下协作；临时子智能体从 `profiles.agent` 模板派生，能力逐层收窄。参考实现的编排器（主控 + 专家 + 项目经理 + 工人）就是建在这些原语上的常见形态 —— 它不在本运行时里，而是一个独立的产品仓库：
+静态智能体（各自带模型和指令）通过 `agent.send`/`agent.request` 在 `can_contact` ACL 下协作；临时子智能体从 `profiles.agent` 模板派生，能力逐层收窄。多角色编排器（主控 + 专家 + 项目经理 + 工人）就是建在这些原语上的常见形态：
 
 ```
 chit-chat:      user ──telegram/webhook──► main ──llm──► user
@@ -102,7 +102,7 @@ project launch: user ──► main ──[directive: start_project]──► ag
 
 ---
 
-`session.push`（能力 `channel.push`）是主动出站 —— 后台智能体无需有正在等待的入站消息也能触达用户。`session.exit` 干净地结束一个派生会话（父会话会收到 `agent.died`）。编排器的接线和各角色提示词随参考产品仓库提供，不在本运行时中。
+`session.push`（能力 `channel.push`）是主动出站 —— 后台智能体无需有正在等待的入站消息也能触达用户。`session.exit` 干净地结束一个派生会话（父会话会收到 `agent.died`）。
 
 ### 各层职责
 
@@ -117,6 +117,19 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | drivers | I/O | 够到真实系统：LLM 提供商、存储与向量后端、Shell 提供方、MCP 服务器、搜索引擎、浏览器、邮件、S3。 |
 | safety | 防护 | 由核心掌管的过滤链（`profiles.safety`、基于模型的 `safety.classifiers`、`safety.script_filters`），在 actor 内部的入站和出站处运行，与循环怎么写无关。循环脚本卸不掉它。 |
 | admin plane | 运维 | `/healthz`、`/readyz`、`/metrics`，以及供 Studio 使用的 `/admin/api/*` JSON API，走 TCP 和/或本地套接字、命名管道。 |
+
+### 远程 Shell Worker
+
+当 `runtime.sandbox.provider: remote` 时，Shell 执行与会话 actor 解耦：
+
+1. `shell.run` / `shell.start` 将项目清单、基础修订版本、资源策略、标签和截止时间持久化到工作队列（`shell_jobs`）。
+2. `sandclave worker` 节点按标签、内存与租户公平性轮询认领租约，并在执行期间发送心跳。
+3. 缺失的项目 blob 从内容寻址缓存按需拉取，若启用声明式 Nix 包（`shell.packages()`）则先解析包环境，然后在配置的沙箱（`runsc` / `msb` / 浏览器 worker）中运行命令。
+4. 符合条件的文件变更与用量指标回传给核心，由核心执行基于基础修订版本的 CAS 检查并写回；租约过期可重新入队，远程取消则会抑制写回。
+
+### 虚拟单元与 `runtime.config_store: database`
+
+在多租户或集群部署中，`runtime.config_store: database` 将可变的智能体、记忆方案与渠道配置存入共享存储，使 Studio 的修改无需滚动 YAML 文件即可同步到所有区域实例。`runtime.cells` 在此基础上进一步隔离逻辑租户（“虚拟单元”），为每个单元提供独立的智能体、模型、渠道和单元级上限。
 
 ## 部署：两个层级
 

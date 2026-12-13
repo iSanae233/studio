@@ -82,7 +82,7 @@ A loop decides when and how to call tools. There is no `on_tool_call` hook: a lo
 
 ### Multi-agent orchestration
 
-Static agents (each with its own model + instructions) collaborate via `agent.send`/`agent.request` under `can_contact` ACLs; ephemeral children are spawned from `profiles.agent` templates with capability attenuation. A reference orchestrator (main + expert + project manager + workers) is a common pattern built on these primitives — it lives outside this runtime, in a separate product repo:
+Static agents (each with its own model + instructions) collaborate via `agent.send`/`agent.request` under `can_contact` ACLs; ephemeral children are spawned from `profiles.agent` templates with capability attenuation. A multi-role orchestrator (main + expert + project manager + workers) is a common pattern built on these primitives:
 
 ```
 chit-chat:      user ──telegram/webhook──► main ──llm──► user
@@ -102,7 +102,7 @@ project launch: user ──► main ──[directive: start_project]──► ag
 
 ---
 
-`session.push` (cap `channel.push`) is proactive egress — a background agent reaches the user without an active inbound message. `session.exit` terminates a spawned session cleanly (the parent receives `agent.died`). The orchestrator wiring and role prompts ship with the reference product repo, not this runtime.
+`session.push` (cap `channel.push`) is proactive egress — a background agent reaches the user without an active inbound message. `session.exit` terminates a spawned session cleanly (the parent receives `agent.died`).
 
 ### Layer responsibilities
 
@@ -117,6 +117,19 @@ project launch: user ──► main ──[directive: start_project]──► ag
 | drivers | I/O | Reach real systems: LLM providers, storage and vector backends, shell providers, MCP servers, search engines, the browser, mail, S3. |
 | safety | Guard | Core-owned filter chain (`profiles.safety`, model-backed `safety.classifiers`, `safety.script_filters`) that runs inside the actor on ingress and egress regardless of the loop. Cannot be uninstalled from a loop script. |
 | admin plane | Operators | `/healthz`, `/readyz`, `/metrics`, and the `/admin/api/*` JSON API used by Studio, over TCP and/or a local socket or pipe. |
+
+### Remote shell workers
+
+When `runtime.sandbox.provider: remote`, shell execution is disaggregated from session actors:
+
+1. `shell.run` / `shell.start` persists the project manifest, base revision, resource policy, labels, and deadline into the worker queue (`shell_jobs`).
+2. `sandclave worker` nodes poll with label/memory/tenant fairness, claim a lease, and heartbeat while executing.
+3. Missing project blobs are hydrated on demand from content-addressed caches, declarative Nix packages (`shell.packages()`) are resolved if enabled, and the command runs inside the configured sandbox (`runsc` / `msb` / browser worker).
+4. Eligible file deltas and usage metrics return to the core, which applies changes with base-revision CAS checks; expired leases can requeue jobs, and remote cancellation suppresses write-back.
+
+### Virtual cells & `runtime.config_store: database`
+
+In multi-tenant or fleet deployments, `runtime.config_store: database` moves mutable agent, memory profile, and channel configuration into the shared store so Studio edits sync across regional instances without rolling YAML files. `runtime.cells` builds on this to isolate logical tenants ("virtual cells") with their own agents, models, channels, and per-cell caps inside a shared runtime deployment.
 
 ## Deployment: two tiers
 

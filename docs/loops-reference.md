@@ -21,7 +21,7 @@ function op(req: Record<string, unknown>) {
 }
 ```
 
-Blocking ops include `send`, `llm.chat`, `llm.decide`, `llm.forward`, `tools.run`, all `store.*`, all `shell.*`, `http.request`, `search.web`, all `browser.*`, all `files.*`, the `mail.*` ops, `agent.*`, and `scheduler.*`. Fast ops like `inbox`, `log`, `tools.list`, `os.env`, `search.engines`, `openai.request`, and `agent.info` run inline on the actor goroutine.
+Blocking ops include `session.send`, `session.reply`, `session.send_delta`, `session.push`, `session.push_user`, `session.state.*`, `llm.chat`, `llm.decide`, `llm.forward`, `llm.embed`, `llm.rerank`, `llm.stream` (open/next), `tools.run` (for native Go tools), all `store.*`, all `shell.*`, all `ssh.*`, `http.request`, `search.web`, all `browser.*`, all `files.*`, all `mail.*`, `user.*`, `credential.get`, `scheduler.*`, and `agent.{send,request,reply,list,spawn}`. Inline ops like `session.inbox`, `session.skip`, `session.exit`, `log.*`, `time.sleep`, `tools.list`, `os.env`, `search.engines`, `openai.request`, `runtime.triggers`, `agent.info`, and `agent.config` run fast on the actor goroutine. `json.*` and `os.{time,date}` run purely in JS.
 
 ### Message lifecycle
 
@@ -68,7 +68,7 @@ A ReAct-style loop calls an LLM and optionally tools: fetch history with `memory
 
 ### Built-in Script API reference
 
-All namespaces below are injected and frozen read-only when loaded; capability-gated ops fail clearly at call time when the agent omits the required capability. See `docs/ts/af.d.ts` (available in the docs and editor) for full TypeScript declarations.
+All namespaces below are injected and frozen read-only when loaded; capability-gated ops fail clearly at call time when the agent omits the required capability. See [ts/af.d.ts](ts/af.d.ts) (available in the docs and editor) for full TypeScript declarations.
 
 #### `session` — core
 
@@ -83,10 +83,10 @@ session.push(channel, reply_to, text) // proactive egress; cap: channel.push
 session.push(channel, reply_to, text, { attachments: parts })
 session.push_user(uuid, text)         // proactive egress to a user UUID; cap: channel.push
 session.skip(reason?)                 // skip replying cleanly and record reason
-session.exit()                        // terminate this session
+session.exit()                        // terminate this session (never returns)
 
 session.state.set(key, value)         // cap: session.state (declare it)
-session.state.get(key)                // null/undefined when the key was never set
+session.state.get(key)                // null when the key was never set
 session.state.delete(key)
 session.state.list()                  // { [key]: value } for this session
 ```
@@ -103,10 +103,10 @@ Messages carry an `attachments` array of media part descriptors (`{ type, mime, 
 
 ```ts
 llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
-llm.stream(messages, opts?) -> Iterable<string>
+llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
 llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
-llm.decide(input, questions, opts?) -> { answers, usage, model }
-llm.embed(inputs, opts?) -> { vectors, usage }     // strings and/or part objects
+llm.decide(input, questions, opts?) -> { model, answers, usage }
+llm.embed(inputs, opts?) -> { vectors, usage }     // string, MediaPart, or mixed array
 llm.rerank(query, documents, opts?) -> { results } // results: [{ index, score }], 0-based
 
 // opts: { model: "default", temperature: 0.7, max_tokens: 4096,
@@ -157,6 +157,37 @@ const r = llm.embed([
 const r2 = llm.embed(["trip to the beach", imgPart], { model: "omni", merged: true });
 ```
 
+```ts
+// llm.decide: closed-set classification and scoring (providers: openai-decisions,
+// gemini-decisions, systemone, or standard openai/gemini).
+const verdict = llm.decide(
+  msg.text || "",
+  {
+    needs_tools: {
+      type: "boolean",
+      instructions: "Return true if answering requires running shell commands or reading files.",
+    },
+    intent: {
+      type: "choice",
+      instructions: "Pick the primary user intent.",
+      choices: [
+        { value: "question", description: "General explanation or Q&A" },
+        { value: "task", description: "Action or code modification request" },
+      ],
+    },
+    urgency: {
+      type: "score",
+      instructions: "Rate urgency from 0 (low) to 2 (urgent).",
+      levels: ["low", "normal", "urgent"],
+    },
+  },
+  { model: "decide" },
+);
+if (verdict.answers.needs_tools.value) {
+  log.info("routing to tool loop; confidence=" + String(verdict.answers.intent.confidence));
+}
+```
+
 #### `agent` — caps: `agent.send`, `agent.request`, `agent.spawn`
 
 ```ts
@@ -184,12 +215,13 @@ A store's `locality` is `deployment`, `region` or `instance`. Durable conversati
 #### `user` — cap: `users`
 
 ```ts
-user.current() -> { registered, id, display_name, identities }
-user.usage() -> { registered, input, output, cached, reasoning, calls,
-                  failed, billable, used, limit, remaining, unlimited, in_flight }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.usage() -> { registered: false }
+             | { registered: true, input, output, cached, reasoning, calls,
+                 failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
 user.has_credential(service) -> { service, present }
-user.get(id) -> { ... }    // maintenance provenance only
-user.list() -> [ { ... } ] // maintenance provenance only
+user.get(id) -> { id, display_name?, identities }    // maintenance provenance only
+user.list() -> [ { id, display_name?, identities } ] | null // maintenance provenance only
 ```
 
 Read-only facts about the person this turn belongs to. `users` is a default capability, so a loop can call these without declaring anything. A loop learns a name and a channel, never an email and never a credential value — `has_credential` answers whether a key exists, not what it is. `get`/`list` are restricted to engine-fired maintenance provenance (a `system` or `scheduler` turn), which is what makes a per-user maintenance loop possible without exposing one user's profile to another user's turn.
@@ -227,13 +259,13 @@ Timers enqueue a `Message{ type: "timer" }` into the owning session's mailbox �
 
 ```ts
 memory.write(record) -> boolean                         // routed by plugin:routing_table
-memory.recall(query, opts?) -> [ { key, value, meta } ] // active recall handler
+memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, prefix?, from?, to? }
 
 store.put(table, key, value, opts?)                     // opts: { ttl: seconds, vector: [...] }
-store.get(table, key) -> { value, found }
-store.query(table, query) -> { records }
+store.get(table, key) -> { value, found }               // value is null when found is false
+store.query(table?, query?) -> { records }              // records is StoreRecord[] | null
 store.delete(table, key)
-store.scopes(table) -> string[]                         // maintenance-only
+store.scopes(table?) -> string[]                        // maintenance-only
 ```
 
 Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range", ... }`; vector queries take `{ kind: "vector", vector: [...], k: n }`. Passing a `vector` to a store whose backend lacks the `vector` feature is an explicit error, never a silent drop. Prefer `memory.write`/`memory.recall` for agent memory; use `store.*` only when you need raw table access.
@@ -275,14 +307,18 @@ If a tool declares `needs_confirm: true`, the runtime mints a single-use approva
 
 ```ts
 shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
-                              project, environment, changed, deleted, conflicts, skipped }
-shell.start(cmd, opts?)  -> { id, state: "running", ... }     // result arrives in the inbox
-shell.status(job_id)     -> job
-shell.cancel(job_id)     -> job
-shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, effective_packages, verified }
+                              project, environment, changed?, deleted?, conflicts?, skipped? }
+shell.start(cmd, opts?)  -> SandboxJob                        // full job; result arrives in inbox
+shell.status(job_id)     -> SandboxJob
+shell.cancel(job_id)     -> SandboxJob
+shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, profile_packages?,
+                              environment_packages?, effective_packages, added?, removed?,
+                              translated?, apt_hints?, verified }
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout in seconds
+// packages opts: { action: "list" | "add" | "remove" | "set" | "clear",
+//                  packages?: ["jq"], project?: "site", verify?: true, translate_apt?: false }
 ```
 
 **A sandbox shell is not a thing that exists.** `shell.run` is one command in an ephemeral sandbox ([gVisor](https://gvisor.dev) `runsc`, [microsandbox](https://github.com/superradcompany/microsandbox) `msb`, or a remote `sandclave worker` via `runtime.sandbox.provider: remote`), started for that command and destroyed after it. The sandbox gets a declared **environment** (plus optional Nix/`nova-nix` declarative `packages` when configured) as its toolchain root, and one **project** from the files store mounted read-write at `/workspace`, where the command starts. Temporary state outside `/workspace` is discarded. Network access defaults to `none` (and when `network: public` is enabled, outbound traffic is governed by unified `net` ACLs and daily bandwidth caps). When the command ends, the engine compares the project directory with what it put there and writes the difference back to the project's working tree — the same tree `files.*` reads and writes (in remote execution, cancellation suppresses write-back). The loop decides when to `files.commit`.
@@ -316,8 +352,8 @@ Loops that want to expose local shell or file operations to the model wrap `shel
 #### `ssh` — cap: `net.ssh`
 
 ```ts
-ssh.spawn(opts?)             -> { id, provider, state }
-ssh.exec(id, cmd, opts?)     -> { stdout, stderr, exit_code, duration_ms }
+ssh.spawn(opts?)             -> { id, provider, state }       // state: 1 = running, 3 = destroyed
+ssh.exec(id, cmd, opts?)     -> { stdout, stderr, exit_code, duration_ms } // no `ok` field
 ssh.read(id, path)           -> { ok, path, content }
 ssh.write(id, path, content) -> true
 ssh.close(id)                -> true
@@ -331,21 +367,31 @@ Loops that want to expose SSH, web search, browser automation, or HTTP fetch to 
 
 ```ts
 search.engines() -> { engines, default }
-search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
-// opts: { engine?, count?, time_range? }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
+// opts: { engine?, count?, time_range?: "OneDay"|"OneWeek"|"OneMonth"|"OneYear"|"YYYY-MM-DD..YYYY-MM-DD" }
+// results[]: { title, url?, site?, summary?, snippet?, content?, published?, score?, engine? }
 ```
+
+Built-in engine drivers: `doubao`, `ollama`, `google_search`, `x_search`, `stackoverflow`, `github`, `youtube`.
 
 #### `browser` — cap: `net.browser`
 
 ```ts
-browser.open(opts?) -> { id, url }
-browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
-browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
-browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, size, saved? } // save_to -> session scratch
+browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
+browser.goto(id, url, opts?) -> { ok, url, title?, status? }
+browser.click(id, selector, opts?) -> { ok }
+browser.fill(id, selector, value, opts?) -> { ok }
+browser.type(id, selector, text, opts?) -> { ok }
+browser.press(id, selector, key, opts?) -> { ok }
+browser.wait_for(id, selector, opts?) -> { ok }
+browser.content(id, opts?) -> { ok, url, title?, mode, text?, html?, markdown?, links?, count?, chars?, truncated?, saved?, save_error? }
+browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, data_base64?, base64_truncated?, saved?, save_error? }
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
+
+// Always close handles in `try { ... } finally { browser.close(id); }`.
+// browser.screenshot auto-saves to session scratch when `files` is enabled;
+// browser.content supports `mode: "text" | "html" | "markdown" | "links"` and `save_to` (except "links").
 ```
 
 #### `http` and `os` — cap: `net.http`
@@ -353,15 +399,16 @@ browser.close(id) -> { ok }
 ```ts
 http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
 http.get(url, opts?)
-http.post(url, body, opts?)
+http.post(url, body?, opts?)
 
 // opts: { method, url, headers, body, json, query, timeout, auth,
 //         save_to: "name", idempotency_key: "..." }
+// `body` is still returned to JS (up to 10 MiB) even when `save_to` is set.
 // auth: { service: "..." } resolves a stored credential at request time.
 
 os.env(name) -> string                    // "" if unset; errors in hosted/cell mode
 os.time() -> number                       // Unix seconds (UTC)
-os.date([format,] time?) -> DateFields | string // UTC; object unless a format is given
+os.date([format,] time?) -> OSDateFields | string // UTC; object unless a format is given
 ```
 
 **Wall clock.** `os.time()` returns whole Unix seconds and takes no arguments. `os.date()` returns the date object — `{ year, month, day, hour, min, sec, wday, yday, isdst }` with `wday` 1 = Sunday … 7 = Saturday, `yday` 1–366, and `isdst` always `false` — and takes an optional Unix-seconds time (default: now). The object is JSON-encodable, so it can ride in a payload. Pass a strftime string to get text instead: `os.date("%Y-%m-%d %H:%M:%S", t)`. Supported directives are `%Y %y %m %d %e %H %I %M %S %p %A %a %B %b %j %w %u %Z %%`; an unknown one is left verbatim. **Everything is UTC** — the sandbox has no local timezone, so the fields are identical on every host, and a leading `!` (`os.date("!*t")`) is accepted as a no-op. Cron triggers, by contrast, are matched in `runtime.timezone_offset_hours`; converting between the two is your loop's business.
@@ -372,22 +419,22 @@ os.date([format,] time?) -> DateFields | string // UTC; object unless a format i
 files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
 files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // the projects in this turn's scope
 files.delete(project, path) -> { ok: true }
-files.commit(project, { ref: "main", message }?) -> { ok, commit } // snapshot; parent chain = history
-files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: [{ path, handle, size }] }
+files.commit(project, { ref: "main", message }?) -> { ok, commit } // commit: { id, parent?, ts, message, tree, sizes?, exec? }
+files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: FileEntry[] }
 files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
 
-A **user-scoped file store**: named project trees whose scope is resolved by the engine from the turn's identity (`user:<uuid>` for channel-originated turns and for delegated turns that inherited a tenant, `agent:<name>` otherwise) — a loop can never name another scope. Bytes live in the content-addressed blob store (`files:` config; local filesystem or S3-compatible — unchanged files dedupe across snapshots for free); snapshot metadata (working tree, commits, refs, scratch) lives in the runtime store's `files_meta` table, engine-owned and inspectable with plain SQL. Versioning is **engine-native snapshots, not a git server**: a commit records the full tree (path → handle) with a parent pointer and message, and moves a named ref; checkout resolves a ref or a commit id. `files.meta` / `files.scratch.meta` return only the handle + metadata, `files.read` / `files.scratch.read` return bounded UTF-8 text (or line ranges via `opts`), and binary materialization is engine-side: shell spawn checkout, `scratch_mount`, or `save_to` from `http.request` / `tools.http` / `browser.screenshot`. Scratch is per-session (keyed by the calling session, not user), TTL'd by `files.scratch_ttl` (default 24h, lazy expiry on read + boot sweep). One `files` capability gates the whole family; it is not in the default set — declare it explicitly. With the store disabled at boot (e.g. unresolvable S3 credentials) every op fails honestly.
+A **user-scoped file store**: named project trees whose scope is resolved by the engine from the turn's identity (`user:<uuid>` for channel-originated turns and for delegated turns that inherited a tenant, `agent:<name>` otherwise) — a loop can never name another scope. Bytes live in the content-addressed blob store (`files:` config; local filesystem or S3-compatible — unchanged files dedupe across snapshots for free); snapshot metadata (working tree, commits, refs, scratch) lives in the runtime store's `files_meta` table, engine-owned and inspectable with plain SQL. Versioning is **engine-native snapshots, not a git server**: a commit records the full tree (path → handle) with a parent pointer and message, and moves a named ref; checkout resolves a ref or a commit id. `files.meta` / `files.scratch.meta` return only the handle + metadata, `files.read` / `files.scratch.read` return bounded UTF-8 text (default 256 KiB, max 1 MiB, or line ranges via `opts: { start_line, end_line, limit, max_bytes }`), and binary materialization is engine-side: shell spawn checkout, `scratch_mount`, or `save_to` from `http.request` / `browser.content` / `browser.screenshot`. Scratch is per-session (keyed by the calling session, not user), TTL'd by `files.scratch_ttl` (default 24h, lazy expiry on read + boot sweep). One `files` capability gates the whole family; it is not in the default set — declare it explicitly. With the store disabled at boot (e.g. unresolvable S3 credentials) every op fails honestly.
 
 #### `mail` — cap: `net.mail`
 
@@ -400,7 +447,7 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 
 mail.smtp_send(opts) -> { ok, sent }
 // opts: { host, port: 465, user, from, to: [...], subject, text_body (or body), auth }
-// port 465 = implicit TLS; 587/25 = STARTTLS; sent is the recipient count
+// port 465 = implicit TLS; 587/25 = STARTTLS; sent is the integer recipient count
 ```
 
 Like `http.request`, `auth: { service: "..." }` names a stored credential resolved by Go at call time — the password never crosses the script bridge. Host, port, and username come from the loop (typically via `os.env`), so no secret sits in script source. `net.mail` is not in the default capability set; the agent must declare it.
@@ -460,29 +507,58 @@ Tools can declare `needs_confirm`. When confirmation is required, the runtime cr
 
 Drop any of these into a loop file and point an agent's `loop:` at it:
 
-#### Tool loop
+#### Multi-round tool loop
 
 ```ts
 // af-prelude-version: 2
+tool.def({
+  name: "sum_numbers",
+  description: "Add two numbers.",
+  params: {
+    type: "object",
+    properties: { a: { type: "number" }, b: { type: "number" } },
+    required: ["a", "b"],
+  },
+  handler(args: Record<string, unknown>) {
+    return { sum: Number(args.a || 0) + Number(args.b || 0) };
+  },
+});
+
 function loop() {
   while (true) {
     const msg = session.inbox();
     if (msg.type === "user" && msg.text) {
       const info = agent.info();
       const toolsList = tools.list();
+      const messages: ChatMessage[] = [{ role: "user", content: msg.text }];
       try {
-        const reply = llm.chat(
-          [{ role: "user", content: msg.text }],
-          { model: info.model, tools: toolsList, tool_choice: "auto" },
-        );
-        if (reply.tool_calls && reply.tool_calls.length > 0) {
-          for (const tc of reply.tool_calls) {
-            const r = tools.run(tc.name, tc.args || {});
-            log.info("tool result: " + json.encode(r));
+        for (let round = 0; round < 6; round++) {
+          const reply = llm.chat(messages, {
+            model: info.model,
+            tools: toolsList,
+            tool_choice: "auto",
+          });
+          const calls = reply.tool_calls || [];
+          if (calls.length === 0) {
+            session.send(reply.text || "");
+            break;
           }
-          session.send(reply.text || "done");
-        } else {
-          session.send(reply.text || "");
+          messages.push({
+            role: "assistant",
+            content: reply.text || "",
+            tool_calls: calls,
+            thinking_blocks: reply.thinking_blocks || undefined,
+          });
+          for (let i = 0; i < calls.length; i++) {
+            const tc = calls[i];
+            const args = tc.args || (tc.arguments ? json.decode<Record<string, unknown>>(tc.arguments) : {});
+            const result = tools.run(tc.name, args);
+            messages.push({
+              role: "tool",
+              tool_call_id: String(tc.id || "call_" + round + "_" + i),
+              content: json.encode(result),
+            });
+          }
         }
       } catch (err) {
         session.send("error: " + String(err));
@@ -492,7 +568,7 @@ function loop() {
 }
 ```
 
-#### Shell loop
+#### Shell & Nix packages loop
 
 ```ts
 // af-prelude-version: 2
@@ -501,11 +577,64 @@ function loop() {
     const msg = session.inbox();
     if (msg.type === "user" && msg.text) {
       try {
-        const r = shell.run("echo hello from " + msg.text);
+        shell.packages({ project: "workspace", action: "add", packages: ["jq"], verify: true });
+        const r = shell.run("echo hello from " + msg.text, { project: "workspace" });
         session.send("exit=" + r.exit_code + " stdout=" + r.stdout);
       } catch (err) {
         session.send("the shell is not available: " + String(err));
       }
+    }
+  }
+}
+```
+
+#### Browser & search loop
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "user" && msg.text) {
+      const hits = search.web(msg.text, { count: 3 });
+      const topUrl = hits.results[0] && hits.results[0].url;
+      if (!topUrl) {
+        session.send("No search results found.");
+        continue;
+      }
+      const page = browser.open({ url: topUrl, wait_until: "domcontentloaded" });
+      try {
+        const doc = browser.content(page.handle, { mode: "markdown", max_chars: 4000 });
+        session.send(doc.markdown || "");
+      } finally {
+        browser.close(page.handle);
+      }
+    }
+  }
+}
+```
+
+#### Files read, grep, and CAS patch
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "user" && msg.text) {
+      const found = files.grep("docs", "TODO", { max_matches: 5 });
+      const first = found.matches[0];
+      if (!first) {
+        session.send("No TODOs found.");
+        continue;
+      }
+      const file = files.read("docs", first.path, { start_line: 1, limit: 50 });
+      const patched = files.patch("docs", first.path, {
+        old_text: "TODO",
+        new_text: "DONE",
+        expected_revision: file.entry.revision,
+      });
+      session.send("Updated " + patched.entry.path + " (rev " + patched.entry.revision + ")");
     }
   }
 }

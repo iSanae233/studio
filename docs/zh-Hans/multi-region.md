@@ -49,13 +49,20 @@ memory:
 2. 它把发送者解析到某个区域（映射与上文相同）。
 3. 它把消息转发到该单元的 `webhook` 渠道（若各单元各自持有令牌，则直接路由）。
 
-按请求无状态的渠道（`webhook`、`github`）可以直接负载均衡到用户所在单元；只有一个外部接收方的渠道（Telegram、多数聊天 SDK）则走前端入口或使用按区域划分的机器人凭据。
+按请求无状态的渠道（`webhook`、`github`）可以直接负载均衡到用户所在单元；只有一个外部接收方的渠道（Telegram、多数聊天 SDK）则走前端入口或使用按区域划分的机器人凭据：
+
+```bash
+# Front door forwards an update to the user's home cell webhook:
+curl -X POST https://eu-west.internal/webhook/telegram-proxy/ \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"tg:12345","text":"hello"}'
+```
 
 ## 管理与计费
 
 管理 API 按单元划分。Studio 每次只连一个单元；Studio 的连接配置为每个单元留一条记录，所以切区域就是用顶部命令栏里的连接切换器，不必重新输入令牌。
 
-计费靠扇出：对每个单元调 `/admin/api/usage`（包含 Token、沙箱 CPU/内存/带宽、存储与微美元成本），再把结果加起来。用量有意不在单元之间复制——跨区域汇总就得对两本台账，而台账正是配额决策的依据。
+计费靠扇出：对每个单元调 `GET /admin/api/usage`，再把结果加起来（包含 `tokens_input`、`tokens_output`、`tokens_cached`、`tokens_reasoning`、`calls`、`failed`、`billable_tokens`、`shell_cpu_ms`、`shell_memory_mb_s`、`shell_bandwidth_bytes`、`storage_bytes` 与 `estimated_cost_micros`）。用量有意不在单元之间复制——跨区域汇总就得对两本台账，而台账正是配额决策的依据。
 
 ## 在区域之间迁移用户
 
@@ -79,7 +86,7 @@ sandclave user import u_abc.zip -url https://us-east.internal -key eu-move.key
 2. 让 S3 存储桶持续复制到替代区域。
 3. 区域失守时，提升备库，启动一个单元，把 `runtime.region` 设为替代区域的标签，指向已提升的数据库和已复制的存储桶。
 4. 把入口服务的区域映射重新指向新单元。会话会从共享存储恢复；`shutdown_grace` 排空对已崩溃的单元不适用，因此旧单元里的对等实例（如果还有存活的）会在会话租约 TTL 到期时接管。
-5. 在新单元重建身份提供商和机器人凭据。它们属于环境／配置而非数据，也是最常被漏掉的一步。
+5. 在新单元重建身份提供商、机器人凭据与加密密钥（`CREDENTIALS_MASTER_KEY` 以解密用户凭据、`runtime.sandbox.signing_key` 供远程 worker 使用，以及 `ADMIN_TOKEN` / 操作员令牌），将 `sandclave worker` 节点重新指向新单元 URL，并在切入流量前运行 `sandclave doctor -online` 验证连通性。
 
 单元之间迁移一个用户，就是同一套数据包机制的小规模版本。整个区域迁移则是一次数据库提升，再为每个必须更换归属单元的用户导出、导入数据包。
 

@@ -1,6 +1,6 @@
 # Extending Sandclave without rebuilding Go
 
-Sandclave has five extension planes. The first four are configuration or TypeScript/JS;
+Sandclave has four extension planes. The first three are configuration or TypeScript/JS;
 only the last one changes the binary.
 
 ## 1. Declarative HTTP tools
@@ -34,7 +34,7 @@ The tool is registered as `http:crm_lookup`. The runtime owns:
 - `{arg}` templating in the URL, query and JSON body;
 - per-tenant credential resolution (`auth.service`; the value never reaches
   the model or the journal);
-- the shared address guard (`net.http.allow_private`) and the optional host
+- the unified `net:` / `profiles.net` ACLs (defaulting to private/loopback refusal) and the optional host
   allow-list;
 - the response cap and optional dotted-path selection (`customer.id`,
   `items[0].name`).
@@ -61,7 +61,7 @@ rejected at validation unless they configure `sandbox:` (`env`, `image`, or
 `rootfs`) or explicitly set `unsafe_host: true`; in `runtime.mode: hosted`, stdio
 MCP servers are disabled and only Streamable HTTP (`url:`) is permitted. HTTP
 servers accept a `token:` that may be a literal, `${VAR}`, or `cred:<service>`,
-require the agent to hold `net.http`, and are subject to the same address guard
+require the agent to hold `net.http`, and are subject to the same `net` ACLs
 as `http.request` and `tools.http`.
 
 ## 3. Script packages
@@ -92,18 +92,20 @@ A package may contain `manifest.yaml` (or `manifest.yml`):
 name: greeting
 version: "1"
 prelude_api: 2
-files: [greeting.ts]
+entry: index.ts
+files: [greeting.ts, index.ts]
 ```
 
 Without a manifest, `*.ts` and `*.js` files load recursively in lexical order
 (skipping dotfiles and `node_modules`). Packages and multi-file loop
 directories (`agents.<name>.loop: ./loops/my-agent`, with automatic `entry`
-inference) share the same bundle loader and also support relative imports
-(`// af-import: ./helper`) and ES import sugar (`import { a } from './helper'`,
-`import type ...`; `* as ns` is not supported). They are source composition
-sharing the session's QuickJS-NG VM state and capability set. `package:<name>`
-is also accepted directly as an agent's `loop:` reference. Editing a package
-restarts the sessions that may import it.
+inference when `entry:` is omitted) share the same bundle loader and support
+relative imports (`// af-import: ./helper`) and ES import syntax
+(`import { a } from './helper'`, `import type { ... } from './types'`; `* as ns`
+is not supported). They are source composition sharing the session's
+QuickJS-NG VM state and capability set. `package:<name>` is also accepted
+directly as an agent's `loop:` reference. Editing a package or any file in a
+multi-file bundle restarts the sessions that use it.
 
 ## 4. What still needs Go
 
@@ -118,6 +120,19 @@ scripted filters use `safety.script_filters` (`script:<name>`). The other workar
 - the `webhook` channel (sync or async) for custom HTTP integrations;
 - TypeScript/JS packages for shared policy;
 - a classifier prompt plus label policy or a `safety.script_filters` hook for moderation without recompiling.
+
+A `safety.script_filters` hook runs in a bare QuickJS-NG ES VM **without** the
+session prelude (`session.*`, `llm.*`, `http.*`, and `files.*` are unavailable)
+and exports a `filter(input)` function returning `{ action, reason?, text? }`:
+
+```ts
+function filter(input: { text: string; direction: "ingress" | "egress" }) {
+  if (/secret-token/i.test(input.text)) {
+    return { action: "block", reason: "token leak" };
+  }
+  return { action: "pass" };
+}
+```
 
 ## 5. Tenant controls
 
@@ -147,7 +162,7 @@ content-addressed blobs are reclaimed by the file GC. The admin API is still one
 operator names attribute actions, but they do not split read/write
 permissions.
 
-## 7. Test before deploying
+## 6. Test before deploying
 
 ```bash
 sandclave validate -config sandclave.yaml
@@ -155,7 +170,9 @@ sandclave loop check loops/support.ts
 sandclave loop test scenarios/refund.yaml
 ```
 
-A scenario is data:
+A scenario YAML declares the loop under test, mocked operations (`llm`, `tools`,
+`shell`, `http`), inbound `messages`, and assertions (`expect_contains`,
+`expect_not_contains`, `expect_tools`):
 
 ```yaml
 agent: support
@@ -163,15 +180,18 @@ loop: ../loops/support.ts
 llm:
   - match: refund
     text: "I can help with that."
+tools:
+  - name: http:crm_lookup
+    result: { tier: "pro" }
 messages:
   - from: alice
     text: "I need a refund"
 expect_contains: ["help"]
+expect_not_contains: ["error"]
 ```
 
 `loop test` runs the real actor against fake LLM/tool/channel dependencies, so
-it needs no credentials and no network. See `internal/looptest` for the full
-scenario shape.
+it needs no credentials and no network. You can also run and diff scenarios interactively in Studio's **Playground → Replay & Eval** tab. See `internal/looptest` for the full scenario schema.
 
 ## Hooks and extension points
 
@@ -199,4 +219,4 @@ These are ordinary globals, not entry points the engine invokes. The prelude or 
 | support chunk `plugin:token_budget` | `token_budget(messages, budget)` | the loop, when it wants prompt trimming |
 | `gateway.route` `plugin:per_chat` | `loop()` | the router (`gateway.route` handler, not an agent session loop) |
 
-> **What this section used to say**: It listed 26 hooks — `gateway.ingress`, `loop.before_turn`, `session.migrate`, `shell.before_exec`, `agent.start`, `core.on_reload` and others — with kinds, signatures and defaults, and stated that the core dispatched them. No dispatcher exists, so a plugin defining one of those names was silently never called. Two of them named builtins (`plugin:exec_policy` for `shell.before_exec`, `plugin:ttl` for `shell.teardown`) that were loaded into every session state and invoked by nothing; both are now removed. **Local shell commands are gated by the `shell.exec` capability and remote SSH sessions by `net.ssh` — there is no command policy filter.** Loops are restarted on a crash and hot-reloaded on a file change, which is what `session.resume` and `core.on_reload` were reaching for; a loop that needs to carry state across either uses `session.state.*`.
+> **Note**: Only `safety.ingress`, `safety.egress`, and `gateway.route` are dispatched directly by the core. Local shell commands are gated by `shell.exec` and remote SSH by `net.ssh` (there is no command-policy hook); use `session.state.*` for state that must survive crashes or hot reloads.

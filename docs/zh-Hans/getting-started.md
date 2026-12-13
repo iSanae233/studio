@@ -128,27 +128,7 @@ go build -o sandclave ./cmd/sandclave   # 或 make clean && make
 
 ## 快速开始
 
-### 构建
-
-Sandclave 是纯 Go（`CGO_ENABLED=0`），直接用 `go` 或 `make` 构建：
-
-```
-go build -o sandclave ./cmd/sandclave   # 或 make
-go test ./...                           # 或 make test
-```
-
-### 运行
-
-最快的路子不需要模型 —— 基于文件的 echo 循环开箱即用。让二进制指向你的配置：
-
-```
-./sandclave run -config sandclave.yaml
-curl -X POST localhost:8080/webhook/ -d '{"from":"alice","text":"hello"}'   # 注意末尾的 /
-```
-
-想要 LLM 驱动的机器人，就给它接一个真实模型（见下一节），并把智能体的 `model` 指向那个条目。
-
-### 或者从场景开始
+### 从场景开始
 
 Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tree/main/examples) 下提供了完整的示例部署：每个都有配置、TypeScript 循环、人格提示词、`.env.example` 以及一份 README。挑最接近你需要的那份复制走，或让运行时二进制直接指向它：
 
@@ -164,7 +144,17 @@ Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tre
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-在构建器中创建智能体时，Studio 的 **新建智能体** 对话框会提供同样四个起始模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**；**项目工作台** 则支持编辑多文件循环包和查看实时项目/循环拓扑。
+在**项目**中创建智能体时，Studio 的 **新建智能体** 对话框会提供同样四个起始模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**。
+
+### 连接与使用 Studio
+
+Sandclave 的无头管理面默认开启（`runtime.studio.enabled: true`），挂载在 `/admin/api/` 下。连接 Sandclave Studio：
+
+1. **认证**：设置 `ADMIN_TOKEN`（或 `runtime.studio.admin_token`），以便 Studio 通过 TCP 登录。在本地桌面或代理场景下，也可以绑定 Unix 域套接字（`runtime.studio.socket`）或 Windows 命名管道（`\\.\pipe\sandclave-admin`），无需把 `/admin/api/` 暴露在公网监听端口上。
+2. **CORS（网页版 Studio）**：当 Studio 网页端与运行时不在同一源站时，把前端源站加入 `runtime.studio.cors_origins`（例如 `["http://127.0.0.1:5173"]`）。
+3. **工作台**：
+   - **项目**：在**编辑器**中编辑多文件循环包，在**智能体**中配置模型、能力与指令，并在**拓扑**中查看实时控制流图。
+   - **演练场**：在**对话**中发消息并跟随**流程**高亮执行节点，在**追踪**中查看操作耗时、Token 与安全决策，在**回放与评估**中运行确定性模拟场景，并在**对比**中比较不同运行结果。
 
 ### 接入真实模型
 
@@ -181,4 +171,4 @@ models:
     server_tools: []          # 提供商原生工具（gemini：google_search；openai-responses：web_search）
 ```
 
-`provider` 选择请求/响应格式，`base_url` 选择主机。无需密钥的本地端点（Ollama）可以留空 `api_key` —— `gemini` 例外，它的客户端没密钥就构建不出来。`thinking` 设置模型的默认思考档位 —— 一套与提供商无关的词汇（`off` | `low` | `medium` | `high` | `xhigh` | `max`），运行时会把它映射到各家原生的参数：Anthropic 的 `budget_tokens`、OpenAI 的 `reasoning_effort`，或 Gemini 的 `thinking_level`（外加 `thinking_summaries`，它负责要求返回思考摘要）。留空则什么都不发，由提供商用自己的默认值；每次调用可通过 `llm.chat` 的 `opts.thinking` 覆盖。Gemini 的 SDK 带来两个限制：请求里没有低于 `minimal` 的档位，所以 `off` 映射成 `minimal` 而不是关掉思考；它的生成配置也没有 temperature 字段，因此那里会按名称拒绝 `llm.chat(messages, { temperature: ... })`。`server_tools` 列出在提供商补全内部运行的服务器端原生工具 —— 运行时只注入原生工具条目，不附带客户端 schema。
+`provider` 选择请求/响应格式，`base_url` 选择主机。无需密钥的本地端点（Ollama）可以留空 `api_key` —— `gemini` 例外，它的客户端没密钥就构建不出来。`thinking` 设置模型的默认思考档位 —— 一套与提供商无关的词汇（`off` | `low` | `medium` | `high` | `xhigh` | `max`），运行时会把它映射到各家原生的参数：Anthropic 的 `budget_tokens`、OpenAI 的 `reasoning_effort`，或 Gemini 的 `thinking_level`（外加 `thinking_summaries`，它负责要求返回思考摘要）。留空则什么都不发，由提供商用自己的默认值；每次调用可通过 `llm.chat` 的 `opts.thinking` 覆盖。Gemini 的 Interactions API SDK 带来三个限制：请求里没有低于 `minimal` 的档位，所以 `off` 映射成 `minimal` 而不是关掉思考；它的生成配置没有 temperature 字段，因此那里会按名称拒绝 `llm.chat(messages, { temperature: ... })`；并且它拒绝客户端函数 `tools`（传入 `tools: tools.list()` 时请使用 `openai`、`openai-responses`、`anthropic` 或 `sandclave`）。`server_tools` 列出在提供商补全内部运行的服务器端原生工具 —— 运行时只注入原生工具条目，不附带客户端 schema。

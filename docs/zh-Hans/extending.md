@@ -1,6 +1,6 @@
 # 不重新编译 Go 也能扩展 Sandclave
 
-Sandclave 有五个扩展面。前四个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
+Sandclave 有四个扩展面。前三个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
 
 ## 1. 声明式 HTTP 工具
 
@@ -32,7 +32,7 @@ tools:
 - 模型看到的 JSON Schema；
 - URL、query 和 JSON 请求体里的 `{arg}` 模板替换；
 - 按租户解析凭据（`auth.service`，凭据值永远不会到模型或日志里）；
-- 共享的地址防护（`net.http.allow_private`）和可选的主机白名单；
+- 统一的 `net:` / `profiles.net` 访问控制（默认拒绝私有/回环地址）和可选的主机白名单；
 - 响应大小上限，以及可选的点路径取值（`customer.id`、`items[0].name`）。
 
 非 GET 工具默认 `needs_confirm: true`；要改就显式设置。当某个值正好是 `{arg}` 时，请求体模板会保留它的 JSON 类型。
@@ -48,7 +48,7 @@ sandclave tools import-openapi openapi.yaml -out tools.yaml \
 
 ## 2. MCP 服务器
 
-任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。在 `self_hosted` 模式下，stdio（`command:`）服务器必须配置 `sandbox:`（`env`、`image` 或 `rootfs`）或显式设置 `unsafe_host: true`，否则校验会拒绝；在 `runtime.mode: hosted` 下 stdio MCP 完全禁用，仅允许 Streamable HTTP（`url:`）。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，要求智能体拥有 `net.http` 能力，并与 `http.request`、`tools.http` 受同一套地址防护约束。
+任意外部工具的边界仍然交给 MCP。stdio 子进程或 Streamable HTTP 端点在 `mcp.servers` 下声明，其工具显示为 `<server>/<tool>`。在 `self_hosted` 模式下，stdio（`command:`）服务器必须配置 `sandbox:`（`env`、`image` 或 `rootfs`）或显式设置 `unsafe_host: true`，否则校验会拒绝；在 `runtime.mode: hosted` 下 stdio MCP 完全禁用，仅允许 Streamable HTTP（`url:`）。HTTP 服务器接受 `token:`，可以是字面值、`${VAR}` 或 `cred:<service>`，要求智能体拥有 `net.http` 能力，并与 `http.request`、`tools.http` 受同一套 `net` ACL 约束。
 
 ## 3. 脚本包
 
@@ -77,10 +77,11 @@ function loop() {
 name: greeting
 version: "1"
 prelude_api: 2
-files: [greeting.ts]
+entry: index.ts
+files: [greeting.ts, index.ts]
 ```
 
-没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，自动推断 `entry`）共用同一套加载器，也支持相对导入（`// af-import: ./helper`）和 ES import 语法糖（`import { a } from './helper'`、`import type ...`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动一个包会重启可能导入它的会话。
+没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，省略 `entry:` 时自动推断入口）共用同一套加载器，支持相对导入（`// af-import: ./helper`）和 ES import 语法（`import { a } from './helper'`、`import type { ... } from './types'`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动包或多文件包中的任意文件，都会重启使用它的会话。
 
 ## 4. 哪些还得靠 Go
 
@@ -91,6 +92,17 @@ files: [greeting.ts]
 - 自定义 HTTP 集成走 `webhook` 渠道（同步或异步）；
 - 共享策略写成 TypeScript/JS 包；
 - 不想重新编译又要做审核，就用分类器提示词加标签策略，或挂一个 `safety.script_filters` 钩子。
+
+`safety.script_filters` 钩子运行在**没有**会话 prelude 的裸 QuickJS-NG ES VM 中（`session.*`、`llm.*`、`http.*`、`files.*` 均不可用），导出 `filter(input)` 函数并返回 `{ action, reason?, text? }`：
+
+```ts
+function filter(input: { text: string; direction: "ingress" | "egress" }) {
+  if (/secret-token/i.test(input.text)) {
+    return { action: "block", reason: "token leak" };
+  }
+  return { action: "pass" };
+}
+```
 
 ## 5. 租户管控
 
@@ -111,7 +123,7 @@ runtime:
 
 租户生命周期端点有 `GET /admin/api/usage`、`GET /admin/api/users/{id}/export`、`GET /admin/api/users/{id}/bundle`、`POST /admin/api/users/import` 和 `DELETE /admin/api/users/{id}?confirm=<id>`（或 `?confirm=true`）。删除会清掉资料、账号、令牌、凭据、媒体授权、用量、日志和文件元数据；记忆记录按各自存储的保留期处理，内容寻址的 blob 由文件 GC 回收。管理 API 仍然只有一个权限层级：操作员名字用于归属操作，但读和写并不分级。
 
-## 7. 部署前先测
+## 6. 部署前先测
 
 ```bash
 sandclave validate -config sandclave.yaml
@@ -119,7 +131,7 @@ sandclave loop check loops/support.ts
 sandclave loop test scenarios/refund.yaml
 ```
 
-场景本身就是数据：
+场景 YAML 声明了待测循环、模拟操作（`llm`、`tools`、`shell`、`http`）、入站 `messages` 以及断言（`expect_contains`、`expect_not_contains`、`expect_tools`）：
 
 ```yaml
 agent: support
@@ -127,13 +139,17 @@ loop: ../loops/support.ts
 llm:
   - match: refund
     text: "I can help with that."
+tools:
+  - name: http:crm_lookup
+    result: { tier: "pro" }
 messages:
   - from: alice
     text: "I need a refund"
 expect_contains: ["help"]
+expect_not_contains: ["error"]
 ```
 
-`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。完整的场景结构见 `internal/looptest`。
+`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景。完整的场景结构见 `internal/looptest`。
 
 ## 钩子与扩展点
 
@@ -161,4 +177,4 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 | 支持片段 `plugin:token_budget` | `token_budget(messages, budget)` | 循环，需要裁剪提示词时 |
 | `gateway.route` `plugin:per_chat` | `loop()` | 路由器（`gateway.route` 处理器，而非智能体会话循环） |
 
-> **本节以前写的是什么**：它列了 26 个钩子 —— `gateway.ingress`、`loop.before_turn`、`session.migrate`、`shell.before_exec`、`agent.start`、`core.on_reload` 等 —— 还写了类型、签名和默认值，并声称由核心分发。并不存在这样的分发器，定义这些名字的插件从未被调用过。其中两个还点到了内置实现（`shell.before_exec` 对应 `plugin:exec_policy`，`shell.teardown` 对应 `plugin:ttl`），它们被加载进每个会话状态却没有任何调用方；这两个现在都已删除。**本地 Shell 命令只受 `shell.exec` 能力约束，远程 SSH 会话只受 `net.ssh` 能力约束 —— 不存在命令策略过滤器。** 循环崩溃会重启，文件变更会热重载，这才是 `session.resume` 和 `core.on_reload` 当初想要的；需要在两者之间保留状态的循环，请用 `session.state.*`。
+> **说明**：只有 `safety.ingress`、`safety.egress` 和 `gateway.route` 由核心直接分发。本地 Shell 命令受 `shell.exec` 能力约束，远程 SSH 受 `net.ssh` 约束（不存在命令策略钩子）；需要在崩溃或热重载后保留的状态，请使用 `session.state.*`。

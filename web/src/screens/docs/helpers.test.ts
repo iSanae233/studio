@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bundledDocFiles, docOutline, docPages, headingID, readDoc, searchDocs } from '@/docs/library'
+import { assetSymbols, bundledDocFiles, DOC_ASSETS, docOutline, docPages, headingID, readAsset, readDoc, searchAssets, searchDocs } from '@/docs/library'
 import { docPath, sectionForMatch, splitMatch } from './helpers'
 
 describe('docPath', () => {
@@ -57,6 +57,46 @@ describe('splitMatch', () => {
     expect(splitMatch('The Runtime boots', 'runtime')).toEqual(['The ', 'Runtime', ' boots'])
     expect(splitMatch('nothing here', 'zzz')).toEqual(['nothing here', '', ''])
     expect(splitMatch('anything', ' ')).toEqual(['anything', '', ''])
+    expect(splitMatch('The Runtime boots', 'boots runtime')).toEqual(['The ', 'Runtime', ' boots'])
+  })
+})
+
+describe('h4 outline, multi-word search, and contract assets', () => {
+  it('includes h4 headings in docOutline and sectionForMatch', () => {
+    const src = ['## Top', '### Mid', '#### Deep `session`', 'needle-deep'].join('\n')
+    expect(docOutline(src).map((h) => [h.level, h.id])).toEqual([
+      [2, 'top'],
+      [3, 'mid'],
+      [4, 'deep-session'],
+    ])
+    expect(sectionForMatch(src, 'needle-deep')).toBe('deep-session')
+  })
+
+  it('supports multi-word searchDocs queries', () => {
+    const hits = searchDocs('cors_origins admin', 20)
+    expect(hits.some((h) => h.page.slug === 'configuration')).toBe(true)
+  })
+
+  it('searches bundled contract assets with 1-based line numbers', () => {
+    const tsHits = searchAssets('ShellPackagesOpts', 15)
+    expect(tsHits.some((r) => r.asset.path === 'ts/af.d.ts' && r.line > 0)).toBe(true)
+    const apiHits = searchAssets('/me/token/rotate', 15)
+    expect(apiHits.some((r) => r.asset.path === 'openapi/users.yaml' && r.line > 0)).toBe(true)
+  })
+
+  it('extracts symbols from ts/af.d.ts and endpoints/schemas from openapi/users.yaml', () => {
+    const tsAsset = DOC_ASSETS.find((a) => a.path === 'ts/af.d.ts')!
+    const tsSyms = assetSymbols(tsAsset, readAsset(tsAsset.path) ?? '')
+    const tsLabels = new Set(tsSyms.map((s) => s.label))
+    expect(tsLabels.has('session')).toBe(true)
+    expect(tsLabels.has('llm')).toBe(true)
+    expect(tsLabels.has('ShellJobOpts')).toBe(true)
+
+    const yamlAsset = DOC_ASSETS.find((a) => a.path === 'openapi/users.yaml')!
+    const yamlSyms = assetSymbols(yamlAsset, readAsset(yamlAsset.path) ?? '')
+    const yamlLabels = new Set(yamlSyms.map((s) => s.label))
+    expect(yamlLabels.has('/me/token/rotate')).toBe(true)
+    expect(yamlLabels.has('schema: Usage')).toBe(true)
   })
 })
 

@@ -10,7 +10,7 @@ import { Markdown } from '@/components/ui/Markdown'
 import { useScreenActions } from '@/lib/hooks'
 import { t, useLang } from '@/i18n'
 import { AssetViewer } from './docs/AssetViewer'
-import { Outline } from './docs/Outline'
+import { InlineOutline, Outline } from './docs/Outline'
 import { Sidebar } from './docs/Sidebar'
 import { docPath, findHeading, offsetIn, outlineElements } from './docs/helpers'
 
@@ -48,10 +48,14 @@ function Viewer({ pages }: { pages: DocPage[] }) {
   // put in the URL, so the URL change does not jump there a second time.
   const skipScroll = useRef(false)
 
-  const index = Math.max(0, pages.findIndex((p) => p.slug === params.slug))
+  const rawIndex = params.slug ? pages.findIndex((p) => p.slug === params.slug) : 0
+  const notFound = rawIndex < 0
+  const index = notFound ? 0 : rawIndex
   const page = pages[index]
   const anchor = search.get('h') ?? ''
   const assetPath = search.get('asset') ?? ''
+  const rawLine = Number(search.get('line'))
+  const assetLine = Number.isInteger(rawLine) && rawLine > 0 ? rawLine : undefined
   const overlayOpen = assetPath !== ''
   // The guide in the current language (English where it has no translation);
   // a translation's headings take the English ids, so anchors still resolve.
@@ -129,14 +133,17 @@ function Viewer({ pages }: { pages: DocPage[] }) {
     }
   }
 
-  const openAsset = (path: string) => {
+  const openAsset = (path: string, line?: number) => {
     const next = new URLSearchParams(search)
     next.set('asset', path)
+    if (line && line > 0) next.set('line', String(line))
+    else next.delete('line')
     setSearch(next)
   }
   const closeAsset = () => {
     const next = new URLSearchParams(search)
     next.delete('asset')
+    next.delete('line')
     setSearch(next, { replace: true })
   }
 
@@ -148,8 +155,8 @@ function Viewer({ pages }: { pages: DocPage[] }) {
     },
   })
 
-  const prev = index > 0 ? pages[index - 1] : undefined
-  const next = index < pages.length - 1 ? pages[index + 1] : undefined
+  const prev = !notFound && index > 0 ? pages[index - 1] : undefined
+  const next = !notFound && index < pages.length - 1 ? pages[index + 1] : undefined
 
   return (
     <div className="flex h-full min-h-0">
@@ -159,29 +166,42 @@ function Viewer({ pages }: { pages: DocPage[] }) {
         <div className="flex min-w-0 flex-1" inert={overlayOpen}>
           <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
             <article className="mx-auto w-full max-w-[860px] px-8 pb-16 pt-5">
-              <div className="mb-4 flex items-center gap-2">
-                <Chip tone="accent">{t(page.sectionKey)}</Chip>
-                <span className="min-w-0 truncate text-xs text-muted">{docTitle(page)}</span>
-              </div>
-              {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
-              {source === undefined ? (
-                <p className="text-sm text-muted">{t('docs.unreadable')}</p>
+              {notFound ? (
+                <EmptyState
+                  title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
+                  guidance={t('docs.pageNotFoundHint')}
+                  actionLabel={t('docs.backToOverview')}
+                  onAction={() => navigate(docPath(pages[0].slug))}
+                  className="min-h-[320px]"
+                />
               ) : (
-                <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
-              )}
-              {(prev || next) && (
-                <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
-                  {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
-                  {next ? <PagerLink page={next} dir="next" /> : <span />}
-                </nav>
+                <>
+                  <div className="mb-4 flex items-center gap-2">
+                    <Chip tone="accent">{t(page.sectionKey)}</Chip>
+                    <span className="min-w-0 truncate text-xs text-muted">{docTitle(page)}</span>
+                  </div>
+                  {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
+                  <InlineOutline outline={outline} active={active} onPick={pickHeading} />
+                  {source === undefined ? (
+                    <p className="text-sm text-muted">{t('docs.unreadable')}</p>
+                  ) : (
+                    <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
+                  )}
+                  {(prev || next) && (
+                    <nav className="mt-10 grid grid-cols-2 gap-3 border-t border-line pt-4" aria-label={t('docs.pager')}>
+                      {prev ? <PagerLink page={prev} dir="prev" /> : <span />}
+                      {next ? <PagerLink page={next} dir="next" /> : <span />}
+                    </nav>
+                  )}
+                </>
               )}
             </article>
           </div>
-          <Outline outline={outline} active={active} onPick={pickHeading} />
+          {!notFound && <Outline outline={outline} active={active} onPick={pickHeading} />}
         </div>
         {assetPath !== '' && (
           <div className="absolute inset-0 z-10 flex animate-fade-in flex-col bg-bg">
-            <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} onClose={closeAsset} />
+            <AssetViewer asset={DOC_ASSETS.find((a) => a.path === assetPath)} path={assetPath} line={assetLine} onClose={closeAsset} />
           </div>
         )}
       </div>

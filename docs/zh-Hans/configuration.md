@@ -115,7 +115,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `region` | string | "" | 给本实例所服务的区域命名：一个指标标签 `region`、`/admin/api/state` 里的一个字段，以及实例注册表的一部分。区域是一个独立的单元，而不是全局部署的分片 |
 | `log_plane.persistence` | string | "" | 仅追加平面的目录 —— 消息日志和逐次用量明细 —— 每个 UTC 日写一个 JSONL 文件。留空则两者都留在运行时存储里 |
 | `timezone_offset_hours` | float | 0 | cron 触发器按哪个 UTC 偏移匹配（例如 `8`、`-5.5`）；`every:` 不受影响 |
-| `cells.*` | object | — | 虚拟单元多租户（`enabled`、`persistence`、`shared_models`、`shared_shell_profiles`、`default_max_agents/channels/sessions/storage/memory/task_memory`、`default_daily_cpu_time_ms/bandwidth/tokens_cap`、`default_worker_labels`、`plan_worker_labels`、`max_demo_cells`、`demo_cell_ttl`） |
+| `cells.*` | object | — | 虚拟单元多租户（`enabled`、`persistence`、`telegram_webhook_prefix`、`shared_models`、`shared_shell_profiles`、`default_shell_profile`、`default_max_agents/channels/sessions/storage/memory/task_memory`、`default_daily_cpu_time_ms/memory_mb_min/bandwidth`、`default_worker_labels`、`plan_worker_labels`、`max_demo_cells`、`demo_cell_ttl`） |
 | `cells.telegram_manager.*` | object | — | 共享 Telegram 机器人管理器（`enabled`、`bot_token`、`mode: webhook \| polling`、`webhook_path`、`webhook_secret`） |
 
 > **打开身份层会重新划定一切的范围**：`identity.enabled` 不是一个装饰性开关。开启后，每个入站的 `from` 都会从渠道原生发送者改写为稳定的 `user:<identity>`。个人范围要往后才来：一旦某个账号关联到资料 —— 或在首次接触时认领一个，那只在 `runtime.identity.require_registration: false` 时发生 —— 引擎会在消息由核心掌管的 `provenance` 上盖 `user_uuid`（循环读的就是这个字段；它绝不会写进 payload，因为委派跳转会从脚本重建 payload），用户范围的各个子系统就按这个戳来解析。文件存储的范围随之从 `agent:<agent>` 变成 `user:<uuid>`，一轮的记忆从共享 service 层转到交互层，按用户的配额也有了可扣的账户。在关联之前，它完全不带个人范围：变的只有 `from`。循环里任何以 `from` 为键、或自己拼出范围的东西，都会跟着一起变。
@@ -219,7 +219,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 ### 用户 API
 
-引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 `openapi/users.yaml`。
+引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 [openapi/users.yaml](openapi/users.yaml)。
 
 - **注册** —— `POST /v1/users/register` 创建资料，并*只返回一次*它的 API 令牌。`runtime.users.registration: invite` 改为仅限邀请，邀请码由操作员从管理 API 发放（`POST /admin/api/users/invites`）。
 - **渠道关联** —— `POST /v1/users/me/links` 返回一个一次性验证码；用户*从要关联的那个账号*发送 `/link <code>`，引擎在那条消息到达时完成关联。只有资料所有者能看到验证码，只有账号所有者能从该账号发出，所以单靠任何一半都关联不了什么。带验证码的消息永远不会进到循环。平台会验证发送者身份的渠道（`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`）记为已验证，声称身份渠道（`onebot11`、`onebot12`、`email`）同样可通过 `/link <code>` 关联；仅 `webhook` 和 `github` 不可关联。
@@ -356,9 +356,13 @@ models:
     model: claude-sonnet-5
     api_key: ${ANTHROPIC_API_KEY}
     base_url: ~                # 覆盖端点主机
-    timeout: 30s
+    timeout: 60s
     retry: 2
     max_tokens: 4096
+    max_tokens_cap: 0          # 可选的单次 max_tokens 硬上限
+    stream: true               # 设为 false 强制使用非流式传输
+    key_source: config         # config | user
+    credential: ""             # key_source: user 时的凭据服务名
     thinking: medium         # off | low | medium | high | xhigh | max；留空 = 提供商默认值
     server_tools: []           # 提供商原生的服务器端工具
 ```
@@ -517,9 +521,9 @@ safety:
         harassment: review
         prompt_injection: block
       timeout: 2s
-      on_error: block                    # block | pass | redirect:<model>
-      on_saturated: block                # block | pass | redirect:<model>
-      on_budget_exhausted: block         # block | pass | redirect:<model>
+      on_error: block                    # block | pass
+      on_saturated: block                # block | pass
+      on_budget_exhausted: block         # block | pass
       max_tokens: 64
       max_input_chars: 8000
       max_concurrency: 8
@@ -536,7 +540,7 @@ profiles:
 
 模型只返回标签和分数；运行时套用 `categories` 和 `threshold`，所以模型输出无法自己决定动作（`allow`、`review`、`block` 或 `redirect:<model>`）。必须有一个 `safe: allow`（或其他 `allow` 标签）。分类器模型必须用引擎密钥（`key_source: config`，默认值）；`key_source: user` 的模型会在启动时被拒绝，否则一个没有密钥的用户就能关掉审核。调用模型时不带工具，也不带服务端工具。
 
-失败遵循明确策略而不是静默放行：`on_error`（提供商错误、输出无效、超时）、`on_saturated`（并发上限满）、`on_budget_exhausted`（专用审核预算耗尽）。三者均支持 `block`（默认）、`pass` 或 `redirect:<model>`。设 `mode: shadow` 可以只记录判定而不执行；模型调用仍会发生（延迟也仍在），只是动作被抑制。`sources` 使用规范化词汇 `channel`、`agent`、`scheduler`、`system`（渠道驱动内部盖章 `user`，计时器盖章 `timer`）。
+失败遵循明确策略而不是静默放行：`on_error`（提供商错误、输出无效、超时）、`on_saturated`（并发上限满）、`on_budget_exhausted`（专用审核预算耗尽）。三者均支持 `block`（默认）或 `pass`（`redirect:<model>` 仅在 `categories.*` 下有效）。设 `mode: shadow` 可以只记录判定而不执行；模型调用仍会发生（延迟也仍在），只是动作被抑制。`sources` 使用规范化词汇 `channel`、`agent`、`scheduler`、`system`（渠道驱动内部盖章 `user`，计时器盖章 `timer`）。
 
 入站拦截会跳过本轮：循环根本看不到消息，配了 `refusal` 就发出它。出站拦截会压制回复，配了 `fallback` 就发出它。拒绝和兜底每个会话每 30 秒最多一次，免得被拦消息的洪峰变成出站洪峰。分类器开销记录在合成的 `__moderation_<name>` 台账桶下，所以既不消耗智能体的 `tokens_per_day` 预算，也不消耗用户的 LLM 配额。没有 `safety:` 的派生方案继承发起会话的过滤链；要在 `profiles.agent.*` 上设 `safety:` 才能给子会话不同的方案。
 
@@ -704,7 +708,7 @@ profiles:
 
 **QQ 机器人**（`type: qq`）细节：
 
-- **场景与 intents。** `c2c`（与机器人的私聊）和 `group`（QQ 群里的 @ 机器人）共用 `GROUP_AND_C2C_EVENT` intent；`guild`（频道里的 @）用 `PUBLIC_GUILD_MESSAGES`；`dm`（频道私信）用 `DIRECT_MESSAGE`，这个需要向平台申请开通，所以不在默认集合里。
+- **场景与 intents。** `c2c`（与机器人的私聊）和 `group`（QQ 群里的 @ 机器人；`group_all` 接收群内全部消息）共用 `GROUP_AND_C2C_EVENT` intent；`guild`（频道里的 @）用 `PUBLIC_GUILD_MESSAGES`；`dm`（频道私信）用 `DIRECT_MESSAGE`，这个需要向平台申请开通，所以不在默认集合里。
 - **会话。** 每条消息的回复目标，以及对路由器而言的 `payload.chat_id`，是 `c2c:<user_openid>`、`group:<group_openid>`、`guild:<channel_id>` 或 `dm:<guild_id>`，所以一个群或频道就是一个对话，每个私聊各自独立。发送者是 `user:qq:<openid>`（群里是 `member_openid`，频道里是作者 id）；payload 还带场景、消息 ID、事件 ID、`union_openid` 以及平台发来的昵称。QQ 会验证发送者身份，所以身份层把它们视为已验证、可关联。
 - **回复。** 在平台的被动回复窗口内（私聊 60 分钟，群和频道 5 分钟），回复会引用最新的入站消息，带 `msg_id` 和递增的 `msg_seq`，私聊每条消息最多 4 条回复，群 5 条。超出窗口，或平台答复窗口已关闭时，回复改为主动消息发出，平台会限流，用户也可以关掉。长文本按最多 1800 个字符分块。
 - **Markdown。** 开 `markdown: true` 时，私聊和群里的文本回复以 markdown 消息发出（`msg_type: 2`），在回复窗口内仍是被动的；频道和私信保持纯文本。Markdown 是平台按机器人开通的能力。若平台拒绝 markdown 消息，同样的文本会改以纯文本重发，并暂停 markdown 十分钟，所以机器人没有这项能力时也不会丢内容。被分块切断的围栏代码块会在一个块末尾关闭，并在下一个块开头重新打开。
@@ -732,7 +736,7 @@ gateway:
 #       allow: [image/*, application/pdf]
     - type: github
       path: /webhook/github/9f2c.../
-      secret: ${GITHUB_WEBHOOK_SECRET}   # HMAC 密钥；留空则跳过校验（仅限开发）
+      secret: ${GITHUB_WEBHOOK_SECRET}   # 必填 HMAC 密钥（不可为空）
       agent: bot
     - type: telegram
       token: ${TG_TOKEN}
@@ -750,9 +754,21 @@ gateway:
       secret: ${QQ_BOT_SECRET}       # AppSecret
       mode: websocket                # websocket（默认）| webhook
 #     path: /webhook/qq/qq/          # 仅限 webhook 模式（这是默认值）
-#     scenes: [c2c, group, guild]    # c2c | group | guild | dm（默认 c2c、group、guild）
+#     scenes: [c2c, group, guild]    # c2c | group | group_all | guild | dm（默认 c2c、group、guild）
 #     api_base: https://api.bot.qq.com   # 默认值
 #     markdown: true                 # 私聊和群中使用 markdown 回复
+#   - type: email
+#     name: mail
+#     agent: bot
+#     mode: idle                     # idle | polling
+#     imap_host: imap.example.com
+#     smtp_host: smtp.example.com
+#     username: ${MAIL_USER}
+#     password: ${MAIL_PASS}
+#   - type: discord                  # token、public_key、mode: gateway | interactions
+#   - type: slack                    # token、app_token (socket) | secret (events)
+#   - type: feishu                   # app_id、secret、token、encrypt_key
+#   - type: wecom                    # corp_id、agent_id、secret、token、encrypt_key
 #   - type: onebot11
 #     name: ob11
 #     agent: bot
@@ -939,8 +955,8 @@ pricing:
   models:
     default: { input_usd: 3.0, cached_input_usd: 0.3, output_usd: 15.0 } # 每百万 Token
   worker_cpu_sec_usd: 0.00002
-  worker_memory_mb_min_usd: 0.000001
-  sandbox_bandwidth_gb_usd: 0.09
+  worker_memory_mb_min_usd: 0.000001 # 预留字段（尚未接入成本估算）
+  sandbox_bandwidth_gb_usd: 0.09     # 预留字段（尚未接入成本估算）
 ```
 
 ### `observability.tracing` —— OTLP 与 Langfuse 导出
@@ -1084,6 +1100,8 @@ plugins:
     - agent.request
   enforce_capabilities: true    # 默认值；仅当 runtime.mode 为 self_hosted 时允许 false
 ```
+
+> **注意**：当省略 `allow_capabilities` 时，内置默认上限会故意省去 `net.search` 和 `net.browser` —— 若智能体需要网页搜索或浏览器自动化，请在此显式列出。
 
 `plugins.dir` 也会**按名字覆写内置实现**：文件 `<dir>/<name>.ts`（或 `.js`，例如 `./plugins/recency.ts`）会在所有地方替换同名内置实现 —— 循环/路由引用（`loop: plugin:recency`，包括热重载监听路径）以及加载进每个会话的支持片段。覆写文件受监听：被覆写的支持片段在每次会话启动时重读（第一次以及每次重载重启），编辑它会重启所有活跃会话，所以无需重启进程即可生效。未被覆写的片段是内嵌的，没有文件可改。
 

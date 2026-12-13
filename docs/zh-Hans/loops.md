@@ -46,7 +46,7 @@ agents:
     loop: ./loops/echo.ts
 ```
 
-启动运行时并给它发一条消息（示例配置带一个 webhook 渠道）：
+让智能体指向这个文件并启用 webhook 渠道（注意 `sandclave.example.yaml` 默认以 `channels: []` 开头）：
 
 ```bash
 ./sandclave run -config sandclave.yaml
@@ -100,8 +100,8 @@ return json.decode(resp);
 | 事件 | 结果 |
 |---|---|
 | `session.inbox()` | 挂起，直到有消息到达 |
-| `session.send` / `reply` / `send_delta` / `push` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `http.*` / `search.*` / `browser.*` / `files.*` / `mail.*` / `agent.*` | 跨 Go 桥让出，拿到结果后恢复 |
-| `log.*`、`agent.info`、`agent.config`、`tools.list`、`os.env`、`search.engines`、`openai.request`、`json.*` | 快速的宿主调用，不需要卸载到工作池 |
+| `session.send` / `reply` / `send_delta` / `push` / `push_user` / `session.state.*` / `llm.*` / `tools.run` / `store.*` / `shell.*` / `ssh.*` / `http.request` / `search.web` / `browser.*` / `files.*` / `mail.*` / `user.*` / `credential.get` / `scheduler.*` / `agent.{send,request,reply,list,spawn}` | 跨 Go 桥让出，拿到结果后恢复 |
+| `session.exit`、`session.skip`、`log.*`、`time.sleep`、`agent.info`、`agent.config`、`tools.list`、`os.env`、`search.engines`、`openai.request`、`runtime.triggers`、`json.*`、`os.{time,date}` | 内联或纯 JS 调用，不需要卸载到工作池 |
 | `loop()` 返回 | 循环**立刻重启**（跑完的循环不等于退出的会话） |
 | 未捕获的 JS 错误逃出 `loop()` | 循环崩溃并按指数退避（`1s` 到 `60s`）重启；60 秒内崩溃 5 次则暂停 60s 冷却（或等待热重载） |
 | `session.exit()` | 会话结束；VM 被销毁；计时器和请求被回收 |
@@ -241,8 +241,8 @@ memory.write({
   reply: reply.text,
 });
 
-// 一条事实：路由到 "facts" 存储区。
-memory.write({ type: "fact", key: "name:" + msg.from, value: { text: "..." } });
+// 一条事实：路由到 "facts" 存储区（顶层 `text` 会触发自动嵌入）。
+memory.write({ type: "fact", key: "name:" + msg.from, text: "..." });
 
 // 显式指定目标时会绕过路由表。
 memory.write({ targets: [{ store: "dialogue", key: "custom:" + msg.id, value: "..." }] });
@@ -367,8 +367,8 @@ agent.info() -> {
   name, session_id, address, model, instructions,
   history_budget,
   memory: { stores: { [name]: { backend, table, features, locality } },
-            recall, embed_model, rerank_model, oversample },
-  shell, skills, capabilities,
+            write, recall, embed_model, rerank_model, oversample },
+  shell, ssh, skills, capabilities,
   agent_model, instructions_append, ...          // 按用户的覆盖项
 }
 agent.config() -> {
@@ -525,7 +525,7 @@ http.post(url, body, opts?)
 // }
 ```
 
-任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 让大响应体不进入 JS，并返回 `saved: { name, handle, size }`。私有、回环、链路本地和保留地址在拨号器里就被拒绝。需要 `net.http`（它同时门控 `os.env`；`os.env` 未设置时返回 `""`，托管/cell 模式下会报错）。
+任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。需要 `net.http`（它同时门控 `os.env`；`os.env` 未设置时返回 `""`，托管/cell 模式下会报错）。
 
 声明式的 `tools.http` 条目也会以 `http:<name>` 注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
 
@@ -625,7 +625,7 @@ search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
 ```ts
 browser.open(opts?) -> { id, url }
 browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector) / browser.fill(id, selector, value) / browser.type(id, selector, text)
+browser.click(id, selector, opts?) / browser.fill(id, selector, value, opts?) / browser.type(id, selector, text, opts?)
 browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
 browser.content(id, opts?) -> { html, text, url, title }
 browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
@@ -637,11 +637,11 @@ browser.close(id) -> { ok }
 
 ## 7. 模式
 
-下面每个模式都给出了核心循环代码。想看成套的部署组合 —— 带 FTS5 或向量记忆的 QQ 与 Telegram 群机器人 —— 见 [`examples/`](https://github.com/sandclave/studio/tree/main/examples) 里的场景。
+下面每个模式都给出了核心循环代码。想看成套的部署组合 —— 带 FTS5 或向量记忆的 QQ 与 Telegram 群机器人 —— 见 [`examples/qq-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-fts)、[`examples/qq-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/qq-group-bot-vec)、[`examples/telegram-group-bot-fts`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-fts) 和 [`examples/telegram-group-bot-vec`](https://github.com/sandclave/studio/tree/main/examples/telegram-group-bot-vec)。
 
 ### 7.1 请求/响应
 
-`echo.ts` —— 最小的循环。
+最小的循环从 `session.inbox()` 读取消息，并用 `session.send()` 回复：
 
 ```ts
 // af-prelude-version: 2
@@ -655,7 +655,7 @@ function loop() {
 
 ### 7.2 带记忆的对话智能体
 
-`chat.ts` 召回最近的轮次、组装提示词、裁到历史预算、回复，并记录本轮。
+召回最近的轮次、组装提示词、裁到 `history_budget`、回复，并记录本轮：
 
 ```ts
 const info = agent.info();
@@ -681,35 +681,131 @@ memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
 
 ### 7.3 流式
 
-`stream.ts` —— 用 `for (const delta of llm.stream(messages, opts))` 迭代；提前跳出会触发 `return()` 自动关闭流（也可以手动调 `.close()`）。记住：只产出文本增量字符串。
+用 `for ... of` 迭代 `llm.stream(messages, opts)`，并用 `session.send_delta()` 推送增量。提前跳出会触发 `return()` 自动关闭流（也可以手动调 `iter.close()`）。记住：`llm.stream` 只产出文本增量字符串 —— 需要 `usage` 或 `tool_calls` 时请用 `llm.chat`。
+
+```ts
+let full = "";
+for (const delta of llm.stream(messages, { model: agent.info().model })) {
+  full += delta;
+  session.send_delta(delta);
+}
+session.send(full);
+```
 
 ### 7.4 多轮工具循环
 
-`tool_loop.ts` —— 完整形态：
+完整形态：
 
 1. 带上 `tools: tools.list()` 发送用户轮次；
-2. 回复里有 `tool_calls`，就追加 **assistant** 轮（包括它的工具调用和思考块）；
+2. 回复里有 `tool_calls`，就追加 **assistant** 轮（包括它的工具调用和 `thinking_blocks`）；
 3. 逐个执行，追加带 `tool_call_id` 的 `role: "tool"` 轮；
 4. 再问一次 —— 并且继续循环，因为模型可能再要一个工具；
 5. 在最终的文本回复或轮数上限处停下。
+
+```ts
+const available = tools.list();
+for (let round = 0; round < 6; round++) {
+  const reply = llm.chat(messages, { tools: available, tool_choice: "auto" });
+  if (!reply.tool_calls || reply.tool_calls.length === 0) {
+    session.send(reply.text || "");
+    break;
+  }
+  messages.push({
+    role: "assistant",
+    content: reply.text || "",
+    tool_calls: reply.tool_calls,
+    thinking_blocks: reply.thinking_blocks,
+  });
+  for (const call of reply.tool_calls) {
+    const args = typeof call.arguments === "string"
+      ? json.decode(call.arguments)
+      : (call.arguments || {});
+    const res = tools.run(call.name, args);
+    messages.push({
+      role: "tool",
+      tool_call_id: call.id,
+      content: json.encode(res),
+    });
+  }
+}
+```
 
 只跑工具却从不把结果送回去、或者从不追问的循环，会得到一个看起来无视工具的模型。
 
 ### 7.5 在 TypeScript/JS 里声明工具
 
-在顶层用 `tool.def`（见 API 参考）。处理器在会话 VM 上跑，可以调用任何操作；抛出的错误变成 `{ ok: false, error: ... }`。
+在顶层、`loop()` 之前用 `tool.def`。处理器在会话 VM 上跑，可以调用任何操作；抛出的错误变成 `{ ok: false, error: ... }`：
+
+```ts
+// af-prelude-version: 2
+tool.def({
+  name: "script:word_count",
+  description: "Count words in a string.",
+  params: {
+    type: "object",
+    properties: { text: { type: "string" } },
+    required: ["text"],
+  },
+  handler: (args) => {
+    const words = String(args.text || "").trim().split(/\s+/).filter(Boolean);
+    return { ok: true, count: words.length };
+  },
+});
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    session.send(String(tools.run("script:word_count", { text: msg.text || "" }).count));
+  }
+}
+```
 
 ### 7.6 计时器与周期任务
 
-`scheduled.ts` 幂等地注册计时器，并用 `payload.timer_id` 区分它们。计时器轮次没有渠道；不要在里面 `session.send`。
+借助 `session.state` 幂等地注册计时器，避免热重载产生重复，并用 `payload.timer_id` 区分它们。计时器轮次没有渠道；请用 `session.push` / `session.push_user` 代替 `session.send`：
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  const prev = session.state.get("heartbeat_timer_id");
+  if (typeof prev === "string" && prev) scheduler.cancel(prev);
+  const t = scheduler.every(300);
+  session.state.set("heartbeat_timer_id", t.id);
+
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "timer" && msg.payload?.timer_id === t.id) {
+      log.info("heartbeat tick");
+    } else if (msg.type === "user") {
+      session.send("ok");
+    }
+  }
+}
+```
 
 ### 7.7 常驻智能体
 
-`daemon.ts` 处理 `persistent: true` 智能体启动时收到的合成 `boot` 消息，然后服务用户消息和自己的计时器触发。常驻智能体就是一个会话；在集群里恰好由一个实例拥有它。
+`persistent: true` 智能体启动时会收到一条合成 `boot` 消息，之后继续处理用户消息和自己的计时器触发。常驻智能体就是一个会话；在集群里恰好由一个实例拥有它：
+
+```ts
+// af-prelude-version: 2
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type === "boot") {
+      log.info("daemon booted");
+      continue;
+    }
+    if (msg.type === "user") {
+      session.send("daemon active: " + (msg.text || ""));
+    }
+  }
+}
+```
 
 ### 7.8 多智能体委派
 
-`delegate.ts` 从 `profiles.agent` 模板派生一个子会话，并等待请求/回复：
+从 `profiles.agent` 模板派生一个子会话，并等待请求/回复：
 
 ```ts
 const child = agent.spawn("researcher");
@@ -731,7 +827,17 @@ if (msg.type === "agent") {
 
 ### 7.9 文件与快照
 
-`files.ts` 写一条笔记、列出项目、提交一个快照。要恢复某棵树用 `files.checkout`，要在工作树上跑命令用 `shell.run("make", { project: "..." })`。
+写入文件、查看项目树、提交快照，或用 `shell.run` 在工作树上运行命令：
+
+```ts
+files.put("notes", "inbox/1.md", msg.text || "");
+const tree = files.list("notes", "inbox/");
+const snap = files.commit("notes", { ref: "main", message: "note " + msg.id });
+const res = shell.run("wc -l inbox/1.md", { project: "notes" });
+session.send(`saved ${tree.entries.length} files (${snap.commit.id}): ${res.stdout.trim()}`);
+```
+
+使用 `files.checkout("notes", "main")` 可以按引用或提交 ID 恢复项目树。
 
 ### 7.10 带存储凭据的 HTTP
 
@@ -751,7 +857,7 @@ if (r.status === 200) {
 }
 ```
 
-大响应体可以加 `save_to: "response.json"`，再用 `files.scratch.read` 读。目标受地址防护约束，除非部署用 `net.http.allow_private` 退出。
+大响应体可以加 `save_to: "response.json"`，再用 `files.scratch.read` 读。目标受地址防护约束，除非由部署的 `net` ACL（`net:` / `profiles.net`）放行。
 
 ### 7.11 邮件
 
@@ -849,8 +955,8 @@ const reply = llm.chat(messages, { model: info.model });
 ### 在 Studio 里
 
 1. 启动运行时并连接 Studio（`runtime.studio.enabled`，默认开启）。
-2. 在**项目工作台**里编辑循环（并在**构建器**里配置智能体设置与指令），按 **校验** —— 它会检查 prelude 指令、剥掉 TypeScript 注解、编译代码块，并校验智能体定义。
-3. **应用** 后打开演练场。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误。
+2. 在**项目**页的**编辑器**标签中编辑循环、在**智能体**标签中配置设置与指令，并在**拓扑**标签中查看实时控制流图；点击 **校验** 检查 prelude 指令、剥离 TypeScript 注解、编译代码块并校验智能体定义。
+3. **应用** 后打开**演练场**（含**对话**与**流程**、**追踪**、**回放与评估**以及**对比**标签）。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误。
 4. 设置 `runtime.studio.trace_payloads: true` 可以把提示词和回复文本捕获进追踪（默认关闭）。
 
 ### 从终端
@@ -890,7 +996,7 @@ const reply = llm.chat(messages, { model: info.model });
 - **能力是被强制执行的，不是建议。** 被收回的操作会抛出点名能力的拒绝；`files`、`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` 要显式声明。
 - **钩子。** 引擎只直接分发 `safety.script_filters`、`safety.ingress`、`safety.egress` 和 `gateway.route`；会话 VM 里其他一切都是全局约定，由 prelude 或你的循环按名字调用（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
 - **`scheduler.cron` 是个子集。** 日/月/星期的排期请用 `every`/`after` 或引擎触发器。
-- **`http.request` 在拨号器里拒绝私有目的地**（包括重定向跳转），除非部署设了 `net.http.allow_private`。
+- **`http.request` 在拨号器里拒绝私有目的地**（包括重定向跳转），除非由 `net` ACL 规则（`net:` / `profiles.net`）放行。
 
 ---
 

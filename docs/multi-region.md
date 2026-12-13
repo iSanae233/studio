@@ -81,7 +81,14 @@ The pattern is a front-door router or per-cell bot credentials:
 2. It resolves the sender to a region (the same mapping as above).
 3. It forwards the message to that cell's `webhook` channel (or routes directly when each cell holds its own bot token).
 
-Channels that are stateless per request (`webhook`, `github`) can be load-balanced to the user's cell directly; channels with a single external receiver (Telegram, most chat SDKs) go through the front door or use per-region bot credentials.
+Channels that are stateless per request (`webhook`, `github`) can be load-balanced to the user's cell directly; channels with a single external receiver (Telegram, most chat SDKs) go through the front door or use per-region bot credentials:
+
+```bash
+# Front door forwards an update to the user's home cell webhook:
+curl -X POST https://eu-west.internal/webhook/telegram-proxy/ \
+  -H 'Content-Type: application/json' \
+  -d '{"from":"tg:12345","text":"hello"}'
+```
 
 ## Admin and billing
 
@@ -89,11 +96,7 @@ Admin APIs are per cell. Studio connects to one cell at a time;
 Studio's connection profiles keep one entry per cell, so switching regions is
 the account switcher in the command bar rather than re-entering a token.
 
-Billing fans out: call `/admin/api/usage` on every cell (which includes tokens,
-sandbox CPU/memory/bandwidth, storage, and micro-USD costs) and sum the results.
-Usage is deliberately not replicated across cells — a cross-region aggregation
-would have to reconcile two ledgers, and the ledger is the thing quota
-decisions are made from.
+Billing fans out: call `GET /admin/api/usage` on every cell and sum the results (`tokens_input`, `tokens_output`, `tokens_cached`, `tokens_reasoning`, `calls`, `failed`, `billable_tokens`, `shell_cpu_ms`, `shell_memory_mb_s`, `shell_bandwidth_bytes`, `storage_bytes`, and `estimated_cost_micros`). Usage is deliberately not replicated across cells — a cross-region aggregation would have to reconcile two ledgers, and the ledger is the thing quota decisions are made from.
 
 ## Moving a user between regions
 
@@ -135,8 +138,7 @@ standing up a replacement cell, not by promoting a global primary:
    from the shared store; the `shutdown_grace` drain does not apply to a
    crashed cell, so peers in the old cell (if any survived) hand over at the
    session lease TTL.
-5. Recreate the identity-provider and bot credentials in the new cell. They
-   are environment/config, not data, and are the step most often missed.
+5. Recreate the identity-provider, bot credentials, and cryptographic keys in the new cell (`CREDENTIALS_MASTER_KEY` so encrypted user credentials decrypt, `runtime.sandbox.signing_key` for remote workers, plus `ADMIN_TOKEN` / operator tokens), re-point `sandclave worker` nodes at the new cell URL, and verify connectivity with `sandclave doctor -online` before shifting traffic.
 
 A user move between cells is the same bundle mechanism at a smaller scale. A
 whole-region move is a database promotion plus a bundle for any users whose
