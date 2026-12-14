@@ -187,6 +187,7 @@ memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
 memory.write({ type: "fact", key: "name:" + msg.from, text: "Their name is Ada." });
 
 // Explicit targets: any store, any key, an optional ttl in seconds.
+// MemoryRecord also accepts top-level ts?, ttl?, and attachments?: MediaPart[].
 memory.write({ targets: [
   { store: "notes", key: "todo:" + msg.id, value: { text: msg.text }, ttl: 3600 },
 ] });
@@ -197,7 +198,7 @@ agent whose profile has no `dialogue` store is dropped, not an error.
 
 ### Recalling
 
-`memory.recall` returns a list of `{ key, value, meta }`.
+`memory.recall(query?, opts?)` returns a list of `{ key, value, meta? }` (where `plugin:semantic` populates `meta.rerank_score` when reranking is active). Optional `opts` accepts `{ model?: string, rerank_model?: string }`. Note that `plugin:recency` expects `kind: "time"` (not `"time_range"`) to forward `from` and `to`.
 
 ```ts
 // plugin:recency
@@ -208,7 +209,7 @@ memory.recall({ kind: "time", store: "dialogue",
                 from: "2026-11-01T00:00:00Z", to: "2026-11-02T00:00:00Z" });
 
 // plugin:semantic
-memory.recall({ text: msg.text, k: 5 }); // semantic, else dialogue
+memory.recall({ text: msg.text, k: 5 }, { rerank_model: "rerank" }); // semantic, else dialogue
 ```
 
 Without a `store`, recency reads `dialogue`, so name the store for a text
@@ -216,8 +217,7 @@ search on `facts`. Time bounds are RFC3339 strings.
 
 ### Raw tables
 
-`store.put`, `store.get`, `store.query` and `store.delete` work on a store by
-name with no routing or embedding. They are covered in [Script loops](loops.md#raw-stores).
+`store.put`, `store.get`, `store.query`, `store.delete`, and `store.scopes` (maintenance-only) work on a store by name with no routing or embedding. They are covered in [Script loops](loops.md#raw-stores).
 
 ## Isolation
 

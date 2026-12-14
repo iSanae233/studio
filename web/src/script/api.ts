@@ -116,7 +116,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'http.get', signature: 'http.get(url, opts?): HTTPResponse', summary: 'HTTP GET helper.', capability: 'net.http', kind: 'function', insert: 'get(${1:url})', yields: true },
   { path: 'http.post', signature: 'http.post(url, body, opts?): HTTPResponse', summary: 'HTTP POST helper.', capability: 'net.http', kind: 'function', insert: 'post(${1:url}, ${2:body})', yields: true },
   { path: 'os', signature: 'os', summary: 'UTC clock and allow-listed environment access.', kind: 'table' },
-  { path: 'os.env', signature: 'os.env(name): string', summary: 'Read an engine environment variable; "" when unset.', capability: 'net.http', kind: 'function', insert: 'env(${1:name})', yields: true },
+  { path: 'os.env', signature: 'os.env(name): string', summary: 'Read an allow-listed host environment variable; "" when unset (disabled in hosted/cell mode).', capability: 'os.env', kind: 'function', insert: 'env(${1:name})', yields: true },
   { path: 'os.time', signature: 'os.time(): number', summary: 'Current UTC Unix seconds.', kind: 'function', insert: 'time()' },
   { path: 'os.date', signature: 'os.date(format?, ts?): OSDateFields | string', summary: 'UTC date components or formatted timestamp.', kind: 'function', insert: 'date(${1:format}, ${2:ts})' },
 
@@ -155,7 +155,7 @@ export const preludeEntries: readonly ApiEntry[] = [
   { path: 'files.delete', signature: 'files.delete(project, path): { ok }', summary: 'Delete a file.', capability: 'files', kind: 'function', insert: 'delete(${1:project}, ${2:path})', yields: true },
   { path: 'files.projects', signature: 'files.projects(): string[]', summary: 'List caller projects.', capability: 'files', kind: 'function', insert: 'projects()', yields: true },
   { path: 'files.commit', signature: 'files.commit(project, opts?): FileCommitResult', summary: 'Snapshot project files; opts: ref, message.', capability: 'files', kind: 'function', insert: 'commit(${1:project})', yields: true },
-  { path: 'files.checkout', signature: 'files.checkout(project, ref): FileCheckoutResult', summary: 'Restore a ref or commit id.', capability: 'files', kind: 'function', insert: 'checkout(${1:project}, ${2:ref})', yields: true },
+  { path: 'files.checkout', signature: 'files.checkout(project, ref): FileCheckoutResult', summary: 'Read-only resolution of a ref or commit id to a FileManifest.', capability: 'files', kind: 'function', insert: 'checkout(${1:project}, ${2:ref})', yields: true },
   { path: 'files.scratch', signature: 'files.scratch', summary: 'Scratch files shared with HTTP save_to and media handles.', kind: 'table' },
   { path: 'files.scratch.put', signature: 'files.scratch.put(name, content, opts?): { ok, entry }', summary: 'Write a scratch file.', capability: 'files', kind: 'function', insert: 'put(${1:name}, ${2:text})', yields: true },
   { path: 'files.scratch.meta', signature: 'files.scratch.meta(name): { ok, entry }', summary: 'Read scratch file handle and metadata without loading contents into the VM.', capability: 'files', kind: 'function', insert: 'meta(${1:name})', yields: true },

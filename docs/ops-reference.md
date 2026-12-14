@@ -11,7 +11,7 @@ See [Types reference & examples](types-reference.md) for every interface and typ
 - **Signature**: `session.inbox(): Message` — [Message](types-reference.md#message)
 - **Capability**: none · **Execution**: inline (parks session)
 
-Parks the session until the next inbound message arrives in the mailbox, closing any previous turn. Never call `session.inbox()` at chunk top level; call it inside `loop()`.
+Parks the session until the next inbound message arrives in the mailbox, closing any previous turn. Never call `session.inbox()` at chunk top level; call it inside `loop()`. Returns `Message` (`id`, `type`, `from`, `to?`, `text?`, `channel?`, `reply_to?`, `origin_owner?`, `payload?`, `attachments?`, `provenance?`, `ts?`), where `msg.payload` carries type/channel metadata (`timer_id` for `timer`, `SandboxJob` for `shell.result`, `openai.chat` metadata, or channel fields).
 
 ```ts
 // af-prelude-version: 2
@@ -149,7 +149,7 @@ function stopOnCommand(msg: Message): void {
 - **Signature**: `session.state.set(key: string, value: unknown): boolean`
 - **Capability**: `session.state` · **Execution**: blocking
 
-Persists a JSON-encodable value under `key` for this session (keys up to 128 chars of `[A-Za-z0-9._:-]`, values up to 64 KiB, max 256 keys per session). Survives unload, hot reload, and regional failover.
+Persists a JSON-encodable value under `key` for this session (keys up to 128 chars of `[A-Za-z0-9._:-]`, values up to 64 KiB, max 256 keys per session; `null` and `undefined` values are rejected). Survives unload, hot reload, and regional failover.
 
 ```ts
 // af-prelude-version: 2
@@ -286,7 +286,7 @@ function backoffAttempt(attempt: number): void {
 - **Signature**: `agent.info(): AgentInfo` — [AgentInfo](types-reference.md#agentinfo)
 - **Capability**: none · **Execution**: inline
 
-Returns the running agent's effective identity, session ID, address, active model (including per-user overrides), instructions, memory stores, and capabilities.
+Returns the running agent's effective `AgentInfo` (`name`, `session_id`, `address`, `model`, `agent_model?`, `instructions`, `instructions_append?`, `history_budget`, `memory`, `shell`, `ssh`, `skills`, `capabilities`), reflecting per-user and turn-level overrides. See [AgentInfo](types-reference.md#agentinfo) for `memory`, `shell`, and `ssh` subfields.
 
 ```ts
 // af-prelude-version: 2
@@ -301,7 +301,7 @@ function describeSelf(): string {
 - **Signature**: `agent.config(): AgentConfig` — [AgentConfig](types-reference.md#agentconfig)
 - **Capability**: none · **Execution**: inline
 
-Returns deployment configuration for the agent with secrets masked as `{ env }` or `{ cred }` markers.
+Returns deployment configuration as `AgentConfig` (`name`, `model`, `instructions_path`, `instructions_prompt?`, `prompts`, `extras`, `goal?`) with secrets masked as `{ env }` or `{ cred }` markers. `extras.goal` is hoisted to `goal`, and `instructions_path` is empty when `instructions_prompt` is used.
 
 ```ts
 // af-prelude-version: 2
@@ -493,10 +493,10 @@ function streamToUser(messages: ChatMessage[]): string {
 
 ### `llm.forward`
 
-- **Signature**: `llm.forward(opts?: LLMForwardOpts): ChatResponse` — [LLMForwardOpts](types-reference.md#llmforwardopts), [ChatResponse](types-reference.md#chatresponse)
+- **Signature**: `llm.forward(opts?: LLMForwardOpts): ChatResponse` — [LLMForwardOpts](types-reference.md#llmforwardopts), [LLMForwardParams](types-reference.md#llmforwardparams), [ChatResponse](types-reference.md#chatresponse)
 - **Capability**: `llm.chat` · **Execution**: blocking
 
-Forwards the current OpenAI-compatible channel request on the metered path. Note that sampling parameters for `llm.forward` MUST be nested under `opts.params` (`LLMForwardParams`), unlike `llm.chat` where they sit at top level.
+Forwards the current OpenAI-compatible channel request on the metered path (`opts.messages` replaces client messages, while `opts.tools` appends to client tools). Sampling parameters MUST be nested under `opts.params` (`LLMForwardParams`), unlike `llm.chat` where they sit at top level.
 
 ```ts
 // af-prelude-version: 2
@@ -541,10 +541,10 @@ function topCandidate(query: string, docs: string[]): string {
 
 ### `llm.decide`
 
-- **Signature**: `llm.decide(input: string | MediaPart | MediaPart[] | Record<string, unknown>, questions: Record<string, DecisionQuestion> | Array<DecisionQuestion & { name: string }>, opts?: LLMDecideOpts): DecisionResponse` — [DecisionQuestion](types-reference.md#decisionquestion), [LLMDecideOpts](types-reference.md#llmdecideopts), [DecisionResponse](types-reference.md#decisionresponse)
+- **Signature**: `llm.decide(input: string | MediaPart | MediaPart[] | Record<string, unknown>, questions: Record<string, DecisionQuestion> | Array<DecisionQuestion & { name: string }>, opts?: LLMDecideOpts): DecisionResponse` — [MediaPart](types-reference.md#mediapart), [DecisionQuestion](types-reference.md#decisionquestion), [LLMDecideOpts](types-reference.md#llmdecideopts), [DecisionResponse](types-reference.md#decisionresponse)
 - **Capability**: `llm.chat` · **Execution**: blocking
 
-Evaluates closed-set `boolean`, `choice`, or `score` questions against an input and returns calibrated probabilities and answers.
+Evaluates closed-set `boolean`, `choice`, or `score` questions against `input` (`string`, `MediaPart`, `MediaPart[]`, or object) using either a keyed map or an array of `DecisionQuestion & { name: string }`, returning `DecisionResponse` (`model`, `answers`, `usage`).
 
 ```ts
 // af-prelude-version: 2
@@ -726,7 +726,7 @@ function chatWithVisibleTools(userText: string): ChatResponse {
 - **Signature**: `tools.run(name: string, args?: Record<string, unknown>, opts?: ToolRunOpts): unknown` — [ToolRunOpts](types-reference.md#toolrunopts)
 - **Capability**: `tools` · **Execution**: blocking (native/MCP) / in-VM (`tool.def`)
 
-Invokes a visible tool by name. Native/MCP tools yield to Go (and suspend for approval if required), while `tool.def` handlers execute in-VM and return `{ ok: false, tool, error }` on thrown errors. Pass `idempotency_key` for side-effecting calls.
+Invokes a visible tool by name. Native/MCP tools yield to Go (suspending up to 10 minutes for approval if required; `confirmed: true` cannot be passed by scripts) and throw `Error` on failure. In-VM `tool.def` handlers return `{ ok: false, tool, error }` when throwing and `{ ok: true, tool }` when returning `null`/`undefined`. Pass `idempotency_key` for side-effecting calls.
 
 ```ts
 // af-prelude-version: 2
@@ -742,7 +742,7 @@ function runCalculator(a: number, b: number): unknown {
 - **Signature**: `shell.run(command: string, opts?: ShellJobOpts): ExecResult` — [ShellJobOpts](types-reference.md#shelljobopts), [ExecResult](types-reference.md#execresult)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Runs a one-shot Linux command inside an isolated sandbox with the project tree mounted, waiting for completion and applying eligible file write-backs. `opts.timeout` is in seconds.
+Runs a one-shot Linux command inside an isolated sandbox with the project tree mounted at `/workspace`, waiting for completion and applying eligible file write-backs. Non-zero `exit_code` and `timed_out` return `ExecResult`; launch, unknown environment, queue timeout, or OOM failures throw `Error`. `opts.timeout` is in seconds (default 60s, max 600s).
 
 ```ts
 // af-prelude-version: 2
@@ -756,7 +756,7 @@ function runTests(): ExecResult {
 - **Signature**: `shell.start(command: string, opts?: ShellJobOpts): SandboxJob` — [ShellJobOpts](types-reference.md#shelljobopts), [SandboxJob](types-reference.md#sandboxjob)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Enqueues a background sandbox job and returns immediately with a `SandboxJob` handle (`id`, `state`). Completion delivers a `{ type: "shell.result" }` message to `session.inbox()`.
+Enqueues a background sandbox job (2h max timeout) and returns immediately with a `SandboxJob` handle (`ok`, `id`, `state`, `project`, `command`, `started_at`, ...). Completion delivers `{ type: "shell.result" }` to `session.inbox()` with `SandboxJob` in `msg.payload` (16 KiB `stdout`/`stderr` tail).
 
 ```ts
 // af-prelude-version: 2
@@ -786,7 +786,7 @@ function checkBuild(jobId: string): string {
 - **Signature**: `shell.cancel(job_id: string): SandboxJob` — [SandboxJob](types-reference.md#sandboxjob)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Requests cancellation of a running background sandbox job owned by this session.
+Requests cancellation of a running background sandbox job owned by this session. In remote execution, cancellation suppresses workspace write-back.
 
 ```ts
 // af-prelude-version: 2
@@ -801,7 +801,7 @@ function abortBuild(jobId: string): boolean {
 - **Signature**: `shell.packages(opts?: ShellPackagesOpts): ShellPackagesResult` — [ShellPackagesOpts](types-reference.md#shellpackagesopts), [ShellPackagesResult](types-reference.md#shellpackagesresult)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Inspects or mutates `.sandclave/shell.yaml` package declarations for a project (`list`, `add`, `remove`, `set`, `clear`, `install`, `uninstall`, `replace`), optionally verifying Nix availability or translating apt names.
+Inspects or mutates `.sandclave/shell.yaml` package declarations for a project (`action` defaults to `"list"`; also accepts `"add"`, `"remove"`, `"set"`, `"clear"`, `"install"`, `"uninstall"`, `"replace"`), optionally verifying Nix resolution (`verify`) or translating apt names (`translate_apt`). Returns `ShellPackagesResult` (`ok`, `action`, `project`, `manifest_path`, `packages`, `profile_packages?`, `environment_packages?`, `effective_packages`, `added?`, `removed?`, `translated?`, `apt_hints?`, `verified`).
 
 ```ts
 // af-prelude-version: 2
@@ -818,7 +818,7 @@ function ensureJq(project: string): string[] {
 - **Signature**: `ssh.spawn(opts?: SSHSpawnOpts): SSHHandle` — [SSHSpawnOpts](types-reference.md#sshspawnopts), [SSHHandle](types-reference.md#sshhandle)
 - **Capability**: `net.ssh` · **Execution**: blocking
 
-Opens a persistent SSH session (inheriting `agents.<name>.ssh` defaults). Credentials stay on the Go host.
+Opens a persistent SSH session (inheriting `agents.<name>.ssh` defaults). Credentials stay on the Go host; `opts.key_file` is rejected from script and must be configured on the host profile.
 
 ```ts
 // af-prelude-version: 2
@@ -832,7 +832,7 @@ function openRemoteHost(): SSHHandle {
 - **Signature**: `ssh.exec(handle_id: string, command: string, opts?: SSHExecOpts): SSHExecResult` — [SSHExecOpts](types-reference.md#sshexecopts), [SSHExecResult](types-reference.md#sshexecresult)
 - **Capability**: `net.ssh` · **Execution**: blocking
 
-Executes a command on an open SSH handle (`opts.timeout` in seconds).
+Executes a command on an open SSH handle (`opts.timeout` in seconds). Returns `SSHExecResult` (`stdout`, `stderr`, `exit_code`, `duration_ms`; note there is no `ok` field).
 
 ```ts
 // af-prelude-version: 2
@@ -936,7 +936,7 @@ function postWebhook(payload: string): boolean {
   const res = http.post("https://hooks.example.com/events", payload, {
     headers: { "Content-Type": "text/plain" },
   });
-  return res.ok;
+  return res.status >= 200 && res.status < 300;
 }
 ```
 
@@ -945,7 +945,7 @@ function postWebhook(payload: string): boolean {
 ### `os.env`
 
 - **Signature**: `os.env(name: string): string`
-- **Capability**: `net.http` · **Execution**: inline
+- **Capability**: `os.env` (or `net.http` in cell mode, which disables it) · **Execution**: inline
 
 Reads an allow-listed host environment variable (returns `""` when unset; errors in hosted/virtual cell mode).
 
@@ -1205,7 +1205,7 @@ function capturePage(handle: string): string | undefined {
 - **Signature**: `browser.eval<TResult = unknown>(handle: string, expression: string, arg?: unknown): { ok: boolean; value: TResult }`
 - **Capability**: `net.browser` · **Execution**: blocking
 
-Evaluates a JavaScript expression in the browser page context with an optional JSON-serializable `arg`.
+Evaluates a JavaScript expression in the browser page context with an optional JSON-serializable `arg`, returning `{ ok: boolean, value: TResult }`.
 
 ```ts
 // af-prelude-version: 2
@@ -1236,7 +1236,7 @@ function closePage(handle: string): void {
 - **Signature**: `files.put(project: string, path: string, content: FilePutContent, opts?: FilePutOpts): FileEntryResult` — [FilePutContent](types-reference.md#fileputcontent), [FilePutOpts](types-reference.md#fileputopts), [FileEntryResult](types-reference.md#fileentryresult)
 - **Capability**: `files` · **Execution**: blocking
 
-Writes UTF-8 text, base64 `data`, or an existing blob `handle` to `path` in `project`'s working tree.
+Writes non-empty UTF-8 text (empty `""` is rejected), base64 `data`, or an existing blob `handle` to `path` in `project`'s working tree.
 
 ```ts
 // af-prelude-version: 2
@@ -1343,7 +1343,7 @@ function listMyProjects(): string[] {
 - **Signature**: `files.delete(project: string, path: string): { ok: boolean }`
 - **Capability**: `files` · **Execution**: blocking
 
-Deletes `path` from `project`'s working tree.
+Deletes `path` from `project`'s working tree and returns `{ ok: boolean }`.
 
 ```ts
 // af-prelude-version: 2
@@ -1372,7 +1372,7 @@ function snapshotRelease(project: string): string {
 - **Signature**: `files.checkout(project: string, ref: string): FileCheckoutResult` — [FileCheckoutResult](types-reference.md#filecheckoutresult)
 - **Capability**: `files` · **Execution**: blocking
 
-Restores `project`'s working tree to the named ref or commit ID and returns its manifest.
+Read-only resolution of a ref or commit ID to a `FileManifest` (`{ commit, files }`), granting blob handles without modifying `project`'s working tree.
 
 ```ts
 // af-prelude-version: 2
@@ -1388,7 +1388,7 @@ function restoreMain(project: string): FileEntry[] {
 - **Signature**: `files.scratch.put(name: string, content: FilePutContent, opts?: FilePutOpts): FileEntryResult` — [FilePutContent](types-reference.md#fileputcontent), [FilePutOpts](types-reference.md#fileputopts), [FileEntryResult](types-reference.md#fileentryresult)
 - **Capability**: `files` · **Execution**: blocking
 
-Writes a session-scoped scratch file (isolated to the current session, not committed to a project).
+Writes a session-scoped scratch file (isolated to the current session, not committed to a project; empty `""` string content is rejected).
 
 ```ts
 // af-prelude-version: 2
@@ -1627,7 +1627,7 @@ function assertPreludeV2(): void {
 - **Signature**: `af.op<T = unknown>(req: { type: string; [key: string]: unknown }): T`
 - **Capability**: varies by op · **Execution**: low-level host bridge
 
-Low-level Go host operation bridge underlying the high-level Prelude namespaces. Yields to Go and throws `Error` if `ok` is false. Prefer the typed namespace helpers unless calling a custom or internal op.
+Low-level Go host operation bridge underlying the high-level Prelude namespaces (`req` must carry `{ type: string, ... }`). Yields to Go and throws `Error` unwrapped from the host response if `ok` is false. Prefer the typed namespace helpers unless calling a custom or internal op.
 
 ```ts
 // af-prelude-version: 2
@@ -1659,7 +1659,7 @@ function lastRoutedAgent(chatKey: string): string | null {
 - **Signature**: `router.state.set(key: string, value: unknown, opts?: { ttl_seconds?: number }): boolean` — [RouterState](types-reference.md#routerstate)
 - **Capability**: none · **Execution**: router-only
 
-Stores a JSON-encodable routing value (default 30-day TTL; pass `ttl_seconds: 0` for no expiry).
+Stores a JSON-encodable routing value (keys up to 128 chars, values up to 64 KiB; `null` and `undefined` are rejected; `opts.ttl_seconds` defaults to 30 days, `0` = permanent, negative errors).
 
 ```ts
 // af-prelude-version: 2
@@ -1701,7 +1701,7 @@ function allChatRoutes(): Record<string, unknown> {
 - **Signature**: `session.inbox(): RouterInboxItem` & `af.op({ type: "deliver", ... }: RouterDeliverOp)` — [RouterInboxItem](types-reference.md#routerinboxitem), [RouterDeliverOp](types-reference.md#routerdeliverop)
 - **Capability**: none · **Execution**: router-only
 
-In a `gateway.route` handler loop, `session.inbox()` yields `{ agent, message }` and `af.op({ type: "deliver", agent, key, message })` routes the message to a target session key.
+In a `gateway.route` handler loop, `session.inbox()` yields `{ agent, message }` and `af.op({ type: "deliver", agent, key, message, kind?, identity_group? })` routes the message to a target session key (`kind: "ephemeral"` creates a one-turn session and cannot be combined with `identity_group`).
 
 ```ts
 // af-prelude-version: 2

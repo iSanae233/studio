@@ -122,15 +122,24 @@ scripted filters use `safety.script_filters` (`script:<name>`). The other workar
 - a classifier prompt plus label policy or a `safety.script_filters` hook for moderation without recompiling.
 
 A `safety.script_filters` hook runs in a bare QuickJS-NG ES VM **without** the
-session prelude (`session.*`, `llm.*`, `http.*`, and `files.*` are unavailable)
-and exports a `filter(input)` function returning `{ action, reason?, text? }`:
+session prelude (`session.*`, `llm.*`, `http.*`, `files.*`, `log.*`, and `json.*`
+are unavailable) and exports `ingress(input: SafetyIngressInput): SafetyIngressResult`
+and/or `egress(input: SafetyEgressInput): SafetyEgressResult` (see
+[Types reference](types-reference.md#safetyingressinput)):
 
 ```ts
-function filter(input: { text: string; direction: "ingress" | "egress" }) {
-  if (/secret-token/i.test(input.text)) {
-    return { action: "block", reason: "token leak" };
+function ingress(input: SafetyIngressInput): SafetyIngressResult {
+  if (/secret-token/i.test(input.message)) {
+    return { drop: true, skip: true, refusal: "Blocked by policy.", reason: "token leak" };
   }
-  return { action: "pass" };
+  return { text: input.message };
+}
+
+function egress(input: SafetyEgressInput): SafetyEgressResult {
+  if (/secret-token/i.test(input.text)) {
+    return { drop: true, fallback: "Response redacted.", reason: "token leak" };
+  }
+  return { text: input.text };
 }
 ```
 
@@ -205,7 +214,7 @@ These run on every turn whatever the loop does. Replacing the loop handler canno
 | --- | --- | --- | --- |
 | `safety.ingress` | filter | Go, core-owned | Runs before the loop sees a message; may drop it, skip the turn, or rewrite the text. The baseline filters do not drop on ingress (`affect-guard` is egress-only); `classifier:<name>` and `script:<name>` filters can block, skip, or redirect. |
 | `safety.egress` | filter | Go, core-owned | Runs before the reply reaches the channel; may drop it (with an optional core-authored fallback). |
-| `gateway.route` | handler | a script chunk named by `gateway.route`, default `plugin:per_chat` | Sharded QuickJS-NG VMs (`gateway.router_workers`, default 4). Reads the message and returns a session address. A route handler may call only `inbox`, `deliver`, `runtime.triggers`, `router.state.*` and `log`; anything else is refused by name. |
+| `gateway.route` | handler | a script chunk named by `gateway.route`, default `plugin:per_chat` | Sharded QuickJS-NG VMs (`gateway.router_workers`, default 4). Reads `session.inbox(): RouterInboxItem` and delivers via `af.op({ type: "deliver", agent, key, message, kind?, identity_group? })`. Exposed globals are `router.state`, `session.inbox`, `af`, `log`, `runtime`, and `json` (see [RouterGlobals](types-reference.md#routerglobals)); anything else is refused by name. |
 
 ### Naming conventions the script calls
 
@@ -213,10 +222,10 @@ These are ordinary globals, not entry points the engine invokes. The prelude or 
 
 | Configured as | Global the script must define | Called by |
 | --- | --- | --- |
-| memory profile `write: plugin:routing_table` | `memory_routing_table(record)` | the prelude's `memory.write` |
-| memory profile `recall: plugin:recency` | `memory_recall_handler(query, opts)` | the prelude's `memory.recall` |
-| memory profile `recall: plugin:semantic` | `memory_semantic_recall_handler(query, opts)` | the prelude's `memory.recall` |
-| support chunk `plugin:token_budget` | `token_budget(messages, budget)` | the loop, when it wants prompt trimming |
+| memory profile `write: [plugin:routing_table]` | `memory_routing_table(record: MemoryRecord \| null): MemoryRouteTarget[]` | the prelude's `memory.write` |
+| memory profile `recall: plugin:recency` | `memory_recall_handler(query: MemoryRecallQuery \| null, opts?: MemoryRecallOpts \| null): StoreRecord[]` | the prelude's `memory.recall` |
+| memory profile `recall: plugin:semantic` | `memory_semantic_recall_handler(query: MemoryRecallQuery \| null, opts?: MemoryRecallOpts \| null): StoreRecord[]` | the prelude's `memory.recall` |
+| support chunk `plugin:token_budget` | `token_budget(messages: ChatMessage[], budget?: number): ChatMessage[]` (default `6000`) | the loop, when it wants prompt trimming |
 | `gateway.route` `plugin:per_chat` | `loop()` | the router (`gateway.route` handler, not an agent session loop) |
 
 > **Note**: Only `safety.ingress`, `safety.egress`, and `gateway.route` are dispatched directly by the core. Local shell commands are gated by `shell.exec` and remote SSH by `net.ssh` (there is no command-policy hook); use `session.state.*` for state that must survive crashes or hot reloads.

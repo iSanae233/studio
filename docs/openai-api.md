@@ -209,11 +209,11 @@ a tool result); it is what the safety profile screens on the way in.
 
 | Call | Purpose |
 | --- | --- |
-| `openai.request()` | The full request as an object: `{ model, stream, messages, tools, tool_choice, params, user, metadata }`. Refused above 4 MiB of JSON |
-| `llm.forward(opts?)` | Forward the turn's request to a model without materialising it. Returns `{ text, tool_calls, finish_reason, usage, thinking, thinking_blocks }` |
-| `session.reply(t)` | Finish the turn with a structured answer: `{ text, tool_calls, finish_reason, usage, reasoning }` (`thinking` is accepted as an alias for `reasoning`) |
-| `session.send_delta(text)` | Send one text fragment of the answer |
-| `session.send(text)` | Append text to the answer; the turn ends when the loop asks for the next message |
+| `openai.request()` | The full request as an object: `{ model, stream, messages, params: { temperature?, top_p?, max_tokens?, stop?, seed?, response_format?, parallel_tool_calls? }, tools?, tool_choice?, user?, metadata? }`. Refused above 4 MiB of JSON |
+| `llm.forward(opts?)` | Forward the turn's request to a model without materialising it. Returns `{ text, thinking, thinking_blocks?, tool_calls?, finish_reason, usage, media? }` |
+| `session.reply(t)` | Finish the turn with a structured answer (`boolean`): `{ text?, tool_calls?, finish_reason?, usage?, reasoning?, thinking? }` (`thinking` is accepted as an alias for `reasoning`) |
+| `session.send_delta(text)` | Send one text fragment of the answer (`boolean`) |
+| `session.send(text, opts?)` | Append text (and optional `{ attachments }`) to the answer; the turn ends when the loop asks for the next message |
 
 `llm.forward`, `openai.request` and the other `llm.*` calls need the `llm.chat`
 capability.
@@ -228,7 +228,7 @@ function loop() {
   while (true) {
     session.inbox();
     const reply = llm.forward();
-    session.reply(reply);
+    session.reply({ ...reply, tool_calls: reply.tool_calls ?? undefined });
   }
 }
 ```
@@ -265,10 +265,14 @@ function loop() {
     const facts = memory.recall({ store: "facts", kind: "text", text: msg.text || "", k: 5 });
     let opts = undefined;
     if (facts && facts.length > 0) {
-      const lines = facts.map((hit) => "- " + String(hit.value.text || ""));
+      const lines = facts.map((hit) => {
+        const val = hit.value as { text?: unknown } | null;
+        return "- " + String((val && val.text) || "");
+      });
       opts = { prepend: [{ role: "system", content: lines.join("\n") }] };
     }
-    session.reply(llm.forward(opts));
+    const fwd = llm.forward(opts);
+    session.reply({ ...fwd, tool_calls: fwd.tool_calls ?? undefined });
   }
 }
 ```
@@ -283,10 +287,17 @@ function loop() {
     const msg = session.inbox();
     const req = openai.request();
     const d = llm.decide(msg.text || "", {
-      complex: "Does this coding request require deep multi-file reasoning?",
+      complex: {
+        type: "boolean",
+        instructions: "Does this coding request require deep multi-file reasoning?",
+      },
     }, { model: "router_fast" });
-    const target = d.answers.complex ? "smart" : "fast";
-    session.reply(llm.forward({ model: target, params: req.params }));
+    const target = d.answers.complex?.value ? "smart" : "fast";
+    const fwd = llm.forward({
+      model: target,
+      params: { temperature: req.params.temperature, max_tokens: req.params.max_tokens },
+    });
+    session.reply({ ...fwd, tool_calls: fwd.tool_calls ?? undefined });
   }
 }
 ```

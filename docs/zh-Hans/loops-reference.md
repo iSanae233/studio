@@ -30,16 +30,20 @@ function op(req: Record<string, unknown>) {
 ```ts
 {
   id: "msg-...",
-  type: "user",           // "user" | "system" | "timer" | "cron" | "agent" | "shell.result" | ...
+  type: "user",           // "user" | "system" | "timer" | "cron" | "agent" | "shell.result" | "confirm.decision" | "boot"
   from: "webhook:alice",  // 由核心标记的发送者
+  to?: "agent:planner",
   text: "hello",
   channel: "webhook",
   reply_to: "...",
+  origin_owner?: "...",
+  payload?: { ... },      // timer_id、SandboxJob、chatapi 元数据或渠道字段
+  attachments?: [ ... ],  // MediaPart[]
   ts: 1234567890,
   // 由核心分配，循环无法控制。user_uuid 是本轮次所属的租户；没有任何组件
   // 标记该消息时它不存在；消息不属于任何租户（未关联的账号）时它为 ""。
   // 身份要从这里读取，绝不要从 payload 读取——转发一跳时的 payload 是由调用方的脚本重建的。
-  provenance: { kind: "agent", principal: "agent:planner", user_uuid: "u_xxxx" },
+  provenance: { kind: "agent", principal: "agent:planner", user_uuid: "u_xxxx", parent?: "...", membership_uuid?: "...", request_id?: "..." },
 }
 ```
 
@@ -101,25 +105,27 @@ session.state.list()                  // 本会话的 { [key]: value }
 #### `llm` —— 能力：`llm.chat`
 
 ```ts
-llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
+llm.chat(messages, opts?) -> { text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media? }
 llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.forward(opts?) -> { text, tool_calls?, finish_reason, usage, thinking, thinking_blocks?, media? }
 llm.decide(input, questions, opts?) -> { model, answers, usage }
-llm.embed(inputs, opts?) -> { vectors, usage }     // 字符串、MediaPart 或混合数组
-llm.rerank(query, documents, opts?) -> { results } // results：[{ index, score }]，从 0 开始
+llm.embed(inputs, opts?) -> { vectors, usage }     // 字符串、MediaPart 或混合数组（{ model?, task?, dimensions?, merged? }）
+llm.rerank(query, documents, opts?) -> { results } // opts：{ model?, top_n? }；results：[{ index, score }]，从 0 开始
 
-// opts: { model: "default", temperature: 0.7, max_tokens: 4096,
-//         thinking: "low"|"medium"|"high"|"xhigh"|"max"|"off",
-//         tools: [...], tool_choice: "auto" | "none" | "required" | "function:<name>" | { name: "<name>" },
-//         parallel_tool_calls: true, top_p: 0.9, stop: [...] (or one string), seed: 1,
-//         response_format: { type: "json_schema", json_schema: {...} } }
+// opts: { model?: "default", temperature?: 0.7, max_tokens?: 4096,
+//         thinking?: "low"|"medium"|"high"|"xhigh"|"max"|"off",
+//         tools?: [...], tool_choice?: "auto" | "none" | "required" | "function:<name>" | { name } | { type?: "function", function: { name } },
+//         parallel_tool_calls?: true, top_p?: 0.9, stop?: [...] | string, seed?: 1,
+//         response_format?: { type: "text" | "json_object" } | { type: "json_schema", json_schema: {...} } }
 
-// forward opts: { model, messages, prepend, append, tools, params, max_tokens_cap }
+// forward opts: { model?, messages?, prepend?, append?, tools?, max_tokens_cap?,
+//                 params?: { temperature?, max_tokens?, top_p?, stop?, seed?, response_format?, parallel_tool_calls?, tool_choice?, thinking? } }
+// openai.request() -> { model, stream, messages, params, tools?, tool_choice?, user?, metadata? }
 ```
 
 `llm.forward` 是 OpenAI 渠道的透传。不带参数时，它把客户端自己的请求 —— 消息、工具、`tool_choice` 和采样参数 —— 转发给本轮所跑的模型（智能体的，或用户的个人模型），走与 `llm.stream` 同一条计量路径：预算和配额适用，用量台账会多一行 kind 为 `forward`。`opts.messages` 替换客户端的消息列表，`prepend`/`append` 在前后加轮次，`tools` 加定义，`params` 覆盖采样，`max_tokens_cap` 给客户端的值设上限。提供商表达不了的选项会被丢弃而不是拒绝，但 `response_format` 和具名 `tool_choice` 例外，它们会让调用失败。结果的 `finish_reason` 是模型自己的值（输出上限截断时为 `length`），每个工具调用都带 `arguments` —— 模型的参数文本 —— 与解码后的 `args` 并列。只有当客户端要求流式、且智能体的安全方案没有过滤器时，它才实时转发文本增量；否则整段文本返回给 `session.reply`。它不负责结束 HTTP 响应。模型调用失败会抛出以 `upstream_error:` 开头的错误。在 OpenAI 渠道轮次之外又不给 `opts.messages` 时，它返回错误。`openai.request()` 把完整请求作为对象返回，超过 4 MiB 的 JSON 会被拒绝 —— 该转发这个请求，而不是把它实体化。两者都需要 `llm.chat` 能力。`llm.chat` 的回复和 `llm.stream` 的最后一帧也带 `finish_reason`。
 
-消息是 `{ role, content, tool_calls?, tool_call_id?, tool_result?, thinking_blocks? }` 的数组。**多模态轮次**用 `{ role, parts: [...] }`，每个片段是一个对象：
+消息是 `{ role: "system"|"user"|"assistant"|"tool"|"developer", content?, parts?, tool_calls?, tool_call_id?, tool_result?, thinking_blocks? }` 的数组。**多模态轮次**用 `{ role, parts: [...] }`，每个片段是一个对象：
 
 ```ts
 { type: "text", text: "..." }
@@ -189,19 +195,21 @@ if (verdict.answers.needs_tools.value) {
 #### `agent` —— 能力：`agent.send`、`agent.request`、`agent.spawn`
 
 ```ts
-agent.info() -> { name, session_id, address, model, agent_model, instructions,
-                  instructions_append, history_budget, memory, shell, ssh,
-                  skills, capabilities,
-                  memory.stores: { [name]: { backend, table, features, locality }, ... } }
+agent.info() -> { name, session_id, address, model, agent_model?, instructions,
+                  instructions_append?, history_budget,
+                  memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
+                            write?, recall?, embed_model?, rerank_model?, oversample? },
+                  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+                  skills: string[] | null, capabilities: string[] | null }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
-                    goal?: { type, success_signal, max_turns, on_goal_met },
+                    goal?: unknown,
                     extras: { ... } }
-agent.send(address, payload)
-agent.request(address, payload, timeout?) -> Message
-agent.reply(request_id, payload)
-agent.list() -> [{ session_id, agent, parent_id }]
-agent.spawn(profile) -> { address, session_id, agent }
+agent.send(address, payload?) -> boolean
+agent.request(address, payload?, timeout?) -> Message
+agent.reply(request_id, payload?) -> boolean
+agent.list() -> [{ session_id, agent, parent_id? }]
+agent.spawn(profile, spec?) -> { address, session_id, agent }
 ```
 
 存储区的 `locality` 是 `deployment`、`region` 或 `instance`。持久化的对话数据该放在部署级或区域级的存储上；实例本地的存储只是缓存，内容随进程一起消失（区域单元里，持久存储区放在这种存储上会在校验时被拒绝，除非设了 `locality_ok: true`）。
@@ -213,7 +221,7 @@ agent.spawn(profile) -> { address, session_id, agent }
 #### `user` —— 能力：`users`
 
 ```ts
-user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities: [{ channel, username?, name? }] }
 user.usage() -> { registered: false }
              | { registered: true, input, output, cached, reasoning, calls,
                  failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
@@ -274,7 +282,7 @@ store.scopes(table?) -> string[]                        // 仅限维护
 
 ```ts
 tools.list() -> [ToolSpec]
-tools.run(name, args, opts?) -> ToolResult
+tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 
 tool.def({
@@ -295,7 +303,7 @@ tool.def({
 
 **工具循环是循环自己的事。** 引擎只在被要求时执行工具并返回结果，不驱动对话。用 `tools` 调 `llm.chat`、把返回的东西通过 `tools.run` 跑一遍、把它们作为 `role: "tool"` 轮次发回去再问一次 —— 这都是代码块的工作，包括*第二*轮，而这正是最容易忘的：看到第一个结果后还要再要工具调用的模型，只有代码块再检查一次 `reply.tool_calls` 才能拿到它。循环持久化什么也是同理：工具调用及其结果是下一轮该看到的历史，只存助手文本的代码块，会让模型在后续对话里引用一个已经不存在的工具结果。
 
-`tool.def` 在 TypeScript/JS 里声明模型可见的工具 —— 这是替代手工拼装额外工具定义的标准做法。声明的工具会并入 `tools.list`（与 Go 工具同样的 `{ type: "function", function: {...} }` 形状，所以会原样流进 `llm.chat`），`tools.run` 分派给 JS 处理器。处理器在循环 VM 上同步执行，自身可以调用任何操作（`llm.chat`、`memory.*` 等）。声明的名字会在列表和执行两处覆盖同名 Go 工具（覆盖发生在 `skills` 过滤之后，所以此智能体看不到的工具不会压制它指向的 Go 工具）。处理器抛错会以 `{ ok: false, error: ... }` 返回，而不是杀掉循环。声明的工具是循环自己的代码：Go 的工具策略（`forbidden`、`needs_confirm`、`permission: forbidden`）仍然管不到它们。请在代码块顶层、`loop()` 之前声明。
+`tool.def` 在 TypeScript/JS 里声明模型可见的工具 —— 这是替代手工拼装额外工具定义的标准做法。声明的工具会并入 `tools.list`（与 Go 工具同样的 `{ type: "function", function: {...} }` 形状，所以会原样流进 `llm.chat`），`tools.run` 分派给 JS 处理器。处理器在循环 VM 上同步执行，自身可以调用任何操作（`llm.chat`、`memory.*` 等）。声明的名字会在列表和执行两处覆盖同名 Go 工具（覆盖发生在 `skills` 过滤之后，所以此智能体看不到的工具不会压制它指向的 Go 工具）。处理器抛错会以 `{ ok: false, tool, error }` 返回，而不是杀掉循环（返回 `null`/`undefined` 时返回 `{ ok: true, tool }`）。声明的工具是循环自己的代码：Go 的工具策略（`forbidden`、`needs_confirm`、`permission: forbidden`）仍然管不到它们。请在代码块顶层、`loop()` 之前声明。
 
 **可见性**：声明的工具按治理 Go 工具的同一条规则被 `skills` 和 `tools.policy.default` 过滤 —— `skills` 点名了就列出，`skills` 非空但没点名就隐藏，`skills` 为空则完全按 `default` 处理。正因如此，一个共享循环目录才能承载只给部分智能体用的工具。对 `default: none` 且没有 `skills` 的部署来说这是行为变化：声明的工具过去无条件列出，现在不是了。`tools.run` 遵循同一规则 —— 智能体看不到的声明名字会落到 Go 路径并以不可用拒绝，与看不见的已注册工具完全一样。已注册工具本来就总在执行时分派处校验，而 `tools.run` 正是模型可见、幻觉或注入的工具调用会走的路径，所以两者一致。想调自己处理器的循环，直接调那个函数即可。
 
@@ -315,7 +323,7 @@ shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, prof
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout 单位为秒
-// packages opts: { action: "list" | "add" | "remove" | "set" | "clear",
+// packages opts: { action?: "list" | "add" | "remove" | "set" | "clear" | "install" | "uninstall" | "replace",
 //                  packages?: ["jq"], project?: "site", verify?: true, translate_apt?: false }
 ```
 
@@ -414,17 +422,17 @@ os.date([format,] time?) -> OSDateFields | string // UTC；除非给出格式，
 #### `files` —— 能力：`files`
 
 ```ts
-files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
-files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
+files.put(project, path, string | { data, mime? } | { handle, mime? }, { mime }?) -> { ok, entry }
+files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime?, ts, revision, exec?, scope? }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // 本轮次范围内的项目
-files.delete(project, path) -> { ok: true }
+files.delete(project, path) -> { ok: boolean }
 files.commit(project, { ref: "main", message }?) -> { ok, commit } // commit: { id, parent?, ts, message, tree, sizes?, exec? }
 files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: FileEntry[] }
-files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
+files.scratch.put(name, string | { data, mime? } | { handle, mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
@@ -497,7 +505,7 @@ try {
 
 - `llm.stream` 返回 ES6 可迭代对象 —— 用 `for (const delta of llm.stream(...))`，或手动调 `iter.next()` / `iter.close()`。
 - 标准库是 QuickJS-NG 的 ES2023+ ECMAScript 运行时（`Object`、`Array`、`Map`、`Set`、`JSON`、`RegExp`、`Math`、`Date`、`Proxy`、`Reflect`、`BigInt`、没有事件循环的 `Promise`，以及类型化数组）。Node/浏览器 API（`require`、`fs`、`process`、`fetch`、`setTimeout`、`setInterval`）都不可用，也没有宿主 `os` 库：prelude 只提供 `os.env`、`os.time` 和 `os.date`（全部 UTC —— 沙箱里没有本地时区）。
-- 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell 与 SSH 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址）；`mail.*` 仍会拨向循环指定的任何主机。
+- 脚本的原始网络访问只能经由 `http.request`、`search.*`、`browser.*` 和 `mail.*` 操作。没有套接字库。HTTP、浏览器、沙箱 Shell、SSH 与 `mail.*` 均受统一 `net` ACL 策略约束（默认拒绝私有、回环、链路本地与保留地址；`mail.*` 同时遵守凭据 `allowed_hosts`）。
 - 过桥的所有值都做 JSON 编码。对象和数组必须可序列化；函数和 symbol 过不去。
 - 插件可热重载：改循环文件（包括 `./loops/my-agent` 这类多文件循环包及相对/ES `import`）或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
 

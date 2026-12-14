@@ -63,7 +63,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
   triggers/*.yaml   # 可选：triggers: [...]（排序后合并，后面的文件优先）
 ```
 
-`profiles/*.yaml` 是一份智能体配置，外加 `name` 和 `spawn` 标志：`spawn: false`（或不写）归到 `agents`，`spawn: true` 归到 `profiles.agent`（一个派生模板，包含它的 `extras` 和 `credentials` 白名单 —— 派生出的子会话两者都能看到）。在派生方案上写只属于智能体的字段（`persistent`）是启动错误。触发器的形状是 `{name, event{channel, match} | cron | every, run_on_boot, target{profile}, payload}` —— `every:` 和 `cron:` 触发器*由引擎*执行（见下文 `triggers`），合并后的列表通过 `runtime.triggers()` 作为数据提供给循环。目录部署会轮询重读 `triggers/*.yaml`，所以改排期无需重启即可生效。
+`profiles/*.yaml` 是一份智能体配置，外加 `name` 和 `spawn` 标志：`spawn: false`（或不写）归到 `agents`，`spawn: true` 归到 `profiles.agent`（一个派生模板，包含它的 `extras` 和 `credentials` 白名单 —— 派生出的子会话两者都能看到）。在派生方案上写只属于智能体的字段（`persistent`）是启动错误。触发器的形状是 `{name, kind, event{channel, match} | cron | every, run_on_boot, target{profile}, payload}` —— `every:` 和 `cron:` 触发器*由引擎*执行（见下文 `triggers`），合并后的列表通过 `runtime.triggers()` 作为数据提供给循环。目录部署会轮询重读 `triggers/*.yaml`，所以改排期无需重启即可生效。
 
 ## 完整配置参考
 
@@ -98,7 +98,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `identity.persistence` | string | <persistence dir>/identity.db | 身份注册表的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |
 | `identity.require_registration` | bool | true | 让未关联的账号留在共享 service 层（没有个人范围，没有配额身份），直到它关联到用户资料。`false` 则在首次接触时自动认领一个资料 |
 | `identity.unregistered` | string | allow | 没有资料的发送者怎么处理：`allow` 继续在共享层里服务；`reject` 丢弃入站并要求其注册或关联 |
-| `credentials.enabled` | bool | false | 加密的按租户凭据存储，支撑 `auth={service=...}` |
+| `credentials.enabled` | bool | false | 加密的按租户凭据存储，支撑 `auth: { service: "..." }` |
 | `credentials.persistence` | string | <persistence dir>/credentials.db | 凭据存储的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |
 | `credentials.master_key_env` | string | CREDENTIALS\_MASTER\_KEY | 存放主密钥的环境变量名（启动时读取，绝不从文件读） |
 | `credentials.engine_wide` | string | allow | 门控 `credential.get()` —— 把原始密钥交给脚本的那个操作。`allow`（或留空）允许智能体读取其 `credentials:` 列表点名的内容；`maintenance` 则限制为引擎触发的轮次（启动、调度器、触发器），租户轮次因此永远看不到全局密钥。按租户的路径（`http.request` 和 `tools.http` 上的 `auth: { service: "..." }`）从不返回值 |
@@ -545,7 +545,7 @@ profiles:
 
 入站拦截会跳过本轮：循环根本看不到消息，配了 `refusal` 就发出它。出站拦截会压制回复，配了 `fallback` 就发出它。拒绝和兜底每个会话每 30 秒最多一次，免得被拦消息的洪峰变成出站洪峰。分类器开销记录在合成的 `__moderation_<name>` 台账桶下，所以既不消耗智能体的 `tokens_per_day` 预算，也不消耗用户的 LLM 配额。没有 `safety:` 的派生方案继承发起会话的过滤链；要在 `profiles.agent.*` 上设 `safety:` 才能给子会话不同的方案。
 
-`safety.script_filters` 定义沙箱化的 TypeScript/JS 入站与出站过滤器（`source` 或 `file`、`directions`、`sources`、`timeout`、`instr_budget`、`on_error: pass | block`、`refusal`、`fallback`），在 `profiles.safety.*.filters` 中以 `script:<name>` 引用。
+`safety.script_filters` 定义沙箱化的 TypeScript/JS 入站与出站过滤器（`source` 或 `file`、`directions`、`sources`、`timeout`、`instr_budget`、`on_error: pass | block`、`refusal`、`fallback`），在 `profiles.safety.*.filters` 中以 `script:<name>` 引用。脚本需导出 `ingress(input: SafetyIngressInput): SafetyIngressResult` 与/或 `egress(input: SafetyEgressInput): SafetyEgressResult`（见[类型定义](types-reference.md#safetyingressinput)）。
 
 #### Shell 方案
 
@@ -586,6 +586,7 @@ profiles:
       user: dev
       key_file: /etc/sandclave/id_ed25519      # 或 password:（一个密钥引用）
       workdir: /srv/work
+      allow_host_override: false               # 是否允许脚本 ssh.spawn({ host }) 覆盖主机
 ```
 
 SSH 方案每个会话保持一条到已存在机器的连接；这里不负责开通它。连接活在拨号的那个实例上，随会话关闭。一个智能体可以同时绑定 `shell:` 和 `ssh:` —— `shell.*` 和 `files.*` 操作仍针对沙箱项目，而 `ssh.*` 操作针对远程主机。
@@ -837,7 +838,7 @@ search:
       api_key: ${YOUTUBE_API_KEY}  # YouTube Data API v3——必填；配额约每天 100 次搜索
 ```
 
-配置原生 `search.*` 脚本操作（`search.engines()` 与 `search.web(query, { engine })`，需 `net.search` 能力）背后的引擎；省略 `engine` 就用 `search.default`。没有配置任何引擎时，`search.engines()` 返回空列表，`search.web()` 如实报告不可用。按引擎的 `base_url` 和 `timeout` 是可选覆盖。结果归一为 `{title, url, site, summary, snippet, content, published, score}`；`score` 是引擎原生的（doubao 是 0..1 的相关度，stackoverflow 是原始赞同数，github 是星标数；youtube 没有）。doubao、ollama 和 youtube（以及带检索依据的 google\_search/x\_search）需要 `api_key`；stackoverflow 和 github 不需要（`site` 字段可选任意 StackExchange 站点，例如 `superuser` 或 `serverfault`）。密钥缺失或解析不出来会**跳过该引擎并给出启动警告**，而不是让启动失败；如果被跳过的是 `search.default`，默认值退到唯一还活着的引擎（或没有）。github 搜索仓库，查询里支持 GitHub 的完整限定符语法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 经 YouTube Data API v3 搜索视频（site = 频道标题，content = 描述，`LIVE:` 前缀的片段标记直播）；共享的 `time_range` 映射到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次调用消耗 100 个配额单位（默认项目配额下约 100 次搜索/天），配额用完会如实报 `quotaExceeded` 错误。
+配置原生 `search.*` 脚本操作（`search.engines()` 与 `search.web(query, { engine })`，需 `net.search` 能力）背后的引擎；省略 `engine` 就用 `search.default`。没有配置任何引擎时，`search.engines()` 返回空列表，`search.web()` 如实报告不可用。按引擎的 `base_url` 和 `timeout` 是可选覆盖。结果归一为 `{ok, query, engine, count, results, time_cost_ms}`，每条命中的结构为 `{title, url?, site?, summary?, snippet?, content?, published?, score?, engine?}`；`score` 是引擎原生的（doubao 是 0..1 的相关度，stackoverflow 是原始赞同数，github 是星标数；youtube 没有）。doubao、ollama 和 youtube（以及带检索依据的 google\_search/x\_search）需要 `api_key`；stackoverflow 和 github 不需要（`site` 字段可选任意 StackExchange 站点，例如 `superuser` 或 `serverfault`）。密钥缺失或解析不出来会**跳过该引擎并给出启动警告**，而不是让启动失败；如果被跳过的是 `search.default`，默认值退到唯一还活着的引擎（或没有）。github 搜索仓库，查询里支持 GitHub 的完整限定符语法（`language:go stars:>100 pushed:>2024-01-01`）。youtube 经 YouTube Data API v3 搜索视频（site = 频道标题，content = 描述，`LIVE:` 前缀的片段标记直播）；共享的 `time_range` 映射到 `publishedAfter`/`publishedBefore` —— 注意 search.list 每次调用消耗 100 个配额单位（默认项目配额下约 100 次搜索/天），配额用完会如实报 `quotaExceeded` 错误。
 
 ### `browser`
 
@@ -1042,7 +1043,7 @@ agents:
 
 **能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` *不是*默认值，必须显式声明。
 
-**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*`，`memory` → `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request` 和 `os.env`，`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
+**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*` 与 `openai.request`，`memory` → `memory.*` 与 `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request`/`http.get`/`http.post`（在虚拟单元模式下含 `os.env`，标准智能体下 `os.env` 由 `os.env` 能力门控），`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
 
 **清晰区分循环、工具与记忆命名。** 各类对象使用互不混淆的写法：
 
@@ -1053,7 +1054,7 @@ agents:
 
 旧的 `builtin:` 写法会在启动时被识别并报错提示对应新写法（如 `builtin:per_chat` → `plugin:per_chat`，`builtin:sqlite` → `sqlite`）。完全不匹配静态注册工具的 `skills:` 条目*不会*报错，因为循环完全可以列出它自己用 `tool.def(...)` 声明的工具。
 
-**方案 extras 与凭据**：`extras` 是部署特有的、只读的方案数据，由 `agent.config()` 呈现给循环（`goal` 块会提升为顶层 `goal` 键，其余落在 `extras` 下）。*恰好*是密钥引用的值 —— `${VAR}`、`${VAR:-default}` 或 `cred:<service>` —— 在这个面上永远不会被解析：configdir 路径下它们保持原样，渲染成不透明标记（`{env="VAR"}` / `{cred="service"}`），所以解析后的密钥到不了循环（也到不了派生的子会话）；只是嵌入引用的字符串（`prefix-${VAR}`）是普通字面值，照常展开。`credentials` 是 `credential.get()` 的白名单：智能体只能取它在这里点名的已存储密钥；空或缺失 = 无权限。两个字段对派生方案同样生效，并到达每个子会话。
+**方案 extras 与凭据**：`extras` 是部署特有的、只读的方案数据，由 `agent.config()` 呈现给循环（`goal` 块会提升为顶层 `goal` 键，其余落在 `extras` 下）。*恰好*是密钥引用的值 —— `${VAR}`、`${VAR:-default}` 或 `cred:<service>` —— 在这个面上永远不会被解析：configdir 路径下它们保持原样，渲染成不透明标记（`{ env: "VAR" }` / `{ cred: "service" }`），所以解析后的密钥到不了循环（也到不了派生的子会话）；只是嵌入引用的字符串（`prefix-${VAR}`）是普通字面值，照常展开。`credentials` 是 `credential.get()` 的白名单：智能体只能取它在这里点名的已存储密钥；空或缺失 = 无权限。两个字段对派生方案同样生效，并到达每个子会话。
 
 **常驻智能体**：会话通常按需在第一条消息时派生。`persistent: true` 的智能体在运行时启动后（渠道注册之后）会收到一条合成的 `{ type: "boot", from: "system:supervisor" }` 消息，所以 cron 调度器和队列消费者无需外部流量就能起来。
 

@@ -131,14 +131,16 @@ return json.decode(resp);
 ```ts
 {
   id: "msg-...",                 // 稳定的消息 ID（审计记录以它关联）
-  type: "user",                  // user | agent | timer | shell.result | cron | boot | system
+  type: "user",                  // user | agent | timer | shell.result | cron | confirm.decision | boot | system
   from: "webhook:alice",         // 由核心标记的发送者
+  to?: "agent:planner",          // 可选目标地址
   text: "hello",                 // 渠道文本；可能为空
   channel: "webhook",            // 来源渠道（timer/cron/boot 消息没有）
   reply_to: "...",               // 回复时使用的渠道特定接收方
+  origin_owner?: "...",          // 中继轮次的发起会话键
   ts: 1730000000,                // Unix 秒
   payload: { ... },              // op 特定的数据（见下文）
-  attachments: [ ... ],          // 媒体部件描述符（如有）
+  attachments: [ ... ],          // MediaPart 描述符（{ type, text?, mime?, handle?, url?, data?, name?, size? }）
   provenance: {                  // 由核心标记；循环永远无法控制
     kind: "channel",             // channel | agent | timer | shell | scheduler | system | studio
                                  // timer = 一次 session.scheduler.* 触发，范围限于
@@ -147,7 +149,7 @@ return json.decode(resp);
     principal: "webhook:alice",
     parent: "...",               // 父会话 ID（agent 消息）
     request_id: "...",           // 关联 ID（agent.request / agent.reply）
-    user_uuid: "u_...",          // 本轮次代表的租户，或 null/undefined
+    user_uuid: "u_...",          // 本轮次代表的租户（string；未关联时省略或为 ""）
     membership_uuid: "...",      // 群组上下文（经过校验时才有）
   },
 }
@@ -157,10 +159,10 @@ return json.decode(resp);
 
 | `type` | 来自哪里 | `payload` |
 |---|---|---|
-| `user` | 某个渠道，或 Studio 演练场 | 渠道相关（`chat_id`、`chat_type`、`chat_title`、`mentioned`、`is_reply_to_bot`、`reply_to_text`、`message_thread_id`、`text` 等） |
+| `user` | 某个渠道，或 Studio 演练场 | 渠道相关（`chat_id`、`chat_type`、`chat_title`、`mentioned`、`is_reply_to_bot`、`reply_to_text`、`message_thread_id`、`text`、`openai.chat` 字段等） |
 | `agent` | `agent.send` / `agent.request` / `agent.spawn` 流量 | 发送方的 payload 对象 |
 | `timer` | `scheduler.every/after/cron` | `{ timer_id: "..." }` |
-| `shell.result` | 一个 `shell.start` 作业结束 | 该作业：`{ id, state, exit_code, stdout, stderr, changed, ... }` |
+| `shell.result` | 一个 `shell.start` 作业结束 | 完整 `SandboxJob`：`{ ok, id, state, project, command, started_at, ended_at?, stdout, stderr, exit_code, timed_out, truncated, duration_ms, error?, changed?, deleted?, conflicts?, skipped? }` |
 | `cron` | 引擎的 `every:` / `cron:` 触发器 | 触发器的 `payload:` 原样复制 |
 | `boot` | supervisor 为 `persistent: true` 的智能体发出 | 无 |
 | `system` | 引擎生命周期消息（例如 `agent.died`） | 事件相关 |
@@ -336,15 +338,16 @@ files.scratch.list();
 session.inbox() -> Message                  // 挂起
 session.send(text, opts?)                   // 回复当前活跃的消息
 session.send(text, { attachments: parts })
-session.reply(t)                            // 结构化回复
-session.send_delta(text)                    // 流式增量
-session.push(channel, reply_to, text, opts?) // 能力：channel.push
-session.push_user(uuid, text)                // 能力：channel.push；需要身份层
-session.skip(reason?)                        // 干净地跳过回复；在事件中心记录原因
-session.exit()                               // 结束会话（不再恢复）
-session.state.set(key, value)                // 能力：session.state
-session.state.get(key) -> value | null | undefined
-session.state.delete(key)
+session.reply(t)                            // 结构化回复 -> boolean
+                                              // { text?, tool_calls?, finish_reason?, usage?, reasoning?, thinking? }
+session.send_delta(text) -> boolean           // 流式增量
+session.push(channel, reply_to, text, opts?) -> boolean // 能力：channel.push
+session.push_user(uuid, text) -> boolean      // 能力：channel.push；需要身份层
+session.skip(reason?) -> boolean              // 干净地跳过回复；在事件中心记录原因
+session.exit() -> never                       // 结束会话（不再恢复）
+session.state.set(key, value) -> boolean      // 能力：session.state
+session.state.get(key) -> value | null
+session.state.delete(key) -> boolean
 session.state.list() -> { [key]: value }
 ```
 
@@ -366,21 +369,22 @@ os.env(name) -> string    // 引擎的环境变量；未设置时为 ""
 agent.info() -> {
   name, session_id, address, model, instructions,
   history_budget,
-  memory: { stores: { [name]: { backend, table, features, locality } },
-            write, recall, embed_model, rerank_model, oversample },
-  shell, ssh, skills, capabilities,
-  agent_model, instructions_append, ...          // 按用户的覆盖项
+  memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
+            write?, recall?, embed_model?, rerank_model?, oversample? },
+  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+  skills: string[] | null, capabilities: string[] | null,
+  agent_model?, instructions_append?            // 按用户的覆盖项
 }
 agent.config() -> {
-  name, model, instructions_path | instructions_prompt,
+  name, model, instructions_path, instructions_prompt?,
   prompts: { [key]: "text" },
-  goal?: { type, success_signal, max_turns, on_goal_met },
+  goal?: unknown,
   extras: { ... }
 }
-agent.send(address, payload)                    // 能力：agent.send
-agent.request(address, payload, timeout_s?) -> Message  // 能力：agent.request
-agent.reply(request_id, payload)                // 由请求的归属方授权
-agent.list() -> [ { session_id, agent, parent_id } ]    // 限于联系人范围
+agent.send(address, payload?) -> boolean        // 能力：agent.send
+agent.request(address, payload?, timeout_s?) -> Message // 能力：agent.request
+agent.reply(request_id, payload?) -> boolean    // 由请求的归属方授权
+agent.list() -> [ { session_id, agent, parent_id? } ]   // 限于联系人范围
 agent.spawn(profile, spec?) -> { address, session_id, agent } // 能力：agent.spawn
 ```
 
@@ -409,14 +413,14 @@ scheduler.cancel(id)
 
 ```ts
 llm.chat(messages, opts?) -> {
-  text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media?
+  text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media?
 }
-llm.stream(messages, opts?) -> Iterable<string>
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
-openai.request() -> { model, messages, tools, ... } // 原始 OpenAI 渠道载荷
+llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
+llm.forward(opts?) -> { text, tool_calls?, finish_reason, usage, thinking, thinking_blocks?, media? }
+openai.request() -> { model, stream, messages, params, tools?, tool_choice?, user?, metadata? }
 llm.decide(input, questions, opts?) -> { answers, usage, model }
-llm.embed(inputs, opts?) -> { vectors, usage }
-llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
+llm.embed(inputs, opts?) -> { vectors, usage }     // opts: { model?, task?, dimensions?, merged? }
+llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] } // opts: { model?, top_n? }
 ```
 
 `messages` 是 `{ role, content }` 轮次的数组，多模态轮次用 `{ role, parts: [...] }`。工具历史用 `tool_calls`、`tool_call_id`，以及 `role: "tool"` 轮次上的 `tool_result`/`content`。开启 thinking 续接 Anthropic 工具循环时，在 assistant 轮重放 `thinking_blocks`。
@@ -428,9 +432,14 @@ llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
   model: "default",          // 一个 models: 条目；"" = 智能体默认模型
   temperature: 0.7,
   max_tokens: 4096,
+  top_p: 0.9,
+  stop: ["END"],             // string 或 string[]
+  seed: 42,
   thinking: "off"|"low"|"medium"|"high"|"xhigh"|"max",
   tools: tools.list(),       // 模型可见的工具定义
-  tool_choice: "auto"|"none",
+  tool_choice: "auto",       // "auto"|"none"|"required"|"function:<name>"|{ name }|{ type?: "function", function: { name } }
+  parallel_tool_calls: true,
+  response_format: { type: "json_object" }, // 或 { type: "text" } | { type: "json_schema", json_schema: {...} }
 }
 ```
 
@@ -459,7 +468,7 @@ store.scopes(table) -> [ "user:<uuid>", ... ]   // 仅限维护来源
 
 ```ts
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
-tools.run(name, args, opts?) -> result
+tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 ```
 
@@ -480,7 +489,7 @@ tool.def({
 });
 ```
 
-声明的工具会并入 `tools.list()`，并由 `tools.run` 分派；抛错的处理器返回 `{ ok: false, error: ... }`，而不是把循环搞死。可见性和 Go 注册的工具完全一样，跟随智能体的 `skills` 和 `tools.policy.default` —— 被隐藏的声明工具既不列出也不可分派。Go 策略（`forbidden`、`needs_confirm`）管不到循环自己声明的处理器。
+声明的工具会并入 `tools.list()`，并由 `tools.run` 分派；抛错的处理器返回 `{ ok: false, tool, error }`，而不是把循环搞死（返回 `null`/`undefined` 时返回 `{ ok: true, tool }`）。可见性和 Go 注册的工具完全一样，跟随智能体的 `skills` 和 `tools.policy.default` —— 被隐藏的声明工具既不列出也不可分派。Go 策略（`forbidden`、`needs_confirm`）管不到循环自己声明的处理器。
 
 如果某个工具（Go 的，或通过覆盖声明的）带 `needs_confirm: true`，运行时会拦下调用，创建一条绑定会话、工作区、合资格审批人、动作修订版本、参数与目标地址的单次审批记录，并暂停等待已验证确认（渠道 `[ref:<id>]` / `confirm.decision` 或 Studio 内联脱敏审批卡片）。脚本输入不能伪造或传入 `confirmed: true`；`opts.idempotency_key` 会在运行时存储中持久化写入意图，从而在重试时重播已完成结果，并在中断导致结果不确定时故障关闭（提示等待上限为十分钟）。
 
@@ -488,23 +497,27 @@ tool.def({
 
 ```ts
 shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, timed_out,
-                                 truncated, changed, deleted, conflicts, skipped }
-shell.start(command, opts?) -> { id, state: "running" }   // 结果会投递到收件箱
-shell.status(job_id) / shell.cancel(job_id)
-shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, effective_packages, verified }
+                                 truncated, project, environment, changed?, deleted?, conflicts?, skipped? }
+shell.start(command, opts?) -> SandboxJob                // 结果会投递到收件箱
+shell.status(job_id) -> SandboxJob
+shell.cancel(job_id) -> SandboxJob
+shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, profile_packages?,
+                                 environment_packages?, effective_packages, added?, removed?,
+                                 translated?, apt_hints?, verified }
 
-// opts: { project, environment, packages, workdir, env, timeout } // timeout 以秒为单位
-// shell.packages opts: { action?, packages?, project?, verify?, translate_apt? }
+// opts: { project?, environment?, packages?, workdir?, env?, timeout? } // timeout 以秒为单位
+// shell.packages opts: { action?: "list"|"add"|"remove"|"set"|"clear"|"install"|"uninstall"|"replace",
+//                        packages?, project?, verify?, translate_apt? }
 ```
 
 每次调用都是文件存储里某个项目上、某个沙箱里的一条命令。命令在项目里写的东西结束时会被存下；别的一概活不到下一次调用，而下一次调用可以在任何实例上跑。非零退出码是结果；跑不起来的作业会抛错。远程 SSH 连接改用 `ssh.spawn`、`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close`（需要 `net.ssh`）。完整规则见脚本插件开发参考。
 
 ```ts
-const conn = ssh.spawn({ host: "box:22", user: "dev" })
-const out  = ssh.exec(conn.id, "uname -a")
-ssh.write(conn.id, "/tmp/flag", "1")
-const txt  = ssh.read(conn.id, "/tmp/flag")
-ssh.close(conn.id)
+const conn = ssh.spawn({ host: "box:22", user: "dev" }) // -> { id, provider, state: 1 | 3 }
+const out  = ssh.exec(conn.id, "uname -a")          // -> { stdout, stderr, exit_code, duration_ms }
+ssh.write(conn.id, "/tmp/flag", "1")                // -> boolean
+const txt  = ssh.read(conn.id, "/tmp/flag")         // -> { ok, path, content }
+ssh.close(conn.id)                                  // -> boolean
 ```
 
 ### 6.9 `http` 与 `os`
@@ -525,7 +538,7 @@ http.post(url, body, opts?)
 // }
 ```
 
-任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。需要 `net.http`（它同时门控 `os.env`；`os.env` 未设置时返回 `""`，托管/cell 模式下会报错）。
+任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size, truncated? }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。需要 `net.http`（`os.env` 在标准智能体下由 `os.env` 能力门控；未设置时返回 `""`，托管/cell 模式下会报错）。
 
 声明式的 `tools.http` 条目也会以 `http:<name>` 注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
 
@@ -539,29 +552,29 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 
 mail.smtp_send(opts) -> { ok, sent }
 // opts: { host, port: 465, user, from, to: [...], subject,
-//         text_body, auth: { service: "..." } }
+//         text_body (or body), auth: { service: "..." } }
 ```
 
-密码在调用时从凭据存储解析，永远不过桥。`mail.*` 不受 HTTP 私有地址防护约束。需要 `net.mail`。
+密码在调用时从凭据存储解析，永远不过桥。`mail.*` 遵守统一 `net` ACL 策略与凭据 `allowed_hosts`。需要 `net.mail`。
 
 ### 6.11 `files`
 
 ```ts
-files.put(project, path, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.put(project, path, text | { data: base64, mime? } | { handle: "media:...", mime? }, opts?) -> { ok, entry }
 files.meta(project, path) -> { ok, entry }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
-files.delete(project, path) -> { ok: true }
+files.delete(project, path) -> { ok: boolean }
 files.projects() -> string[]
 files.commit(project, { ref: "main", message: "..." }?) -> { ok, commit }
 files.checkout(project, ref | commit_id) -> { ok, manifest }
 
-files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.scratch.put(name, text | { data: base64, mime? } | { handle: "media:...", mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
@@ -571,12 +584,12 @@ files.scratch.list() -> { ok, entries }
 ### 6.12 `user`
 
 ```ts
-user.current() -> { registered, id, display_name, identities }
-user.usage() -> { input, output, cached, reasoning, calls, failed,
-                  billable, used, limit, remaining, unlimited, in_flight }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.usage() -> { registered: false } | { registered: true, input, output, cached, reasoning,
+                  calls, failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
 user.has_credential(service) -> { service, present }
-user.get(id) -> profile          // 仅限维护来源
-user.list() -> [ profile ]       // 仅限维护来源
+user.get(id) -> UserProfile       // 仅限维护来源
+user.list() -> UserProfile[] | null // 仅限维护来源
 ```
 
 关于本轮所服务用户的只读信息。`has_credential` 回答密钥存不存在，永远不是它的值。`get`/`list` 仅限引擎触发的维护轮次。
@@ -616,19 +629,23 @@ json.decode(text) -> value
 
 ```ts
 search.engines() -> { engines, default }
-search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
 // opts: { engine?, count?, time_range? }
+// results[]: { title, url?, site?, summary?, snippet?, content?, published?, score?, engine? }
 ```
 
 ### 6.16 `browser`
 
 ```ts
-browser.open(opts?) -> { id, url }
-browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector, opts?) / browser.fill(id, selector, value, opts?) / browser.type(id, selector, text, opts?)
-browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
-browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
+browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
+browser.goto(id, url, opts?) -> { ok, url, title?, status? }
+browser.click(id, selector, opts?) -> { ok }
+browser.fill(id, selector, value, opts?) -> { ok }
+browser.type(id, selector, text, opts?) -> { ok }
+browser.press(id, selector, key, opts?) -> { ok }
+browser.wait_for(id, selector, opts?) -> { ok }
+browser.content(id, opts?) -> { ok, url, title?, mode, text?, html?, markdown?, links?, count?, chars?, truncated?, saved?, save_error? }
+browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, data_base64?, base64_truncated?, saved?, save_error? }
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
 ```
@@ -714,12 +731,12 @@ for (let round = 0; round < 6; round++) {
     role: "assistant",
     content: reply.text || "",
     tool_calls: reply.tool_calls,
-    thinking_blocks: reply.thinking_blocks,
+    thinking_blocks: reply.thinking_blocks || undefined,
   });
   for (const call of reply.tool_calls) {
-    const args = typeof call.arguments === "string"
+    const args = call.args || (typeof call.arguments === "string"
       ? json.decode(call.arguments)
-      : (call.arguments || {});
+      : {});
     const res = tools.run(call.name, args);
     messages.push({
       role: "tool",
@@ -734,7 +751,7 @@ for (let round = 0; round < 6; round++) {
 
 ### 7.5 在 TypeScript/JS 里声明工具
 
-在顶层、`loop()` 之前用 `tool.def`。处理器在会话 VM 上跑，可以调用任何操作；抛出的错误变成 `{ ok: false, error: ... }`：
+在顶层、`loop()` 之前用 `tool.def`。处理器在会话 VM 上跑，可以调用任何操作；抛出的错误变成 `{ ok: false, tool, error }`（返回 `null`/`undefined` 时返回 `{ ok: true, tool }`）：
 
 ```ts
 // af-prelude-version: 2
@@ -846,7 +863,7 @@ const r = http.request({
   url: "https://api.example.com/v1/items",
   headers: { Accept: "application/json" },
   auth: { service: "example_api" },   // 由 Go 解析；永远不会进入 JS
-  query: { limit: 10 },
+  query: { limit: "10" },
   timeout: 20,
 });
 if (r.status === 200) {
@@ -1071,7 +1088,7 @@ function loop() {
 }
 ```
 
-`deliver` 接受 `{ agent, key, message, identity_group?, kind? }`。不给 `kind` 时，消息进入 `key` 对应的对话会话，首次消息时创建并一直保留。`kind: "ephemeral"` 给消息一个属于自己的会话，只服务一轮就消失：不占租约、不写收件箱行、ID 永不回收，所以它是无状态流量的正确选择。给它一个每次请求都唯一的键；内置处理器为 [OpenAI 兼容渠道](openai-api.md)就是这么做的：
+`deliver` 接受 `{ type: "deliver", agent, key, message, identity_group?, kind? }`。不给 `kind` 时，消息进入 `key` 对应的对话会话，首次消息时创建并一直保留。`kind: "ephemeral"` 给消息一个属于自己的会话，只服务一轮就消失：不占租约、不写收件箱行、ID 永不回收，所以它是无状态流量的正确选择。给它一个每次请求都唯一的键；内置处理器为 [OpenAI 兼容渠道](openai-api.md)就是这么做的：
 
 ```ts
 if (msg.payload && msg.payload.api === "openai.chat") {
@@ -1092,7 +1109,7 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 
 未知的 `kind` 会被拒绝，消息不会投递；ephemeral 投递也不能携带 `identity_group`。像上面示例给聊天渠道那样用 `msg.from` 给这类请求分键，在共享密钥的渠道上是个错误：所有调用方都是同一个发送者，于是会共用一个会话。拿了消息却在取下一条之前没投递的处理器，等于把它丢了；正在等这个请求的渠道（OpenAI 兼容渠道）会立刻回 503。
 
-路由处理器只能调 `inbox`、`deliver`、`router.state.*`、`runtime.triggers` 和 `log`；其他一律按名称拒绝。它不能发渠道回复，也不能调模型 —— 它负责路由，干活的是会话循环。`router.state` 是持久的、部署范围的状态（每个键默认 30 天 TTL），用于放聊天的路由模式这类东西。默认的 `per_chat` 处理器还实现了 `/group <uuid>` / `/personal` 切换，由引擎校验提议的成员关系；产品想要不同策略就整体替换处理器，但引擎侧的校验不是可选项。
+路由处理器只能调 `inbox`、`deliver`、`router.state.*`、`runtime.triggers`、`json`、`af` 和 `log`；其他一律按名称拒绝。它不能发渠道回复，也不能调模型 —— 它负责路由，干活的是会话循环。`router.state` 是持久的、部署范围的状态（每个键默认 30 天 TTL），用于放聊天的路由模式这类东西。默认的 `per_chat` 处理器还实现了 `/group <uuid>` / `/personal` 切换，由引擎校验提议的成员关系；产品想要不同策略就整体替换处理器，但引擎侧的校验不是可选项。
 
 ---
 

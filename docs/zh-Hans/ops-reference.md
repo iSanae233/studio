@@ -11,7 +11,7 @@
 - **签名**：`session.inbox(): Message` — [Message](types-reference.md#message)
 - **能力要求**：无 · **执行方式**：内联（挂起会话）
 
-挂起会话直到邮箱收到下一条入站消息，同时结束上一轮次。切勿在脚本顶层调用 `session.inbox()`，必须在 `loop()` 内调用。
+挂起会话直到邮箱收到下一条入站消息，同时结束上一轮次。切勿在脚本顶层调用 `session.inbox()`，必须在 `loop()` 内调用。返回 `Message`（`id`、`type`、`from`、`to?`、`text?`、`channel?`、`reply_to?`、`origin_owner?`、`payload?`、`attachments?`、`provenance?`、`ts?`），其中 `msg.payload` 携带按类型或渠道划分的元数据（`timer` 为 `{ timer_id }`，`shell.result` 为 `SandboxJob`，OpenAI 渠道为 `chatapi` 元数据，或各类渠道字段）。
 
 ```ts
 // af-prelude-version: 2
@@ -149,7 +149,7 @@ function stopOnCommand(msg: Message): void {
 - **签名**：`session.state.set(key: string, value: unknown): boolean`
 - **能力要求**：`session.state` · **执行方式**：阻塞
 
-以 `key` 为当前会话持久化存储可 JSON 编码的值（键名最多 128 个 `[A-Za-z0-9._:-]` 字符，单值上限 64 KiB，单会话最多 256 个键）。支持卸载恢复、热重载及跨区域故障转移。
+以 `key` 为当前会话持久化存储可 JSON 编码的值（键名最多 128 个 `[A-Za-z0-9._:-]` 字符，单值上限 64 KiB，单会话最多 256 个键；拒绝 `null` 与 `undefined` 值）。支持卸载恢复、热重载及跨区域故障转移。
 
 ```ts
 // af-prelude-version: 2
@@ -286,7 +286,7 @@ function backoffAttempt(attempt: number): void {
 - **签名**：`agent.info(): AgentInfo` — [AgentInfo](types-reference.md#agentinfo)
 - **能力要求**：无 · **执行方式**：内联
 
-返回当前智能体的有效身份、会话 ID、地址、实际模型（含按用户覆写）、指令、记忆存储和能力列表。
+返回当前智能体的有效 `AgentInfo`（`name`、`session_id`、`address`、`model`、`agent_model?`、`instructions`、`instructions_append?`、`history_budget`、`memory`、`shell`、`ssh`、`skills`、`capabilities`），反映按用户与轮次的覆盖配置。`memory`、`shell` 与 `ssh` 子字段见 [AgentInfo](types-reference.md#agentinfo)。
 
 ```ts
 // af-prelude-version: 2
@@ -301,7 +301,7 @@ function describeSelf(): string {
 - **签名**：`agent.config(): AgentConfig` — [AgentConfig](types-reference.md#agentconfig)
 - **能力要求**：无 · **执行方式**：内联
 
-返回智能体的部署配置数据，其中凭据会脱敏为 `{ env }` 或 `{ cred }` 标记。
+返回智能体的部署配置 `AgentConfig`（`name`、`model`、`instructions_path`、`instructions_prompt?`、`prompts`、`extras`、`goal?`），其中凭据会脱敏为 `{ env }` 或 `{ cred }` 标记。`extras.goal` 会提升到 `goal`，使用 `instructions_prompt` 时 `instructions_path` 为空。
 
 ```ts
 // af-prelude-version: 2
@@ -493,10 +493,10 @@ function streamToUser(messages: ChatMessage[]): string {
 
 ### `llm.forward`
 
-- **签名**：`llm.forward(opts?: LLMForwardOpts): ChatResponse` — [LLMForwardOpts](types-reference.md#llmforwardopts)、[ChatResponse](types-reference.md#chatresponse)
+- **签名**：`llm.forward(opts?: LLMForwardOpts): ChatResponse` — [LLMForwardOpts](types-reference.md#llmforwardopts)、[LLMForwardParams](types-reference.md#llmforwardparams)、[ChatResponse](types-reference.md#chatresponse)
 - **能力要求**：`llm.chat` · **执行方式**：阻塞
 
-在计费路径上转发当前 OpenAI 兼容渠道的请求。注意：`llm.forward` 的采样参数必须嵌套在 `opts.params`（`LLMForwardParams`）中，而不能像 `llm.chat` 那样放在顶层。
+在计费路径上转发当前 OpenAI 兼容渠道的请求（`opts.messages` 会替换客户端消息，而 `opts.tools` 会追加到客户端工具列表）。采样参数必须嵌套在 `opts.params`（`LLMForwardParams`）中，而不能像 `llm.chat` 那样放在顶层。
 
 ```ts
 // af-prelude-version: 2
@@ -541,10 +541,10 @@ function topCandidate(query: string, docs: string[]): string {
 
 ### `llm.decide`
 
-- **签名**：`llm.decide(input: string | MediaPart | MediaPart[] | Record<string, unknown>, questions: Record<string, DecisionQuestion> | Array<DecisionQuestion & { name: string }>, opts?: LLMDecideOpts): DecisionResponse` — [DecisionQuestion](types-reference.md#decisionquestion)、[LLMDecideOpts](types-reference.md#llmdecideopts)、[DecisionResponse](types-reference.md#decisionresponse)
+- **签名**：`llm.decide(input: string | MediaPart | MediaPart[] | Record<string, unknown>, questions: Record<string, DecisionQuestion> | Array<DecisionQuestion & { name: string }>, opts?: LLMDecideOpts): DecisionResponse` — [MediaPart](types-reference.md#mediapart)、[DecisionQuestion](types-reference.md#decisionquestion)、[LLMDecideOpts](types-reference.md#llmdecideopts)、[DecisionResponse](types-reference.md#decisionresponse)
 - **能力要求**：`llm.chat` · **执行方式**：阻塞
 
-针对输入评估封闭集合的 `boolean`、`choice` 或 `score` 问题，返回校准概率与判定结果。
+针对输入 `input`（`string`、`MediaPart`、`MediaPart[]` 或对象）评估封闭集合的 `boolean`、`choice` 或 `score` 问题（支持键映射或 `DecisionQuestion & { name: string }` 数组），返回 `DecisionResponse`（`model`、`answers`、`usage`）。
 
 ```ts
 // af-prelude-version: 2
@@ -726,7 +726,7 @@ function chatWithVisibleTools(userText: string): ChatResponse {
 - **签名**：`tools.run(name: string, args?: Record<string, unknown>, opts?: ToolRunOpts): unknown` — [ToolRunOpts](types-reference.md#toolrunopts)
 - **能力要求**：`tools` · **执行方式**：阻塞（原生/MCP）/ VM 内（`tool.def`）
 
-按名称执行可见工具。原生与 MCP 工具会让出给 Go（需要人工审批时会挂起），`tool.def` 处理函数则在 VM 内同步执行并在异常时返回 `{ ok: false, tool, error }`。有副作用的调用可传入 `idempotency_key`。
+按名称执行可见工具。原生与 MCP 工具会让出给 Go（需要人工审批时最多挂起 10 分钟；脚本不可传入 `confirmed: true`），失败时抛出 `Error`。`tool.def` 处理函数在 VM 内同步执行，抛出异常时返回 `{ ok: false, tool, error }`，返回 `null`/`undefined` 时返回 `{ ok: true, tool }`。有副作用的调用可传入 `idempotency_key`。
 
 ```ts
 // af-prelude-version: 2
@@ -742,7 +742,7 @@ function runCalculator(a: number, b: number): unknown {
 - **签名**：`shell.run(command: string, opts?: ShellJobOpts): ExecResult` — [ShellJobOpts](types-reference.md#shelljobopts)、[ExecResult](types-reference.md#execresult)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-在挂载了项目工作树的隔离沙箱中执行一次性 Linux 命令，等待结束并写回符合条件的文件变更。`opts.timeout` 单位为秒。
+在挂载了项目工作树（`/workspace`）的隔离沙箱中执行一次性 Linux 命令，等待结束并写回符合条件的文件变更。非零 `exit_code` 与 `timed_out` 会返回 `ExecResult`；启动失败、未知环境、排队超时或 OOM 会抛出 `Error`。`opts.timeout` 单位为秒（默认 60s，上限 600s）。
 
 ```ts
 // af-prelude-version: 2
@@ -756,7 +756,7 @@ function runTests(): ExecResult {
 - **签名**：`shell.start(command: string, opts?: ShellJobOpts): SandboxJob` — [ShellJobOpts](types-reference.md#shelljobopts)、[SandboxJob](types-reference.md#sandboxjob)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-将沙箱任务放入后台队列并立即返回 `SandboxJob` 句柄（含 `id` 与 `state`）。完成后会向 `session.inbox()` 投递一条 `{ type: "shell.result" }` 消息。
+将沙箱任务放入后台队列（最长 2 小时）并立即返回 `SandboxJob` 句柄（`ok`、`id`、`state`、`project`、`command`、`started_at` 等）。完成后会向 `session.inbox()` 投递 `{ type: "shell.result" }` 消息，`msg.payload` 为 `SandboxJob`（保留末尾 16 KiB `stdout`/`stderr`）。
 
 ```ts
 // af-prelude-version: 2
@@ -786,7 +786,7 @@ function checkBuild(jobId: string): string {
 - **签名**：`shell.cancel(job_id: string): SandboxJob` — [SandboxJob](types-reference.md#sandboxjob)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-请求取消当前会话所拥有的正在运行的后台沙箱任务。
+请求取消当前会话所拥有的正在运行的后台沙箱任务。在远程执行模式下，取消会抑制工作区文件写回。
 
 ```ts
 // af-prelude-version: 2
@@ -801,7 +801,7 @@ function abortBuild(jobId: string): boolean {
 - **签名**：`shell.packages(opts?: ShellPackagesOpts): ShellPackagesResult` — [ShellPackagesOpts](types-reference.md#shellpackagesopts)、[ShellPackagesResult](types-reference.md#shellpackagesresult)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-查看或修改项目的 `.sandclave/shell.yaml` 软件包声明（`list`、`add`、`remove`、`set`、`clear`、`install`、`uninstall`、`replace`），可选校验 Nix 可用性或转换 apt 包名。
+查看或修改项目的 `.sandclave/shell.yaml` 软件包声明（`action` 默认为 `"list"`，支持 `add`、`remove`、`set`、`clear`、`install`、`uninstall`、`replace`），可选校验 Nix 可用性（`verify`）或转换 apt 包名（`translate_apt`）。返回 `ShellPackagesResult`（`ok`、`action`、`project`、`manifest_path`、`packages`、`profile_packages?`、`environment_packages?`、`effective_packages`、`added?`、`removed?`、`translated?`、`apt_hints?`、`verified`）。
 
 ```ts
 // af-prelude-version: 2
@@ -818,7 +818,7 @@ function ensureJq(project: string): string[] {
 - **签名**：`ssh.spawn(opts?: SSHSpawnOpts): SSHHandle` — [SSHSpawnOpts](types-reference.md#sshspawnopts)、[SSHHandle](types-reference.md#sshhandle)
 - **能力要求**：`net.ssh` · **执行方式**：阻塞
 
-打开持久 SSH 会话（继承 `agents.<name>.ssh` 默认值）。凭据始终保留在 Go 宿主中。
+打开持久 SSH 会话（继承 `agents.<name>.ssh` 默认值）。凭据始终保留在 Go 宿主中；脚本传入的 `opts.key_file` 会被拒绝，必须在宿主档案中配置。
 
 ```ts
 // af-prelude-version: 2
@@ -832,7 +832,7 @@ function openRemoteHost(): SSHHandle {
 - **签名**：`ssh.exec(handle_id: string, command: string, opts?: SSHExecOpts): SSHExecResult` — [SSHExecOpts](types-reference.md#sshexecopts)、[SSHExecResult](types-reference.md#sshexecresult)
 - **能力要求**：`net.ssh` · **执行方式**：阻塞
 
-在已打开的 SSH 句柄上执行命令（`opts.timeout` 单位为秒）。
+在已打开的 SSH 句柄上执行命令（`opts.timeout` 单位为秒）。返回 `SSHExecResult`（`stdout`、`stderr`、`exit_code`、`duration_ms`；注意无 `ok` 字段）。
 
 ```ts
 // af-prelude-version: 2
@@ -936,7 +936,7 @@ function postWebhook(payload: string): boolean {
   const res = http.post("https://hooks.example.com/events", payload, {
     headers: { "Content-Type": "text/plain" },
   });
-  return res.ok;
+  return res.status >= 200 && res.status < 300;
 }
 ```
 
@@ -945,7 +945,7 @@ function postWebhook(payload: string): boolean {
 ### `os.env`
 
 - **签名**：`os.env(name: string): string`
-- **能力要求**：`net.http` · **执行方式**：内联
+- **能力要求**：`os.env`（在虚拟单元模式下归属 `net.http` 且禁用） · **执行方式**：内联
 
 读取白名单内的宿主环境变量（未设置时返回 `""`；在托管/虚拟单元模式下会报错）。
 
@@ -1205,7 +1205,7 @@ function capturePage(handle: string): string | undefined {
 - **签名**：`browser.eval<TResult = unknown>(handle: string, expression: string, arg?: unknown): { ok: boolean; value: TResult }`
 - **能力要求**：`net.browser` · **执行方式**：阻塞
 
-在浏览器页面上下文中执行 JS 表达式，并可传入可 JSON 序列化的 `arg` 参数。
+在浏览器页面上下文中执行 JS 表达式，并可传入可 JSON 序列化的 `arg` 参数，返回 `{ ok: boolean, value: TResult }`。
 
 ```ts
 // af-prelude-version: 2
@@ -1236,7 +1236,7 @@ function closePage(handle: string): void {
 - **签名**：`files.put(project: string, path: string, content: FilePutContent, opts?: FilePutOpts): FileEntryResult` — [FilePutContent](types-reference.md#fileputcontent)、[FilePutOpts](types-reference.md#fileputopts)、[FileEntryResult](types-reference.md#fileentryresult)
 - **能力要求**：`files` · **执行方式**：阻塞
 
-将 UTF-8 文本、base64 `data` 或已有 blob `handle` 写入 `project` 工作树中的 `path`。
+将非空 UTF-8 文本（空字符串 `""` 会被拒绝）、base64 `data` 或已有 blob `handle` 写入 `project` 工作树中的 `path`。
 
 ```ts
 // af-prelude-version: 2
@@ -1343,7 +1343,7 @@ function listMyProjects(): string[] {
 - **签名**：`files.delete(project: string, path: string): { ok: boolean }`
 - **能力要求**：`files` · **执行方式**：阻塞
 
-从 `project` 的工作树中删除 `path`。
+从 `project` 的工作树中删除 `path`，并返回 `{ ok: boolean }`。
 
 ```ts
 // af-prelude-version: 2
@@ -1372,7 +1372,7 @@ function snapshotRelease(project: string): string {
 - **签名**：`files.checkout(project: string, ref: string): FileCheckoutResult` — [FileCheckoutResult](types-reference.md#filecheckoutresult)
 - **能力要求**：`files` · **执行方式**：阻塞
 
-将 `project` 的工作树恢复到指定引用或提交 ID，并返回其清单。
+只读解析指定引用或提交 ID 为 `FileManifest`（`{ commit, files }`），并授予对应的 blob 句柄，不会修改 `project` 的当前工作树。
 
 ```ts
 // af-prelude-version: 2
@@ -1388,7 +1388,7 @@ function restoreMain(project: string): FileEntry[] {
 - **签名**：`files.scratch.put(name: string, content: FilePutContent, opts?: FilePutOpts): FileEntryResult` — [FilePutContent](types-reference.md#fileputcontent)、[FilePutOpts](types-reference.md#fileputopts)、[FileEntryResult](types-reference.md#fileentryresult)
 - **能力要求**：`files` · **执行方式**：阻塞
 
-写入会话级暂存文件（仅限当前会话可见，不会提交到项目树）。
+写入会话级暂存文件（仅限当前会话可见，不会提交到项目树；空字符串 `""` 文本会被拒绝）。
 
 ```ts
 // af-prelude-version: 2
@@ -1627,7 +1627,7 @@ function assertPreludeV2(): void {
 - **签名**：`af.op<T = unknown>(req: { type: string; [key: string]: unknown }): T`
 - **能力要求**：随操作而定 · **执行方式**：底层宿主桥
 
-高层 Prelude 命名空间之下的底层 Go 宿主操作桥。会让出给 Go，当响应 `ok` 为 false 时抛出 `Error`。除调用自定义或内部操作外，优先使用带类型的命名空间方法。
+高层 Prelude 命名空间之下的底层 Go 宿主操作桥（`req` 必须包含 `{ type: string, ... }`）。会让出给 Go，当响应 `ok` 为 false 时将宿主错误解包并抛出 `Error`。除调用自定义或内部操作外，优先使用带类型的命名空间方法。
 
 ```ts
 // af-prelude-version: 2
@@ -1659,7 +1659,7 @@ function lastRoutedAgent(chatKey: string): string | null {
 - **签名**：`router.state.set(key: string, value: unknown, opts?: { ttl_seconds?: number }): boolean` — [RouterState](types-reference.md#routerstate)
 - **能力要求**：无 · **执行方式**：仅限路由器
 
-写入可 JSON 编码的路由状态值（默认 TTL 为 30 天；传 `ttl_seconds: 0` 表示永不过期）。
+写入可 JSON 编码的路由状态值（键最多 128 字符，值上限 64 KiB；拒绝 `null` 与 `undefined`；`opts.ttl_seconds` 默认 30 天，`0` 表示永不过期，负数报错）。
 
 ```ts
 // af-prelude-version: 2
@@ -1701,7 +1701,7 @@ function allChatRoutes(): Record<string, unknown> {
 - **签名**：`session.inbox(): RouterInboxItem` 与 `af.op({ type: "deliver", ... }: RouterDeliverOp)` — [RouterInboxItem](types-reference.md#routerinboxitem)、[RouterDeliverOp](types-reference.md#routerdeliverop)
 - **能力要求**：无 · **执行方式**：仅限路由器
 
-在 `gateway.route` 处理循环中，`session.inbox()` 返回 `{ agent, message }`，`af.op({ type: "deliver", agent, key, message })` 将消息投递到目标会话键。
+在 `gateway.route` 处理循环中，`session.inbox()` 返回 `{ agent, message }`，`af.op({ type: "deliver", agent, key, message, kind?, identity_group? })` 将消息投递到目标会话键（`kind: "ephemeral"` 创建单轮会话，且不能与 `identity_group` 同时使用）。
 
 ```ts
 // af-prelude-version: 2

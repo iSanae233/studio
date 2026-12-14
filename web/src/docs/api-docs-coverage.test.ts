@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import afDts from '../../../docs/ts/af.d.ts?raw'
 import opsDoc from '../../../docs/ops-reference.md?raw'
 import typesDoc from '../../../docs/types-reference.md?raw'
+import typesDocZh from '../../../docs/zh-Hans/types-reference.md?raw'
 import { docHeadings, headingID } from './library'
 
 const SUPPORT_HOOKS = [
@@ -21,12 +22,13 @@ const ROUTER_OPS = [
   'router: session.inbox & deliver',
 ]
 
-function parseAfDts(): { ops: string[]; exportedTypes: string[] } {
+function parseAfDts(): { ops: string[]; exportedTypes: string[]; interfaceFields: Map<string, string[]> } {
   const tree = typescriptLanguage.parser.parse(afDts)
   const textOf = (n: SyntaxNode) => afDts.slice(n.from, n.to)
   const ops: string[] = []
   const seenOps = new Set<string>()
   const exportedTypes: string[] = []
+  const interfaceFields = new Map<string, string[]>()
 
   const walkObjectType = (objNode: SyntaxNode, prefix: string) => {
     for (let ch = objNode.firstChild; ch; ch = ch.nextSibling) {
@@ -64,15 +66,28 @@ function parseAfDts(): { ops: string[]; exportedTypes: string[] } {
     if (!decl) continue
     if (decl.name === 'InterfaceDeclaration' || decl.name === 'TypeAliasDeclaration') {
       const td = decl.getChild('TypeDefinition')
-      if (td && isExport) exportedTypes.push(textOf(td))
-      if (decl.name === 'InterfaceDeclaration' && td && textOf(td) === 'SandclaveGlobals') {
+      const name = td ? textOf(td) : ''
+      if (name && isExport) exportedTypes.push(name)
+      if (decl.name === 'InterfaceDeclaration' && name) {
         const obj = decl.getChild('ObjectType')
-        if (obj) walkObjectType(obj, '')
+        if (name === 'SandclaveGlobals') {
+          if (obj) walkObjectType(obj, '')
+        }
+        if (isExport && obj) {
+          const fields: string[] = []
+          for (let m = obj.firstChild; m; m = m.nextSibling) {
+            if (m.name === 'PropertyType' || m.name === 'MethodType') {
+              const propName = m.getChild('PropertyDefinition')
+              if (propName) fields.push(textOf(propName))
+            }
+          }
+          interfaceFields.set(name, fields)
+        }
       }
     }
   }
 
-  return { ops, exportedTypes }
+  return { ops, exportedTypes, interfaceFields }
 }
 
 interface Section {
@@ -156,9 +171,10 @@ function extractTsBlocks(md: string): string[] {
 }
 
 describe('API docs coverage & validity', () => {
-  const { ops, exportedTypes } = parseAfDts()
+  const { ops, exportedTypes, interfaceFields } = parseAfDts()
   const opsSections = parseH3Sections(opsDoc)
   const typeSections = parseH3Sections(typesDoc)
+  const typeSectionsZh = parseH3Sections(typesDocZh)
 
   it('documents every op, router helper, and support chunk hook with prose and a ts example', () => {
     const expectedOps = [...ops, ...ROUTER_OPS, ...SUPPORT_HOOKS]
@@ -191,6 +207,34 @@ describe('API docs coverage & validity', () => {
       }
     }
     expect({ missing, incomplete }).toEqual({ missing: [], incomplete: [] })
+  })
+
+  it('documents every exported interface field in a Markdown table in EN and zh-Hans types-reference.md', () => {
+    const missingTables: string[] = []
+    const missingFields: string[] = []
+    for (const [docLabel, sections] of [
+      ['types-reference.md', typeSections],
+      ['zh-Hans/types-reference.md', typeSectionsZh],
+    ] as const) {
+      for (const [iface, fields] of interfaceFields) {
+        const sec = sections.get(iface)
+        if (!sec) {
+          missingTables.push(`${docLabel}: ${iface} (missing section)`)
+          continue
+        }
+        const prose = sec.proseLines.join('\n')
+        const hasTable = sec.proseLines.some((line) => line.trimStart().startsWith('|'))
+        if (!hasTable) {
+          missingTables.push(`${docLabel}: ${iface}`)
+        }
+        for (const f of fields) {
+          if (!prose.includes('`' + f + '`')) {
+            missingFields.push(`${docLabel}: ${iface}.${f}`)
+          }
+        }
+      }
+    }
+    expect({ missingTables, missingFields }).toEqual({ missingTables: [], missingFields: [] })
   })
 
   it('has unique heading IDs in ops-reference.md and types-reference.md', () => {

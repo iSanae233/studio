@@ -152,11 +152,11 @@ gateway:
 
 | 调用 | 用途 |
 | --- | --- |
-| `openai.request()` | 完整请求，作为对象：`{ model, stream, messages, tools, tool_choice, params, user, metadata }`。超过 4 MiB 的 JSON 会被拒绝 |
-| `llm.forward(opts?)` | 把本轮的请求转发给模型，不必先实体化。返回 `{ text, tool_calls, finish_reason, usage, thinking, thinking_blocks }` |
-| `session.reply(t)` | 以结构化答案结束本轮：`{ text, tool_calls, finish_reason, usage, reasoning }`（`thinking` 也可作为 `reasoning` 的别名） |
-| `session.send_delta(text)` | 发送答案的一个文本片段 |
-| `session.send(text)` | 把文本追加到答案；循环去取下一条消息时本轮结束 |
+| `openai.request()` | 完整请求，作为对象：`{ model, stream, messages, params: { temperature?, top_p?, max_tokens?, stop?, seed?, response_format?, parallel_tool_calls? }, tools?, tool_choice?, user?, metadata? }`。超过 4 MiB 的 JSON 会被拒绝 |
+| `llm.forward(opts?)` | 把本轮的请求转发给模型，不必先实体化。返回 `{ text, thinking, thinking_blocks?, tool_calls?, finish_reason, usage, media? }` |
+| `session.reply(t)` | 以结构化答案结束本轮（`boolean`）：`{ text?, tool_calls?, finish_reason?, usage?, reasoning?, thinking? }`（`thinking` 也可作为 `reasoning` 的别名） |
+| `session.send_delta(text)` | 发送答案的一个文本片段（`boolean`） |
+| `session.send(text, opts?)` | 把文本（以及可选 `{ attachments }`）追加到答案；循环去取下一条消息时本轮结束 |
 
 `llm.forward`、`openai.request` 和其他 `llm.*` 调用需要 `llm.chat` 能力。
 
@@ -170,7 +170,7 @@ function loop() {
   while (true) {
     session.inbox();
     const reply = llm.forward();
-    session.reply(reply);
+    session.reply({ ...reply, tool_calls: reply.tool_calls ?? undefined });
   }
 }
 ```
@@ -197,10 +197,14 @@ function loop() {
     const facts = memory.recall({ store: "facts", kind: "text", text: msg.text || "", k: 5 });
     let opts = undefined;
     if (facts && facts.length > 0) {
-      const lines = facts.map((hit) => "- " + String(hit.value.text || ""));
+      const lines = facts.map((hit) => {
+        const val = hit.value as { text?: unknown } | null;
+        return "- " + String((val && val.text) || "");
+      });
       opts = { prepend: [{ role: "system", content: lines.join("\n") }] };
     }
-    session.reply(llm.forward(opts));
+    const fwd = llm.forward(opts);
+    session.reply({ ...fwd, tool_calls: fwd.tool_calls ?? undefined });
   }
 }
 ```
@@ -214,10 +218,17 @@ function loop() {
     const msg = session.inbox();
     const req = openai.request();
     const d = llm.decide(msg.text || "", {
-      complex: "Does this coding request require deep multi-file reasoning?",
+      complex: {
+        type: "boolean",
+        instructions: "Does this coding request require deep multi-file reasoning?",
+      },
     }, { model: "router_fast" });
-    const target = d.answers.complex ? "smart" : "fast";
-    session.reply(llm.forward({ model: target, params: req.params }));
+    const target = d.answers.complex?.value ? "smart" : "fast";
+    const fwd = llm.forward({
+      model: target,
+      params: { temperature: req.params.temperature, max_tokens: req.params.max_tokens },
+    });
+    session.reply({ ...fwd, tool_calls: fwd.tool_calls ?? undefined });
   }
 }
 ```

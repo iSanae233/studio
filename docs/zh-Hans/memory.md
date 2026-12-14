@@ -159,6 +159,7 @@ memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
 memory.write({ type: "fact", key: "name:" + msg.from, text: "Their name is Ada." });
 
 // 显式目标：任意存储区、任意键，可选的 ttl（秒）。
+// MemoryRecord 还支持顶层 ts?、ttl? 与 attachments?: MediaPart[]。
 memory.write({ targets: [
   { store: "notes", key: "todo:" + msg.id, value: { text: msg.text }, ttl: 3600 },
 ] });
@@ -168,7 +169,7 @@ memory.write({ targets: [
 
 ### 召回
 
-`memory.recall` 返回 `{ key, value, meta }` 列表。
+`memory.recall(query?, opts?)` 返回 `{ key, value, meta? }` 列表（启用重排时 `plugin:semantic` 会填充 `meta.rerank_score`）。可选 `opts` 接受 `{ model?: string, rerank_model?: string }`。注意 `plugin:recency` 需要传入 `kind: "time"`（而非 `"time_range"`）才会转发 `from` 与 `to`。
 
 ```ts
 // plugin:recency
@@ -179,14 +180,14 @@ memory.recall({ kind: "time", store: "dialogue",
                 from: "2026-11-01T00:00:00Z", to: "2026-11-02T00:00:00Z" });
 
 // plugin:semantic
-memory.recall({ text: msg.text, k: 5 });                         // 语义召回，否则读 dialogue
+memory.recall({ text: msg.text, k: 5 }, { rerank_model: "rerank" }); // 语义召回，否则读 dialogue
 ```
 
 不带 `store` 时，按时间召回读 `dialogue`，所以要在 `facts` 上做全文检索就得指明存储区。时间边界是 RFC3339 字符串。
 
 ### 原始表
 
-`store.put`、`store.get`、`store.query` 和 `store.delete` 按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](loops.md#raw-stores)。
+`store.put`、`store.get`、`store.query`、`store.delete` 与 `store.scopes`（仅维护态）按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](loops.md#raw-stores)。
 
 ## 隔离
 

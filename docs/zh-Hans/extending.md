@@ -93,14 +93,21 @@ files: [greeting.ts, index.ts]
 - 共享策略写成 TypeScript/JS 包；
 - 不想重新编译又要做审核，就用分类器提示词加标签策略，或挂一个 `safety.script_filters` 钩子。
 
-`safety.script_filters` 钩子运行在**没有**会话 prelude 的裸 QuickJS-NG ES VM 中（`session.*`、`llm.*`、`http.*`、`files.*` 均不可用），导出 `filter(input)` 函数并返回 `{ action, reason?, text? }`：
+`safety.script_filters` 钩子运行在**没有**会话 prelude 的裸 QuickJS-NG ES VM 中（`session.*`、`llm.*`、`http.*`、`files.*`、`log.*` 和 `json.*` 均不可用），导出 `ingress(input: SafetyIngressInput): SafetyIngressResult` 与/或 `egress(input: SafetyEgressInput): SafetyEgressResult`（见[类型定义](types-reference.md#safetyingressinput)）：
 
 ```ts
-function filter(input: { text: string; direction: "ingress" | "egress" }) {
-  if (/secret-token/i.test(input.text)) {
-    return { action: "block", reason: "token leak" };
+function ingress(input: SafetyIngressInput): SafetyIngressResult {
+  if (/secret-token/i.test(input.message)) {
+    return { drop: true, skip: true, refusal: "Blocked by policy.", reason: "token leak" };
   }
-  return { action: "pass" };
+  return { text: input.message };
+}
+
+function egress(input: SafetyEgressInput): SafetyEgressResult {
+  if (/secret-token/i.test(input.text)) {
+    return { drop: true, fallback: "Response redacted.", reason: "token leak" };
+  }
+  return { text: input.text };
 }
 ```
 
@@ -163,7 +170,7 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 | --- | --- | --- | --- |
 | `safety.ingress` | 过滤器 | Go，核心掌管 | 在循环看到消息之前运行；可以丢弃消息、跳过本轮，或改写文本。基线过滤器在入站均不丢弃（`affect-guard` 仅作用于出站），而 `classifier:<name>` 与 `script:<name>` 过滤器可以拦截、跳过或重定向。 |
 | `safety.egress` | 过滤器 | Go，核心掌管 | 在回复送达渠道之前运行；可以丢弃回复（可附带由核心撰写的兜底文案）。 |
-| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 分片并行的 QuickJS-NG VM（`gateway.router_workers`，默认 4）。读取消息并返回会话地址。路由处理器只能调用 `inbox`、`deliver`、`runtime.triggers`、`router.state.*` 和 `log`，其他一律按名称拒绝。 |
+| `gateway.route` | 处理器 | 由 `gateway.route` 指定的脚本文档块，默认 `plugin:per_chat` | 分片并行的 QuickJS-NG VM（`gateway.router_workers`，默认 4）。读取 `session.inbox(): RouterInboxItem` 并通过 `af.op({ type: "deliver", agent, key, message, kind?, identity_group? })` 投递。可用全局对象为 `router.state`、`session.inbox`、`af`、`log`、`runtime` 与 `json`（见 [RouterGlobals](types-reference.md#routerglobals)），其他一律按名称拒绝。 |
 
 ### 脚本按约定调用的名字
 
@@ -171,10 +178,10 @@ Sandclave 没有钩子注册表。引擎自己分发三个点，其余全靠 **�
 
 | 配置写法 | 脚本需定义的全局 | 调用方 |
 | --- | --- | --- |
-| 记忆方案 `write: plugin:routing_table` | `memory_routing_table(record)` | prelude 的 `memory.write` |
-| 记忆方案 `recall: plugin:recency` | `memory_recall_handler(query, opts)` | prelude 的 `memory.recall` |
-| 记忆方案 `recall: plugin:semantic` | `memory_semantic_recall_handler(query, opts)` | prelude 的 `memory.recall` |
-| 支持片段 `plugin:token_budget` | `token_budget(messages, budget)` | 循环，需要裁剪提示词时 |
+| 记忆方案 `write: [plugin:routing_table]` | `memory_routing_table(record: MemoryRecord \| null): MemoryRouteTarget[]` | prelude 的 `memory.write` |
+| 记忆方案 `recall: plugin:recency` | `memory_recall_handler(query: MemoryRecallQuery \| null, opts?: MemoryRecallOpts \| null): StoreRecord[]` | prelude 的 `memory.recall` |
+| 记忆方案 `recall: plugin:semantic` | `memory_semantic_recall_handler(query: MemoryRecallQuery \| null, opts?: MemoryRecallOpts \| null): StoreRecord[]` | prelude 的 `memory.recall` |
+| 支持片段 `plugin:token_budget` | `token_budget(messages: ChatMessage[], budget?: number): ChatMessage[]`（默认 `6000`） | 循环，需要裁剪提示词时 |
 | `gateway.route` `plugin:per_chat` | `loop()` | 路由器（`gateway.route` 处理器，而非智能体会话循环） |
 
 > **说明**：只有 `safety.ingress`、`safety.egress` 和 `gateway.route` 由核心直接分发。本地 Shell 命令受 `shell.exec` 能力约束，远程 SSH 受 `net.ssh` 约束（不存在命令策略钩子）；需要在崩溃或热重载后保留的状态，请使用 `session.state.*`。

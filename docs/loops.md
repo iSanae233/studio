@@ -172,14 +172,16 @@ when finished.
 ```ts
 {
   id: "msg-...",                 // stable message id (audit joins on it)
-  type: "user",                  // user | agent | timer | shell.result | cron | boot | system
+  type: "user",                  // user | agent | timer | shell.result | cron | confirm.decision | boot | system
   from: "webhook:alice",         // core-stamped sender
+  to?: "agent:planner",          // optional target address
   text: "hello",                 // channel text; may be empty
   channel: "webhook",            // origin channel (absent on timer/cron/boot)
   reply_to: "...",               // channel-specific recipient for a reply
+  origin_owner?: "...",          // originating session key when relayed
   ts: 1730000000,                // Unix seconds
   payload: { ... },              // op-specific data (see below)
-  attachments: [ ... ],          // media part descriptors, when present
+  attachments: [ ... ],          // MediaPart descriptors ({ type, text?, mime?, handle?, url?, data?, name?, size? })
   provenance: {                  // CORE-STAMPED; never loop-controlled
     kind: "channel",             // channel | agent | timer | shell | scheduler | system | studio
                                  // timer = a session.scheduler.* fire, scoped to the
@@ -188,7 +190,7 @@ when finished.
     principal: "webhook:alice",
     parent: "...",               // parent session id (agent messages)
     request_id: "...",           // correlation id (agent.request / agent.reply)
-    user_uuid: "u_...",          // tenant this turn acts for, or null/undefined
+    user_uuid: "u_...",          // tenant this turn acts for (string; absent or "" when unlinked)
     membership_uuid: "...",      // group context, when one was validated
   },
 }
@@ -198,10 +200,10 @@ when finished.
 
 | `type` | Where it comes from | `payload` |
 |---|---|---|
-| `user` | a channel or the Studio playground | channel-specific (`chat_id`, `chat_type`, `chat_title`, `mentioned`, `is_reply_to_bot`, `reply_to_text`, `message_thread_id`, `text`, ...) |
+| `user` | a channel or the Studio playground | channel-specific (`chat_id`, `chat_type`, `chat_title`, `mentioned`, `is_reply_to_bot`, `reply_to_text`, `message_thread_id`, `text`, `openai.chat` fields, ...) |
 | `agent` | `agent.send` / `agent.request` / `agent.spawn` traffic | the sender's payload object |
 | `timer` | `scheduler.every/after/cron` | `{ timer_id: "..." }` |
-| `shell.result` | a `shell.start` job ending | the job: `{ id, state, exit_code, stdout, stderr, changed, ... }` |
+| `shell.result` | a `shell.start` job ending | full `SandboxJob`: `{ ok, id, state, project, command, started_at, ended_at?, stdout, stderr, exit_code, timed_out, truncated, duration_ms, error?, changed?, deleted?, conflicts?, skipped? }` |
 | `cron` | an engine `every:` / `cron:` trigger | the trigger's `payload:` copied verbatim |
 | `boot` | the supervisor, for `persistent: true` agents | none |
 | `system` | engine lifecycle messages (e.g. `agent.died`) | event-specific |
@@ -418,15 +420,16 @@ All signatures below are the prelude's. Failures throw an `Error`; use
 session.inbox() -> Message                  // parks
 session.send(text, opts?)                   // reply to the active message
 session.send(text, { attachments: parts })
-session.reply(t)                            // structured reply
-session.send_delta(text)                    // streaming delta
-session.push(channel, reply_to, text, opts?) // cap: channel.push
-session.push_user(uuid, text)                // cap: channel.push; identity layer
-session.skip(reason?)                        // skip replying cleanly; records reason in Event Center
-session.exit()                               // end the session (never resumes)
-session.state.set(key, value)                // cap: session.state
-session.state.get(key) -> value | null | undefined
-session.state.delete(key)
+session.reply(t)                            // structured reply -> boolean
+                                              // { text?, tool_calls?, finish_reason?, usage?, reasoning?, thinking? }
+session.send_delta(text) -> boolean           // streaming delta
+session.push(channel, reply_to, text, opts?) -> boolean // cap: channel.push
+session.push_user(uuid, text) -> boolean      // cap: channel.push; identity layer
+session.skip(reason?) -> boolean              // skip replying cleanly; records reason in Event Center
+session.exit() -> never                       // end the session (never resumes)
+session.state.set(key, value) -> boolean      // cap: session.state
+session.state.get(key) -> value | null
+session.state.delete(key) -> boolean
 session.state.list() -> { [key]: value }
 ```
 
@@ -453,21 +456,22 @@ is accepted as a no-op. Cron triggers, by contrast, match in
 agent.info() -> {
   name, session_id, address, model, instructions,
   history_budget,
-  memory: { stores: { [name]: { backend, table, features, locality } },
-            write, recall, embed_model, rerank_model, oversample },
-  shell, ssh, skills, capabilities,
-  agent_model, instructions_append, ...          // per-user overrides
+  memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
+            write?, recall?, embed_model?, rerank_model?, oversample? },
+  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+  skills: string[] | null, capabilities: string[] | null,
+  agent_model?, instructions_append?            // per-user overrides
 }
 agent.config() -> {
-  name, model, instructions_path | instructions_prompt,
+  name, model, instructions_path, instructions_prompt?,
   prompts: { [key]: "text" },
-  goal?: { type, success_signal, max_turns, on_goal_met },
+  goal?: unknown,
   extras: { ... }
 }
-agent.send(address, payload)                    // cap: agent.send
-agent.request(address, payload, timeout_s?) -> Message  // cap: agent.request
-agent.reply(request_id, payload)                // authorized by the request owner
-agent.list() -> [ { session_id, agent, parent_id } ]    // contact-scoped
+agent.send(address, payload?) -> boolean        // cap: agent.send
+agent.request(address, payload?, timeout_s?) -> Message // cap: agent.request
+agent.reply(request_id, payload?) -> boolean    // authorized by the request owner
+agent.list() -> [ { session_id, agent, parent_id? } ]   // contact-scoped
 agent.spawn(profile, spec?) -> { address, session_id, agent } // cap: agent.spawn
 ```
 
@@ -514,14 +518,14 @@ with a fixed hour. Use `every`/`after` (or engine triggers) for richer schedules
 
 ```ts
 llm.chat(messages, opts?) -> {
-  text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media?
+  text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media?
 }
-llm.stream(messages, opts?) -> Iterable<string>
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
-openai.request() -> { model, messages, tools, ... } // raw OpenAI channel payload
+llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
+llm.forward(opts?) -> { text, tool_calls?, finish_reason, usage, thinking, thinking_blocks?, media? }
+openai.request() -> { model, stream, messages, params, tools?, tool_choice?, user?, metadata? }
 llm.decide(input, questions, opts?) -> { answers, usage, model }
-llm.embed(inputs, opts?) -> { vectors, usage }
-llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] }
+llm.embed(inputs, opts?) -> { vectors, usage }     // opts: { model?, task?, dimensions?, merged? }
+llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] } // opts: { model?, top_n? }
 ```
 
 `messages` is an array of `{ role, content }` turns, or `{ role, parts: [...] }`
@@ -536,9 +540,14 @@ the assistant turn when continuing an Anthropic tool loop with thinking on.
   model: "default",          // a models: entry; "" = agent default
   temperature: 0.7,
   max_tokens: 4096,
+  top_p: 0.9,
+  stop: ["END"],             // string or string[]
+  seed: 42,
   thinking: "off"|"low"|"medium"|"high"|"xhigh"|"max",
   tools: tools.list(),       // model-visible tool specs
-  tool_choice: "auto"|"none",
+  tool_choice: "auto",       // "auto"|"none"|"required"|"function:<name>"|{ name }|{ type?: "function", function: { name } }
+  parallel_tool_calls: true,
+  response_format: { type: "json_object" }, // or { type: "text" } | { type: "json_schema", json_schema: {...} }
 }
 ```
 
@@ -578,7 +587,7 @@ enumerates user scopes without reading one user's turn.
 
 ```ts
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
-tools.run(name, args, opts?) -> result
+tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 ```
 
@@ -600,7 +609,7 @@ tool.def({
 ```
 
 Declared tools merge into `tools.list()` and dispatch in `tools.run`; a handler
-that throws returns `{ ok: false, error: ... }` instead of killing the loop.
+that throws returns `{ ok: false, tool, error }` instead of killing the loop (returning `null`/`undefined` yields `{ ok: true, tool }`).
 Visibility follows the agent's `skills` and `tools.policy.default` exactly as
 Go-registered tools do — a hidden declared tool is not listed and not
 dispatchable. The Go policy (`forbidden`, `needs_confirm`) does not gate the
@@ -620,13 +629,17 @@ ten minutes).
 
 ```ts
 shell.run(command, opts?)   -> { ok, exit_code, stdout, stderr, duration_ms, timed_out,
-                                 truncated, changed, deleted, conflicts, skipped }
-shell.start(command, opts?) -> { id, state: "running" }   // result arrives in the inbox
-shell.status(job_id) / shell.cancel(job_id)
-shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, effective_packages, verified }
+                                 truncated, project, environment, changed?, deleted?, conflicts?, skipped? }
+shell.start(command, opts?) -> SandboxJob                // result arrives in inbox
+shell.status(job_id) -> SandboxJob
+shell.cancel(job_id) -> SandboxJob
+shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, profile_packages?,
+                                 environment_packages?, effective_packages, added?, removed?,
+                                 translated?, apt_hints?, verified }
 
-// opts: { project, environment, packages, workdir, env, timeout } // timeout in seconds
-// shell.packages opts: { action?, packages?, project?, verify?, translate_apt? }
+// opts: { project?, environment?, packages?, workdir?, env?, timeout? } // timeout in seconds
+// shell.packages opts: { action?: "list"|"add"|"remove"|"set"|"clear"|"install"|"uninstall"|"replace",
+//                        packages?, project?, verify?, translate_apt? }
 ```
 
 Each call is one command in one sandbox on one project from the files store.
@@ -637,11 +650,11 @@ exit code is a result; a job that could not run throws an error. Remote SSH conn
 full rules are in the Script Plugin Development reference.
 
 ```ts
-const conn = ssh.spawn({ host: "box:22", user: "dev" })
-const out  = ssh.exec(conn.id, "uname -a")
-ssh.write(conn.id, "/tmp/flag", "1")
-const txt  = ssh.read(conn.id, "/tmp/flag")
-ssh.close(conn.id)
+const conn = ssh.spawn({ host: "box:22", user: "dev" }) // -> { id, provider, state: 1 | 3 }
+const out  = ssh.exec(conn.id, "uname -a")          // -> { stdout, stderr, exit_code, duration_ms }
+ssh.write(conn.id, "/tmp/flag", "1")                // -> boolean
+const txt  = ssh.read(conn.id, "/tmp/flag")         // -> { ok, path, content }
+ssh.close(conn.id)                                  // -> boolean
 ```
 
 ### 6.9 `http` and `os`
@@ -665,7 +678,7 @@ http.post(url, body, opts?)
 Any HTTP status is a successful request result (`ok` says the request
 completed; `status` says what the server said). The body is capped at 10 MiB
 (`truncated` is set when it was cut); `save_to` also writes the full response
-bytes to scratch (`saved: { name, handle, size }`) while still returning `body`
+bytes to scratch (`saved: { name, handle, size, truncated? }`) while still returning `body`
 up to the 10 MiB cap. Private, loopback, link-local and reserved destinations
 are refused in the dialer unless allowed by `net` ACLs. Needs `net.http` (which also
 gates `os.env`; `os.env` returns `""` when unset and errors in hosted/cell mode).
@@ -682,31 +695,31 @@ mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
 
 mail.smtp_send(opts) -> { ok, sent }
 // opts: { host, port: 465, user, from, to: [...], subject,
-//         text_body, auth: { service: "..." } }
+//         text_body (or body), auth: { service: "..." } }
 ```
 
 The password is resolved from the credential store at call time and never
-crosses the bridge. `mail.*` is not covered by the HTTP private-address guard.
+crosses the bridge. `mail.*` obeys the unified `net` ACL policy and credential `allowed_hosts`.
 Needs `net.mail`.
 
 ### 6.11 `files`
 
 ```ts
-files.put(project, path, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.put(project, path, text | { data: base64, mime? } | { handle: "media:...", mime? }, opts?) -> { ok, entry }
 files.meta(project, path) -> { ok, entry }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.grep(project, pattern, opts?) -> { ok, matches, truncated }
+files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
-files.delete(project, path) -> { ok: true }
+files.delete(project, path) -> { ok: boolean }
 files.projects() -> string[]
 files.commit(project, { ref: "main", message: "..." }?) -> { ok, commit }
 files.checkout(project, ref | commit_id) -> { ok, manifest }
 
-files.scratch.put(name, text | { data: base64, handle: "media:...", mime: "..." }, opts?) -> { ok, entry }
+files.scratch.put(name, text | { data: base64, mime? } | { handle: "media:...", mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
-files.scratch.grep(pattern, opts?) -> { ok, matches, truncated }
+files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.scratch.patch(name, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.scratch.list() -> { ok, entries }
 ```
@@ -718,12 +731,12 @@ named ref — versioning is engine-native, not a git server. Needs `files`.
 ### 6.12 `user`
 
 ```ts
-user.current() -> { registered, id, display_name, identities }
-user.usage() -> { input, output, cached, reasoning, calls, failed,
-                  billable, used, limit, remaining, unlimited, in_flight }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.usage() -> { registered: false } | { registered: true, input, output, cached, reasoning,
+                  calls, failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
 user.has_credential(service) -> { service, present }
-user.get(id) -> profile          // maintenance provenance only
-user.list() -> [ profile ]       // maintenance provenance only
+user.get(id) -> UserProfile       // maintenance provenance only
+user.list() -> UserProfile[] | null // maintenance provenance only
 ```
 
 Read-only facts about the person the turn serves. `has_credential` answers
@@ -770,19 +783,23 @@ Everything crossing the bridge is JSON-encoded. Consequences:
 
 ```ts
 search.engines() -> { engines, default }
-search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms? }
+search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
 // opts: { engine?, count?, time_range? }
+// results[]: { title, url?, site?, summary?, snippet?, content?, published?, score?, engine? }
 ```
 
 ### 6.16 `browser`
 
 ```ts
-browser.open(opts?) -> { id, url }
-browser.goto(id, url, opts?) -> { url, title, status }
-browser.click(id, selector, opts?) / browser.fill(id, selector, value, opts?) / browser.type(id, selector, text, opts?)
-browser.press(id, selector, key, opts?) / browser.wait_for(id, selector, opts?)
-browser.content(id, opts?) -> { html, text, url, title }
-browser.screenshot(id, opts?) -> { handle, mime, size, saved? }
+browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
+browser.goto(id, url, opts?) -> { ok, url, title?, status? }
+browser.click(id, selector, opts?) -> { ok }
+browser.fill(id, selector, value, opts?) -> { ok }
+browser.type(id, selector, text, opts?) -> { ok }
+browser.press(id, selector, key, opts?) -> { ok }
+browser.wait_for(id, selector, opts?) -> { ok }
+browser.content(id, opts?) -> { ok, url, title?, mode, text?, html?, markdown?, links?, count?, chars?, truncated?, saved?, save_error? }
+browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, data_base64?, base64_truncated?, saved?, save_error? }
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
 ```
@@ -873,12 +890,12 @@ for (let round = 0; round < 6; round++) {
     role: "assistant",
     content: reply.text || "",
     tool_calls: reply.tool_calls,
-    thinking_blocks: reply.thinking_blocks,
+    thinking_blocks: reply.thinking_blocks || undefined,
   });
   for (const call of reply.tool_calls) {
-    const args = typeof call.arguments === "string"
+    const args = call.args || (typeof call.arguments === "string"
       ? json.decode(call.arguments)
-      : (call.arguments || {});
+      : {});
     const res = tools.run(call.name, args);
     messages.push({
       role: "tool",
@@ -895,7 +912,7 @@ produces a model that appears to ignore its tools.
 ### 7.5 Declaring a tool in TypeScript/JS
 
 Use `tool.def` at top level, before `loop()`. The handler runs on the
-session VM and may call any op; a thrown error becomes `{ ok: false, error: ... }`:
+session VM and may call any op; a thrown error becomes `{ ok: false, tool, error }` (and `null`/`undefined` returns `{ ok: true, tool }`):
 
 ```ts
 // af-prelude-version: 2
@@ -1009,7 +1026,7 @@ const r = http.request({
   url: "https://api.example.com/v1/items",
   headers: { Accept: "application/json" },
   auth: { service: "example_api" },   // resolved by Go; never in JS
-  query: { limit: 10 },
+  query: { limit: "10" },
   timeout: 20,
 });
 if (r.status === 200) {
@@ -1289,7 +1306,7 @@ function loop() {
 }
 ```
 
-`deliver` takes `{ agent, key, message, identity_group?, kind? }`. With no
+`deliver` takes `{ type: "deliver", agent, key, message, identity_group?, kind? }`. With no
 `kind`, the message goes to the conversation session for `key`, created on the
 first message and kept. `kind: "ephemeral"` gives the message a session of its
 own that serves exactly one turn and is gone: it takes no lease, writes no inbox
@@ -1323,7 +1340,7 @@ for the next one has dropped it; a channel that is waiting on the request (the
 OpenAI-compatible channel) answers 503 at once.
 
 A route handler may call only `inbox`, `deliver`, `router.state.*`,
-`runtime.triggers` and `log`; everything else is refused by name. It cannot
+`runtime.triggers`, `json`, `af`, and `log`; everything else is refused by name. It cannot
 send a channel reply or call a model — it routes, the session loop does the
 work. `router.state` is durable, deployment-wide state (30-day default TTL per
 key) for things like a chat's routing mode. The default `per_chat` handler also

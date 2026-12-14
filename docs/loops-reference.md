@@ -30,17 +30,21 @@ Blocking ops include `session.send`, `session.reply`, `session.send_delta`, `ses
 ```ts
 {
   id: "msg-...",
-  type: "user",           // "user" | "system" | "timer" | "cron" | "agent" | "shell.result" | ...
+  type: "user",           // "user" | "system" | "timer" | "cron" | "agent" | "shell.result" | "confirm.decision" | "boot"
   from: "webhook:alice",  // core-stamped sender
+  to?: "agent:planner",
   text: "hello",
   channel: "webhook",
   reply_to: "...",
+  origin_owner?: "...",
+  payload?: { ... },      // timer_id, SandboxJob, chatapi metadata, or channel fields
+  attachments?: [ ... ],  // MediaPart[]
   ts: 1234567890,
   // Core-assigned, never loop-controlled. user_uuid is the tenant this turn
   // belongs to; it is absent when nothing stamped the message, and "" when the
   // message belongs to no tenant (an unlinked handle). Read identity from here,
   // never from payload -- a hop's payload is rebuilt from the caller's script.
-  provenance: { kind: "agent", principal: "agent:planner", user_uuid: "u_xxxx" },
+  provenance: { kind: "agent", principal: "agent:planner", user_uuid: "u_xxxx", parent?: "...", membership_uuid?: "...", request_id?: "..." },
 }
 ```
 
@@ -102,25 +106,27 @@ Messages carry an `attachments` array of media part descriptors (`{ type, mime, 
 #### `llm` — cap: `llm.chat`
 
 ```ts
-llm.chat(messages, opts?) -> { text, thinking, thinking_blocks, finish_reason, usage, tool_calls, media? }
+llm.chat(messages, opts?) -> { text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media? }
 llm.stream(messages, opts?) -> IterableIterator<string> & { close(): void }
-llm.forward(opts?) -> { text, tool_calls, finish_reason, usage, thinking, thinking_blocks, media? }
+llm.forward(opts?) -> { text, tool_calls?, finish_reason, usage, thinking, thinking_blocks?, media? }
 llm.decide(input, questions, opts?) -> { model, answers, usage }
-llm.embed(inputs, opts?) -> { vectors, usage }     // string, MediaPart, or mixed array
-llm.rerank(query, documents, opts?) -> { results } // results: [{ index, score }], 0-based
+llm.embed(inputs, opts?) -> { vectors, usage }     // string, MediaPart, or mixed array ({ model?, task?, dimensions?, merged? })
+llm.rerank(query, documents, opts?) -> { results } // opts: { model?, top_n? }; results: [{ index, score }], 0-based
 
-// opts: { model: "default", temperature: 0.7, max_tokens: 4096,
-//         thinking: "low"|"medium"|"high"|"xhigh"|"max"|"off",
-//         tools: [...], tool_choice: "auto" | "none" | "required" | "function:<name>" | { name: "<name>" },
-//         parallel_tool_calls: true, top_p: 0.9, stop: [...] (or one string), seed: 1,
-//         response_format: { type: "json_schema", json_schema: {...} } }
+// opts: { model?: "default", temperature?: 0.7, max_tokens?: 4096,
+//         thinking?: "low"|"medium"|"high"|"xhigh"|"max"|"off",
+//         tools?: [...], tool_choice?: "auto" | "none" | "required" | "function:<name>" | { name } | { type?: "function", function: { name } },
+//         parallel_tool_calls?: true, top_p?: 0.9, stop?: [...] | string, seed?: 1,
+//         response_format?: { type: "text" | "json_object" } | { type: "json_schema", json_schema: {...} } }
 
-// forward opts: { model, messages, prepend, append, tools, params, max_tokens_cap }
+// forward opts: { model?, messages?, prepend?, append?, tools?, max_tokens_cap?,
+//                 params?: { temperature?, max_tokens?, top_p?, stop?, seed?, response_format?, parallel_tool_calls?, tool_choice?, thinking? } }
+// openai.request() -> { model, stream, messages, params, tools?, tool_choice?, user?, metadata? }
 ```
 
 `llm.forward` is the OpenAI channel's pass-through. With no arguments it forwards the client's own request — messages, tools, tool_choice and sampling parameters — to the model the turn runs on (the agent's, or the user's profile model), on the same metered stream path as `llm.stream`: budget and quota apply, and the usage ledger gets one row of kind `forward`. `opts.messages` replaces the client's list, `prepend`/`append` add turns around it, `tools` adds definitions, `params` overrides sampling and `max_tokens_cap` clamps the client's value. An option the provider cannot express is dropped rather than refused, except `response_format` and a named `tool_choice`, which fail the call. The result's `finish_reason` is the model's own (`length` when the output limit cut the answer short), and each tool call carries `arguments`, the model's argument text, next to the decoded `args`. It relays text deltas live only when the client asked for a stream and the agent's safety profile has no filters; otherwise the whole text is returned for `session.reply`. It does not finish the HTTP response. A failure of the model call throws an error that begins `upstream_error:`. Outside an OpenAI-channel turn with no `opts.messages` it returns an error. `openai.request()` returns the full request as an object, refused above 4 MiB of JSON — forward that request instead of materialising it. Both need the `llm.chat` capability. The reply of `llm.chat` and the last frame of `llm.stream` carry `finish_reason` too.
 
-Messages are arrays of `{ role, content, tool_calls?, tool_call_id?, tool_result?, thinking_blocks? }`. **Multimodal turns** use `{ role, parts: [...] }`; each part is an object:
+Messages are arrays of `{ role: "system"|"user"|"assistant"|"tool"|"developer", content?, parts?, tool_calls?, tool_call_id?, tool_result?, thinking_blocks? }`. **Multimodal turns** use `{ role, parts: [...] }`; each part is an object:
 
 ```ts
 { type: "text", text: "..." }
@@ -191,19 +197,21 @@ if (verdict.answers.needs_tools.value) {
 #### `agent` — caps: `agent.send`, `agent.request`, `agent.spawn`
 
 ```ts
-agent.info() -> { name, session_id, address, model, agent_model, instructions,
-                  instructions_append, history_budget, memory, shell, ssh,
-                  skills, capabilities,
-                  memory.stores: { [name]: { backend, table, features, locality }, ... } }
+agent.info() -> { name, session_id, address, model, agent_model?, instructions,
+                  instructions_append?, history_budget,
+                  memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
+                            write?, recall?, embed_model?, rerank_model?, oversample? },
+                  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+                  skills: string[] | null, capabilities: string[] | null }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
-                    goal?: { type, success_signal, max_turns, on_goal_met },
+                    goal?: unknown,
                     extras: { ... } }
-agent.send(address, payload)
-agent.request(address, payload, timeout?) -> Message
-agent.reply(request_id, payload)
-agent.list() -> [{ session_id, agent, parent_id }]
-agent.spawn(profile) -> { address, session_id, agent }
+agent.send(address, payload?) -> boolean
+agent.request(address, payload?, timeout?) -> Message
+agent.reply(request_id, payload?) -> boolean
+agent.list() -> [{ session_id, agent, parent_id? }]
+agent.spawn(profile, spec?) -> { address, session_id, agent }
 ```
 
 A store's `locality` is `deployment`, `region` or `instance`. Durable conversation data belongs on a deployment- or region-wide store; an instance-local store is a cache whose contents die with the process (in a regional cell, a durable store on one is refused at validation unless it sets `locality_ok: true`).
@@ -215,7 +223,7 @@ A store's `locality` is `deployment`, `region` or `instance`. Durable conversati
 #### `user` — cap: `users`
 
 ```ts
-user.current() -> { registered: false } | { registered: true, id, display_name?, identities }
+user.current() -> { registered: false } | { registered: true, id, display_name?, identities: [{ channel, username?, name? }] }
 user.usage() -> { registered: false }
              | { registered: true, input, output, cached, reasoning, calls,
                  failed, billable, used?, limit?, remaining?, unlimited?, in_flight? }
@@ -276,7 +284,7 @@ Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range
 
 ```ts
 tools.list() -> [ToolSpec]
-tools.run(name, args, opts?) -> ToolResult
+tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 
 tool.def({
@@ -297,7 +305,7 @@ If a tool declares `needs_confirm: true`, the runtime mints a single-use approva
 
 **The tool loop is the loop's.** The engine executes a tool when asked and returns the result; it does not drive the conversation. Calling `llm.chat` with `tools`, running what came back through `tools.run`, and sending the results as a `role: "tool"` turn before asking again is the chunk's job — including going round a *second* time, which is the easy one to forget: a model that asks for another tool after seeing the first result will not get it unless the chunk checks `reply.tool_calls` again. The same applies to what a loop persists: a tool call and its result are history the next turn should see, and a chunk that stores only the assistant's text recalls a conversation in which the model refers to a tool result that is no longer there.
 
-`tool.def` declares a model-visible tool in TypeScript/JS — the engine-standard replacement for hand-assembled extra tool defs. Declared tools merge into `tools.list` (same `{ type: "function", function: {...} }` shape as Go tools, so they flow into `llm.chat` unchanged) and `tools.run` dispatches to the JS handler. The handler runs synchronously on the loop VM and may itself call any op (`llm.chat`, `memory.*`, …). A declared name shadows a Go-registered tool of the same name in both list and run (the shadowing is applied after the `skills` filter, so a tool this agent cannot see never suppresses the Go tool it names). A handler error comes back as `{ ok: false, error: ... }` instead of killing the loop. Declared tools are the loop's own code: the Go tools policy (`forbidden`, `needs_confirm`, `permission: forbidden`) still does not gate them. Declare at chunk top level, before `loop()`.
+`tool.def` declares a model-visible tool in TypeScript/JS — the engine-standard replacement for hand-assembled extra tool defs. Declared tools merge into `tools.list` (same `{ type: "function", function: {...} }` shape as Go tools, so they flow into `llm.chat` unchanged) and `tools.run` dispatches to the JS handler. The handler runs synchronously on the loop VM and may itself call any op (`llm.chat`, `memory.*`, …). A declared name shadows a Go-registered tool of the same name in both list and run (the shadowing is applied after the `skills` filter, so a tool this agent cannot see never suppresses the Go tool it names). A handler error comes back as `{ ok: false, tool, error }` instead of killing the loop (and returning `null`/`undefined` yields `{ ok: true, tool }`). Declared tools are the loop's own code: the Go tools policy (`forbidden`, `needs_confirm`, `permission: forbidden`) still does not gate them. Declare at chunk top level, before `loop()`.
 
 **Visibility**: a declared tool is filtered by `skills` and `tools.policy.default` under exactly the rule that governs Go tools — listed when `skills` names it, hidden when `skills` is non-empty and omits it, all-or-nothing per `default` when `skills` is empty. That is what lets one shared loop directory carry tools only some agents get. It is a behavior change for a deployment with `default: none` and no `skills`: declared tools used to be listed unconditionally and are not now. `tools.run` applies the same rule — a declared name the agent cannot see falls through to the Go path and is refused as not-available, exactly as an invisible registered tool is. Registered tools were always enforced at dispatch, and `tools.run` is the model-facing path a hallucinated or injected tool call travels, so the two agree. A loop that wants its own handler calls the function directly.
 
@@ -317,7 +325,7 @@ shell.packages(opts?)    -> { ok, action, project, manifest_path, packages, prof
 
 // opts: { project: "site", environment: "python", packages: ["jq"],
 //         workdir: "app", env: { KEY: "val" }, timeout: 120 } // timeout in seconds
-// packages opts: { action: "list" | "add" | "remove" | "set" | "clear",
+// packages opts: { action?: "list" | "add" | "remove" | "set" | "clear" | "install" | "uninstall" | "replace",
 //                  packages?: ["jq"], project?: "site", verify?: true, translate_apt?: false }
 ```
 
@@ -416,17 +424,17 @@ os.date([format,] time?) -> OSDateFields | string // UTC; object unless a format
 #### `files` — cap: `files`
 
 ```ts
-files.put(project, path, content | { data, handle?, mime? }, { mime }?) -> { ok, entry }
-files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime, ts, revision }
+files.put(project, path, string | { data, mime? } | { handle, mime? }, { mime }?) -> { ok, entry }
+files.meta(project, path) -> { ok, entry }         // entry: { path, handle, size, mime?, ts, revision, exec?, scope? }
 files.read(project, path, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.grep(project, pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
 files.patch(project, path, patch, opts?) -> { ok, entry, replacements, previous_revision }
 files.list(project, prefix?) -> { ok, entries }
 files.projects() -> string[]                       // the projects in this turn's scope
-files.delete(project, path) -> { ok: true }
+files.delete(project, path) -> { ok: boolean }
 files.commit(project, { ref: "main", message }?) -> { ok, commit } // commit: { id, parent?, ts, message, tree, sizes?, exec? }
 files.checkout(project, ref | commit_id) -> { ok, manifest }       // manifest: { commit, files: FileEntry[] }
-files.scratch.put(name, content | { data, handle?, mime? }, opts?) -> { ok, entry }
+files.scratch.put(name, string | { data, mime? } | { handle, mime? }, opts?) -> { ok, entry }
 files.scratch.meta(name) -> { ok, entry }
 files.scratch.read(name, opts?) -> { ok, entry, content, total_lines, start_line, end_line, truncated }
 files.scratch.grep(pattern, opts?) -> { ok, matches, files_scanned, files_matched, truncated, skipped_binary, skipped_large }
@@ -499,7 +507,7 @@ Tools can declare `needs_confirm`. When confirmation is required, the runtime cr
 
 - `llm.stream` returns an ES6 iterable — use `for (const delta of llm.stream(...))` or call `iter.next()` / `iter.close()` manually.
 - The standard library is QuickJS-NG's ES2023+ ECMAScript runtime (`Object`, `Array`, `Map`, `Set`, `JSON`, `RegExp`, `Math`, `Date`, `Proxy`, `Reflect`, `BigInt`, `Promise` without an event loop, and typed arrays). Node/browser APIs (`require`, `fs`, `process`, `fetch`, `setTimeout`, `setInterval`) are not available, and neither is a host `os` library: the prelude provides only `os.env`, `os.time`, and `os.date` (all UTC — there is no local timezone in the sandbox).
-- Raw network access from scripts is only through `http.request`, `search.*`, `browser.*`, and the `mail.*` ops. There is no socket library. HTTP, browser, sandbox shell, and SSH paths obey the unified `net` ACL policy (blocking private, loopback, link-local, and reserved destinations by default unless configured otherwise); `mail.*` still dials whatever host the loop names.
+- Raw network access from scripts is only through `http.request`, `search.*`, `browser.*`, and the `mail.*` ops. There is no socket library. HTTP, browser, sandbox shell, SSH, and `mail.*` paths obey the unified `net` ACL policy (blocking private, loopback, link-local, and reserved destinations by default unless configured otherwise; `mail.*` also honors credential `allowed_hosts`).
 - All values crossing the bridge are JSON-encoded. Objects and arrays must be serializable; functions and symbols cannot cross.
 - Plugins are hot-reloadable: an edit to a loop file (including multi-file loop bundles like `./loops/my-agent` with relative or ES `import`s) or an instructions file restarts the session VM from scratch on the next turn; an edit to the file behind `gateway.route` rebuilds the router's state between messages (routing runs there, not in a session), and an edit to a shadowed support chunk restarts every live session, which is where the new chunk is loaded. None of them needs a process restart, and none of them is applied if the new version does not compile — the version already running stays in place.
 
