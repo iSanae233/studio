@@ -1,3 +1,4 @@
+import { standardCatalog } from './standardTools.generated'
 // The CodeMirror face of the TypeScript/JS Prelude v2 language service:
 // diagnostics, completion, and hover wired the way the loop editor presents them.
 import {
@@ -311,6 +312,19 @@ export function scriptSources(ctx: AnalysisContext): ScriptSources {
 
     completions: (context) => {
       const model = analysisOf(context.state).model
+      const prefix = model.source.slice(0, context.pos)
+      const call = /\btool\.(use|builtin)\s*\(\s*["']([\w.]*)$/.exec(prefix)
+      if (call && !inCommentOrString(model, model.text.fromUtf16(call.index))) {
+        const ids = Object.keys(standardCatalog.tools)
+        if (call[1] === 'use') {
+          ids.push(...new Set(Object.values(standardCatalog.tools).map(t => t.group)))
+          ids.push(...Object.keys(standardCatalog.presets).map(id => 'preset.' + id))
+        }
+        return {
+          from: context.pos - call[2].length,
+          options: ids.filter(id => id.startsWith(call[2])).map(label => ({ label, type: 'constant' })),
+        }
+      }
       const found = completionsIn(model, context.pos)
       if (!context.explicit) {
         if (found.prefix === '' && found.path === '') return null

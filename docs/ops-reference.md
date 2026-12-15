@@ -787,6 +787,23 @@ tool.def({
 });
 ```
 
+### `tool.use`
+
+Register an individual standard tool, a group or a preset at chunk scope. Skills and runtime capabilities still apply. Use a runtime with the standard tool library.
+
+```ts
+tool.use("files", { only: ["list", "read", "grep"] });
+```
+
+### `tool.builtin`
+
+Create an independent editable definition. Registration is explicit. Fixed arguments are hidden from the model and enforced by the handler.
+
+```ts
+const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
+tool.def({ ...read, description: "Read an app source file." });
+```
+
 ### `tools.list`
 
 - **Signature**: `tools.list(): ToolSpec[]` — [ToolSpec](types-reference.md#toolspec)

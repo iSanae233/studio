@@ -603,6 +603,10 @@ export function analyzeBundleImports(
     if (pkgStack.includes(pkgName)) return true
     if (visitedPkgs.has(pkgName)) return false
     const pkgMap = packageFiles?.[pkgName]
+    if (!pkgMap && pkgName === 'standard_tools') {
+      pushImported({ name: 'standardTools', kind: 'variable', detail: 'Standard tool factories', fromFile: 'package:standard_tools' })
+      return false
+    }
     if (!pkgMap) {
       hasUnresolvedExternalImport = true
       return false

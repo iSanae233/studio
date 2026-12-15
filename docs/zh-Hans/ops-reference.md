@@ -787,6 +787,23 @@ tool.def({
 });
 ```
 
+### `tool.use`
+
+在脚本顶层注册单个标准工具、工具组或预设。仍受技能和运行时能力限制。需要支持标准工具库的运行时。
+
+```ts
+tool.use("files", { only: ["list", "read", "grep"] });
+```
+
+### `tool.builtin`
+
+创建独立且可编辑的定义。需要显式注册。固定参数对模型隐藏，并由处理程序强制执行。
+
+```ts
+const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
+tool.def({ ...read, description: "Read an app source file." });
+```
+
 ### `tools.list`
 
 - **签名**：`tools.list(): ToolSpec[]` — [ToolSpec](types-reference.md#toolspec)

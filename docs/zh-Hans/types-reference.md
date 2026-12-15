@@ -579,6 +579,55 @@ const shellFactory: ToolDefFactory = (info) => {
 tool.def(shellFactory);
 ```
 
+### `StandardToolName`
+
+标准库标识符。模型看到的名称使用下划线代替点号。
+
+```ts
+const id: StandardToolName = "files.read";
+```
+
+### `StandardToolGroup`
+
+工具组或精选预设。
+
+```ts
+const group: StandardToolGroup = "preset.coding";
+```
+
+### `StandardToolOptions`
+
+注册选项。only 和 exclude 用于组或预设。请使用 JSON 值。
+
+| 字段 | 含义 |
+|---|---|
+| `only` | 仅选择指定成员 |
+| `exclude` | 排除指定成员 |
+| `description` | 替换模型看到的描述 |
+| `defaults` | 提供默认参数 |
+| `fixed` | 固定并隐藏参数 |
+| `requireRevision` | 修改文件时要求提供版本号 |
+| `timeout` | 默认命令超时秒数 |
+
+```ts
+const settings: StandardToolOptions = { defaults: { limit: 20 }, fixed: { workspace: "app" } };
+```
+
+### `StandardToolDefinition`
+
+附带来源和影响类型的可编辑脚本工具。
+
+| 字段 | 含义 |
+|---|---|
+| `capability` | 主要操作能力 |
+| `group` | 目录分组 |
+| `effect` | 操作影响类型 |
+| `params` | 面向模型的 JSON Schema |
+
+```ts
+const definition: StandardToolDefinition = tool.builtin("files.read");
+```
+
 ### `ToolRunOpts`
 
 传给 [`tools.run`](ops-reference.md#toolsrun) 的可选设置，为有副作用的工具调用提供持久幂等键 `idempotency_key`。

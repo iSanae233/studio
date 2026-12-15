@@ -97,3 +97,10 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Sandclave Runtime standard tools
+
+Copyright 2026 Sandclave LLC. This product includes software developed at Sandclave LLC.
+The bundled standard tool catalog and factory are derived from Sandclave Runtime
+under the [Apache License, Version 2.0](web/public/SANDCLAVE-APACHE-2.0.txt).
+Studio adapts the factory for editor validation and source export.

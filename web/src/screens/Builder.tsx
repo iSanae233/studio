@@ -16,6 +16,7 @@ import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAlive, useAsync, useDebounced, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
 import { analyze, type ScriptDiagnostic, type ScriptOptions } from '@/script'
 import { MOD, isPathVisible, projectLoopPath } from '@/nav'
+import { declaredStandardNames } from '@/script/standardTools'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
@@ -323,7 +324,8 @@ function BuilderView({
   )
 
   const capLabels = useMemo(() => checkLabels(catalog.capabilities, [...unlisted.caps, ...form.capabilities]), [catalog.capabilities, unlisted, form.capabilities])
-  const skillLabels = useMemo(() => checkLabels(catalog.tools, [...unlisted.skills, ...form.skills]), [catalog.tools, unlisted, form.skills])
+  const declaredSkills = useMemo(() => declaredStandardNames(loopFiles ? Object.values(loopFiles) : [loop]), [loop, loopFiles])
+  const skillLabels = useMemo(() => checkLabels(catalog.tools, [...unlisted.skills, ...form.skills, ...declaredSkills]), [catalog.tools, unlisted, form.skills, declaredSkills])
 
   // ---- language intelligence --------------------------------------------------
 

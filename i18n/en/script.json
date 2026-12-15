@@ -118,6 +118,8 @@
   "script.api.tools.list": "Tool specs visible to this agent after skills and policy.",
   "script.api.tools.run": "Run a tool. Interactive approval tools suspend for runtime confirmation. opts: { idempotency_key }.",
   "script.api.tool": "Declare script-implemented tools.",
+  "script.api.tool.use": "Register a standard tool, group or preset. Requires the standard tools library.",
+  "script.api.tool.builtin": "Create an editable standard tool definition without registering it.",
   "script.api.tool.def": "Declare a model-visible tool at chunk top level before loop().",
   "script.api.shell": "On-demand sandbox project jobs and Nix package management.",
   "script.api.shell.run": "Run one sandbox command on a project. opts: project, environment, workdir, env, packages, timeout.",

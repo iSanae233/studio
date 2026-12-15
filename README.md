@@ -6,6 +6,14 @@
 
 Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Manage multi-file TypeScript loops and live Project/Loop topologies in the Projects Workbench, interact with agents alongside a live auto-following Loop Flow CFG, Trace, Replay & Eval, and Compare in Playground, configure models, channels, memory, safety, limits, and access, and inspect Event Center outcomes and storage usage.
 
+## Standard tools
+
+In Projects, open a loop and select **Standard tools**. Search by operation, select several tools or add a preset. Inspect schema details and configure individual definitions with JSON options such as `{"fixed":{"workspace":"app"},"defaults":{"limit":50}}` for `files.read`. Studio updates only the draft. Review capabilities and the skill allowlist before applying it.
+
+**Detach inline** expands a registration into editable TypeScript. **Detach into file** creates a separate file under `tools/` in the loop bundle. Compare or reset a marked definition from its own file. Handwritten factories and computed options stay under manual control. **Test** exercises the built-in definition with sample arguments and a mocked scenario. Use Test draft for edited handlers. Estimated token counts use a character heuristic.
+
+Studio checks the connected Runtime’s catalog digest before editing or testing standard tools. Use a matching Runtime checkout for `make docs-sync SANDCLAVE_DIR=../sandclave`. The bundled catalog, handler source and declarations are generated from that checkout.
+
 ## Repository Layout
 
 | Path | Contents |

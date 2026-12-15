@@ -97,3 +97,9 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+Sandclave Runtime standard tool catalog and TypeScript factory
+Copyright 2026 Sandclave LLC
+This product includes software developed at Sandclave LLC.
+The generated Studio copy adapts the factory for editor validation and source
+export. See SANDCLAVE-APACHE-2.0.txt for the Apache License, Version 2.0.

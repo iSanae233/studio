@@ -1,0 +1,69 @@
+import { describe, it, expect } from 'vitest'
+import { parse } from 'yaml'
+import { EditorState } from '@codemirror/state'
+import { scriptSources } from './codemirror'
+import { declaredStandardNames, configure, detached, editRegistration, ids, mockToolRequest, registration, registrations } from './standardTools'
+import { standardCatalog } from './standardTools.generated'
+import { analyzeSource } from './analysis'
+
+describe('standard tools', () => {
+  it('round trips all detachable definitions, including nested objects and callbacks', () => {
+    for (const id of ids) {
+      const src = detached(id)
+      const [old] = registrations(src)
+      expect(old?.text, id).toBe(src)
+      expect(old.detached).toBe(true)
+      expect(editRegistration(src, old, registration(id))).toBe(registration(id))
+      expect(configure(id, {}).name).toBe(standardCatalog.tools[id].name)
+    }
+  })
+
+  it('does not rewrite nested calls or comments and preserves leading imports', () => {
+    const top = '// af-prelude-version: 2\n// tool.use("files.delete");\nimport "./x";\n'
+    const body = 'function loop() { tool.use("files.list"); }'
+    expect(registrations(top + body)).toEqual([])
+    const edited = editRegistration(top + body, undefined, registration('files.read', { defaults: { limit: 2 } }))
+    expect(edited.startsWith(top)).toBe(true)
+    const [record] = registrations(edited)
+    expect(record.options).toEqual({ defaults: { limit: 2 } })
+    expect(editRegistration(edited, record, 'x')).toBe(top + 'x\n' + body)
+    expect(registrations('tool.use("files.read", settings);')[0].options).toBeUndefined()
+  })
+
+  it('validates fixed arguments, patch revisions and binary/text exclusivity', () => {
+    const read = configure('files.read', { fixed: { workspace: 'app' } })
+    expect(read.params.properties.workspace).toBeUndefined()
+    expect(() => read.handler({ workspace: 'other', path: 'a' })).toThrow()
+    expect(() => read.handler({ path: 'a' })).not.toThrow()
+    const patch = configure('files.patch', { requireRevision: true })
+    expect(() => patch.handler({ workspace: 'app', path: 'a', edits: [{old_text:'a',new_text:''}] })).toThrow(/expected_revision/)
+    const put = configure('files.scratch.put', {})
+    expect(() => put.handler({ name: 'memo', content: 'x', handle: 'y' })).toThrow()
+    expect(() => configure('files.read', { defaults: { limit: -1 } })).toThrow()
+  })
+
+  it('builds a mock-only request with separate input and response', () => {
+    const request = mockToolRequest('files.read', {}, { workspace: 'demo', path: 'a' }, { content: 'x' })
+    expect(request.agent).toBeUndefined()
+    expect(parse(request.yaml).ops['files.read']).toBe('{"content":"x"}')
+    expect(request.loop_source).toContain('tools.run("files_read"')
+  })
+
+  it('recognizes selected groups and missing grants without changing the agent', () => {
+    expect(declaredStandardNames(['tool.use("files", {"only":["read","meta"],"exclude":["meta"]});'])).toEqual(['files_read'])
+    const source = '// af-prelude-version: 2\ntool.use("files.read");'
+    const { diagnostics } = analyzeSource(source, { preludeVersion: 2, capabilities: ['tools'], requireLoop: false })
+    expect(diagnostics.map(d => d.capability)).toEqual(['files'])
+    const copy = analyzeSource('// af-prelude-version: 2\n' + detached('files.read'), {preludeVersion:2,capabilities:['tools','files'],requireLoop:false})
+    expect(copy.diagnostics).toEqual([])
+  })
+
+  it('offers catalog completions inside strings and lints a registration', () => {
+    const doc = '// af-prelude-version: 2\ntool.use("files.re'
+    const sources = scriptSources({ preludeVersion: 2, capabilities: ['tools','files'], requireLoop: false })
+    const list = sources.completions({state: EditorState.create({doc}),pos:doc.length,explicit:false} as never)
+    expect(list?.options.map(o => o.label)).toContain('files.read')
+    const {diagnostics} = analyzeSource(doc + 'ad");', {preludeVersion:2, capabilities:['tools','files'],requireLoop:false})
+    expect(diagnostics).toEqual([])
+  })
+})

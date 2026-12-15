@@ -579,6 +579,55 @@ const shellFactory: ToolDefFactory = (info) => {
 tool.def(shellFactory);
 ```
 
+### `StandardToolName`
+
+A standard library identifier. The model sees underscores instead of dots.
+
+```ts
+const id: StandardToolName = "files.read";
+```
+
+### `StandardToolGroup`
+
+A group or a curated preset.
+
+```ts
+const group: StandardToolGroup = "preset.coding";
+```
+
+### `StandardToolOptions`
+
+Registration settings. Only and exclude apply to groups or presets. Use JSON values.
+
+| Field | Meaning |
+|---|---|
+| `only` | Select members |
+| `exclude` | Omit members |
+| `description` | Replace model-facing text |
+| `defaults` | Supply omitted arguments |
+| `fixed` | Bind arguments and hide their schema |
+| `requireRevision` | Require a revision when patching |
+| `timeout` | Default shell timeout in seconds |
+
+```ts
+const settings: StandardToolOptions = { defaults: { limit: 20 }, fixed: { workspace: "app" } };
+```
+
+### `StandardToolDefinition`
+
+An editable script tool with origin and effect metadata.
+
+| Field | Meaning |
+|---|---|
+| `capability` | Primary operation capability |
+| `group` | Catalog group |
+| `effect` | Operation effect |
+| `params` | Model-facing JSON Schema |
+
+```ts
+const definition: StandardToolDefinition = tool.builtin("files.read");
+```
+
 ### `ToolRunOpts`
 
 Optional settings passed to [`tools.run`](ops-reference.md#toolsrun), carrying a durable `idempotency_key` for side-effecting tool invocations.

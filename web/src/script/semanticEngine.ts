@@ -19,6 +19,7 @@ const CALL_OPT_TYPES: Record<string, { paramIndex: number; iface: string; unitHi
   'llm.embed': { paramIndex: 1, iface: 'LLMEmbedOpts' },
   'llm.rerank': { paramIndex: 2, iface: 'LLMRerankOpts' },
   'llm.decide': { paramIndex: 2, iface: 'LLMDecideOpts' },
+  'tool.use': { paramIndex: 1, iface: 'StandardToolOptions' },
   'tool.def': { paramIndex: 0, iface: 'ToolDefSpec' },
   'session.send': { paramIndex: 1, iface: 'SessionSendOpts' },
   'session.push': { paramIndex: 3, iface: 'SessionSendOpts' },

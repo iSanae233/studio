@@ -16,6 +16,7 @@ import { isPathVisible } from '@/nav'
 import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
 import { extractTopLevelSymbols } from '@/script/project'
 import { createSemanticProvider } from '@/script/semantic'
+import { declaredStandardNames } from '@/script/standardTools'
 import { defaultEchoStarter } from '@/script/starters'
 import { resetProjectsLayout, useEditorPrefs } from '@/state/editorPrefs'
 import { useCatalog, useClient, useSession } from '@/state/session'
@@ -37,6 +38,7 @@ import { Explorer } from './projects/Explorer'
 import { ExtractHelperDialog } from './projects/ExtractHelperDialog'
 import { InspectorPane } from './projects/InspectorPane'
 import { QuickOpenDialog, type QuickOpenItem } from './projects/QuickOpenDialog'
+import { StandardToolsDialog } from './projects/StandardToolsDialog'
 import { RecipesDialog } from './projects/RecipesDialog'
 import { ResultsDrawer, type DrawerTab } from './projects/ResultsDrawer'
 import { TabBar } from './projects/TabBar'
@@ -141,6 +143,7 @@ export default function Projects() {
 
   const [newProjOpen, setNewProjOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [standardOpen, setStandardOpen] = useState(false)
   const [recipesOpen, setRecipesOpen] = useState(false)
   const [extractOpen, setExtractOpen] = useState(false)
   const [quickOpen, setQuickOpen] = useState(false)
@@ -231,7 +234,7 @@ export default function Projects() {
   )
 
   const handleSelectTab = useCallback(
-    async (tab: ProjectTabInput, sourceList: PluginsList | undefined = pluginsData) => {
+    async (tab: ProjectTabInput, sourceList: PluginsList | undefined = pluginsData, createdFile = false) => {
       let resolved: ProjectTabInput = tab
       if (tab.kind === 'package-file') {
         const pkey = packageDraftKey(tab.pkg, tab.file)
@@ -250,7 +253,7 @@ export default function Projects() {
       } else {
         const d = await ensureAgentDraft(tab.name, !!tab.spawn)
         if (!d) return
-        if (tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
+        if (!createdFile && tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
           const entry = inferLoopEntry(d.loopFiles, d.loopEntry)
           resolved = { ...tab, file: entry }
         }
@@ -1060,7 +1063,8 @@ export default function Projects() {
 
     if (activeTab.kind === 'agent-config') {
       const capLabels = checkLabels(catalog.capabilities, draft.form.capabilities)
-      const skillLabels = checkLabels(catalog.tools, draft.form.skills)
+      const names = declaredStandardNames(draft.loopFiles ? Object.values(draft.loopFiles) : [draft.loop])
+      const skillLabels = checkLabels(catalog.tools, [...draft.form.skills, ...names])
       return (
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           <ConfigTab
@@ -1163,6 +1167,7 @@ export default function Projects() {
               />
             )}
             <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
+            <Button size="sm" onClick={() => setStandardOpen(true)}>{t('projects.standard.title')}</Button>
             <Button size="sm" icon={Sparkles} onClick={() => setRecipesOpen(true)}>
               {t('projects.recipesButton')}
             </Button>
@@ -1560,6 +1565,28 @@ export default function Projects() {
         onClose={() => setNewRes((prev) => ({ ...prev, open: false }))}
         onSubmit={handleNewResourceSubmit}
       />
+      {standardOpen && activeTab?.kind === 'agent-loop' && activeScriptCtx && (
+        <StandardToolsDialog
+          key={activeTab.id}
+          digest={catalog.standard_tools_digest}
+          capabilities={activeScriptCtx.options.capabilities ?? null}
+          source={activeScriptCtx.source}
+          files={activeScriptCtx.options.bundleFiles ?? {}}
+          onClose={() => setStandardOpen(false)}
+          onEdit={(source, file) => {
+            const key = agentDraftKey(activeTab.name, activeTab.spawn)
+            patchAgentDraft(key, cur => {
+              if (!cur.loopFiles && !file) return { ...cur, loop: source }
+              const entry = cur.loopEntry || activeTab.file
+              const files = { ...cur.loopFiles, [activeTab.file]: source }
+              if (file) files[file.path] = file.code
+              return { ...cur, loopEntry: entry, loopFiles: files, loop: files[entry] ?? cur.loop }
+            })
+            setStandardOpen(false)
+            if (file) void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: activeTab.spawn, file: file.path }, pluginsData, true)
+          }}
+        />
+      )}
       <RecipesDialog
         open={recipesOpen}
         preludeVersion={catalog.prelude_version > 0 ? catalog.prelude_version : 2}

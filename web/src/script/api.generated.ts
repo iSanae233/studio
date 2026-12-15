@@ -28,8 +28,8 @@ export interface GeneratedInterfaceField {
 
 export const AF_DTS_METADATA = {
   "source": "api/ts/af.d.ts",
-  "revision": "6375702a2521",
-  "sha256": "3bc43d5e3ac3c57a5228c09c0b46b0827c0b03aa435be457e5e7781299a2b6b9"
+  "revision": "d0f376652c27",
+  "sha256": "6d0834c461abdad2722ae5b4e3d02ecd62fcb73ed5eba3b8f016c77cec4d4e74"
 } as const
 
 export const GENERATED_API: Record<string, GeneratedApiEntry> = {
@@ -1287,6 +1287,19 @@ export const GENERATED_API: Record<string, GeneratedApiEntry> = {
     "kind": "table",
     "signature": "tool"
   },
+  "tool.builtin": {
+    "path": "tool.builtin",
+    "kind": "function",
+    "signature": "tool.builtin(name: StandardToolName, options?: Omit<StandardToolOptions, \"only\" | \"exclude\">): StandardToolDefinition",
+    "overloads": [
+      "tool.builtin(name: StandardToolName, options?: Omit<StandardToolOptions, \"only\" | \"exclude\">): StandardToolDefinition"
+    ],
+    "returnType": "StandardToolDefinition",
+    "doc": "Return a fresh editable definition without registering it.",
+    "effects": {
+      "example": "tool.def(tool.builtin(\"files.read\"))"
+    }
+  },
   "tool.def": {
     "path": "tool.def",
     "kind": "function",
@@ -1301,6 +1314,20 @@ export const GENERATED_API: Record<string, GeneratedApiEntry> = {
       "context": "top-level",
       "yields": "Pure in-VM registration",
       "failure": "Throws `TypeError` on invalid spec shape"
+    }
+  },
+  "tool.use": {
+    "path": "tool.use",
+    "kind": "function",
+    "signature": "tool.use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void",
+    "overloads": [
+      "tool.use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void"
+    ],
+    "returnType": "void",
+    "doc": "Register standard tools by name, group or preset. Requires a runtime with the standard tools library.",
+    "effects": {
+      "context": "top-level",
+      "example": "tool.use(\"files\", { only: [\"read\", \"grep\"] })"
     }
   },
   "tools": {
@@ -1508,6 +1535,10 @@ export const GENERATED_EXPORTED_TYPES: readonly string[] = [
   "SSHHandleState",
   "SSHReadResult",
   "SSHSpawnOpts",
+  "StandardToolDefinition",
+  "StandardToolGroup",
+  "StandardToolName",
+  "StandardToolOptions",
   "StoreGetResult",
   "StorePutOpts",
   "StoreQuery",
@@ -4062,7 +4093,7 @@ export const GENERATED_INTERFACES: Record<string, readonly GeneratedInterfaceFie
     },
     {
       "name": "tool",
-      "type": "{ /** * Declares a model-visible script tool at chunk top level before `loop()`. * Pass a static `ToolDefSpec` or a `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()`. * @context top-level * @yields Pure in-VM registration * @failure Throws `TypeError` on invalid spec shape */ def(spec: ToolDefSpec): void; def(factory: ToolDefFactory): void; }",
+      "type": "{ /** * Register standard tools by name, group or preset. Requires a runtime with the standard tools library. * @context top-level * @example tool.use(\"files\", { only: [\"read\", \"grep\"] }) */ use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void; /** * Return a fresh editable definition without registering it. * @example tool.def(tool.builtin(\"files.read\")) */ builtin(name: StandardToolName, options?: Omit<StandardToolOptions, \"only\" | \"exclude\">): StandardToolDefinition; /** * Declares a model-visible script tool at chunk top level before `loop()`. * Pass a static `ToolDefSpec` or a `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()`. * @context top-level * @yields Pure in-VM registration * @failure Throws `TypeError` on invalid spec shape */ def(spec: ToolDefSpec): void; def(factory: ToolDefFactory): void; }",
       "optional": false
     },
     {
@@ -4521,6 +4552,65 @@ export const GENERATED_INTERFACES: Record<string, readonly GeneratedInterfaceFie
     {
       "name": "shell_opts",
       "type": "Record<string, unknown>",
+      "optional": true
+    }
+  ],
+  "StandardToolDefinition": [
+    {
+      "name": "capability",
+      "type": "string",
+      "optional": false
+    },
+    {
+      "name": "group",
+      "type": "string",
+      "optional": false
+    },
+    {
+      "name": "effect",
+      "type": "\"read\" | \"write\" | \"execute\" | \"delete\"",
+      "optional": false
+    },
+    {
+      "name": "params",
+      "type": "Record<string, unknown>",
+      "optional": false
+    }
+  ],
+  "StandardToolOptions": [
+    {
+      "name": "only",
+      "type": "string[]",
+      "optional": true
+    },
+    {
+      "name": "exclude",
+      "type": "string[]",
+      "optional": true
+    },
+    {
+      "name": "description",
+      "type": "string",
+      "optional": true
+    },
+    {
+      "name": "defaults",
+      "type": "Record<string, unknown>",
+      "optional": true
+    },
+    {
+      "name": "fixed",
+      "type": "Record<string, unknown>",
+      "optional": true
+    },
+    {
+      "name": "requireRevision",
+      "type": "boolean",
+      "optional": true
+    },
+    {
+      "name": "timeout",
+      "type": "number",
       "optional": true
     }
   ],

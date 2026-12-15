@@ -49,6 +49,7 @@ export interface Catalog {
   environments?: string[] | null
   packages?: string[] | null
   prompt_keys: string[] | null
+  standard_tools_digest?: string
   prelude_version: number
   templates: Template[] | null
 }

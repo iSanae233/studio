@@ -1,3 +1,4 @@
+import { standardCatalog } from './standardTools.generated'
 import { t as i18n } from '@/i18n'
 import {
   GENERATED_EXPORTED_TYPES,
@@ -1847,6 +1848,22 @@ class Analyzer {
 
       if (isGlobalName(rootName)) {
         this.checkPreludeChain(parts, funcDepth, isCall)
+        if (isCall && parts.length === 2 && rootName === 'tool' && ['use', 'builtin'].includes(parts[1].lit)) {
+          const arg = toks[callCheckIdx + 1]
+          const name = arg?.kind === 'string' && /^["'][a-z_.]+["']$/.test(arg.lit) ? arg.lit.slice(1, -1) : ''
+          if (name) {
+            const preset = Object.entries(standardCatalog.presets).find(([key]) => 'preset.' + key === name)
+            const fullGroup = parts[1].lit === 'use' && toks[callCheckIdx + 2]?.lit === ')'
+            const entries = Object.entries(standardCatalog.tools).filter(([id, spec]) =>
+              id === name || (fullGroup && (spec.group === name || preset?.[1].includes(id))))
+            for (const cap of new Set(entries.map(([, spec]) => spec.capability))) {
+              if (cap !== 'tools' && this.missingCapability(cap)) {
+                this.diag(arg, SeverityWarning, 'capability.missing',
+                  i18n('script.diag.capabilityMissing', { path: name, capability: quote(cap) }), cap)
+              }
+            }
+          }
+        }
         if (isCall && parts.length === 2 && parts[0].lit === 'session' && parts[1].lit === 'send') {
           this.checkSessionSendCall(parts, i, callCheckIdx)
         }

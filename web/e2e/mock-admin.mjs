@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Deterministic mock of Sandclave's /admin/api for Playwright E2E tests.
 import http from 'node:http'
+import { readFileSync } from 'node:fs'
+const digest = readFileSync(new URL('../src/script/standardTools.generated.ts', import.meta.url), 'utf8').match(/standardToolsDigest = "([a-f0-9]+)"/)[1]
 import { parse } from 'yaml'
 
 const host = '127.0.0.1'
@@ -255,6 +257,7 @@ const server = http.createServer(async (req, res) => {
         memory_profiles: ['conversational'],
         prompt_keys: ['system'],
         prelude_version: 2,
+        standard_tools_digest: digest,
         templates: [],
       },
     })
