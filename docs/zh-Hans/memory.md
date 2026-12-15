@@ -28,8 +28,14 @@ agents:
 在循环里：
 
 ```ts
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
-const recent = memory.recall({ kind: "all" });          // 来自 dialogue 的记录
+memory.turns.save({
+  id: msg.id,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
+});
+const history = memory.turns.messages({ limit: 20 }); // 来自 dialogue 的按时间正序 ChatMessage[]
 ```
 
 智能体需要 `memory` 能力，它在默认集合里。
@@ -152,14 +158,20 @@ agents:
 ### 写入
 
 ```ts
-// 一轮对话：路由到 "dialogue"，键为 turn:<id>。
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
+// 一轮标准对话：路由到 "dialogue"，键为 turn:<id>（或 turn:<thread>:<id>）。
+memory.turns.save({
+  id: msg.id,
+  thread: chatId,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
+});
 
 // 一条事实：路由到 "facts"，以 key 为键。
 memory.write({ type: "fact", key: "name:" + msg.from, text: "Their name is Ada." });
 
 // 显式目标：任意存储区、任意键，可选的 ttl（秒）。
-// MemoryRecord 还支持顶层 ts?、ttl? 与 attachments?: MediaPart[]。
 memory.write({ targets: [
   { store: "notes", key: "todo:" + msg.id, value: { text: msg.text }, ttl: 3600 },
 ] });

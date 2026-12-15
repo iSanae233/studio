@@ -70,6 +70,10 @@ const TARGETED_OPS = new Set([
   'files.scratch.meta',
   'files.scratch.read',
   'files.scratch.patch',
+  'memory.turns.save',
+  'memory.turns.recent',
+  'memory.turns.messages',
+  'memory.turns.search',
 ])
 
 interface IndexedFunction {

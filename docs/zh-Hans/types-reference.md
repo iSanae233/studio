@@ -1514,7 +1514,7 @@ function unwrapOr<T>(res: StoreGetResult<T>, fallback: T): T {
 | `prefix` | `string` | 否 | 用于 `"prefix"` 查询的键前缀。 |
 | `text` | `string` | 否 | 用于 `"text"` 查询的文本。 |
 | `vector` | `number[]` | 否 | 用于 `"vector"` 查询的向量。 |
-| `k` | `number` | 否 | 最大返回数（向量默认 `10`，SQLite/Postgres 文本默认 `20`）。 |
+| `k` | `number` | 否 | 最大返回数（`> 0` 时对 `all`、`prefix`、`time_range`、`text` 与 `vector` 生效）。 |
 | `from` | `string` | 否 | `"time_range"` 查询的 RFC 3339 起始时间。 |
 | `to` | `string` | 否 | `"time_range"` 查询的 RFC 3339 结束时间。 |
 | `scopes` | `string[]` | 否 | 维护态上下文查询的作用域过滤列表。 |
@@ -1572,25 +1572,207 @@ function firstRecord(res: StoreQueryResult): StoreRecord | null {
 const target: MemoryRouteTarget = { store: "facts", key: "lang", value: { text: "en" }, ttl: 0 };
 ```
 
-### `MemoryRecord`
+### `TurnRecord`
 
-传给 [`memory.write`](ops-reference.md#memorywrite) 与 [`memory_routing_table`](ops-reference.md#memory_routing_table) 的记忆输入记录（`type`、`id`、`key`、`text`、`ts`、`ttl`、`attachments`、`targets`）。
+由 [`memory.turns.save`](ops-reference.md#memoryturnssave) 与 [`memory.write`](ops-reference.md#memorywrite) 写入 `dialogue` 的标准轮次记录。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `type` | `"turn" \| "fact" \| string` | 否 | 记录类型（`"turn"` -> `dialogue` 存储，`"fact"` -> `facts` 存储）。 |
-| `id` | `string` | 否 | 唯一记录 ID。 |
-| `key` | `string` | 否 | 显式键名（`"fact"` 使用）。 |
+| `type` | `"turn"` | 是 | 固定为 `"turn"`。 |
+| `id` | `string` | 是 | 唯一轮次 ID（写入未传时自动生成）。 |
+| `ts` | `number` | 是 | Unix 毫秒时间戳。 |
+| `messages` | `ChatMessage[]` | 是 | 本轮的标准对话消息列表（用户消息、工具调用往返与最终回复）。 |
+| `text` | `string` | 是 | 用于全文检索、向量嵌入与重排的纯文本摘要。 |
+| `thread` | `string` | 否 | 可选分区键（如群聊 ID 或话题），用于共享作用域存储。 |
+| `channel` | `string` | 否 | 可选入站渠道标识。 |
+| `from` | `string` | 否 | 可选发送者标识。 |
+| `meta` | `Record<string, unknown>` | 否 | 可选调用方元数据。 |
+
+```ts
+// af-prelude-version: 2
+function turnSummary(t: TurnRecord): string {
+  return t.id + ": " + t.text;
+}
+```
+
+### `TurnWriteInput`
+
+传给 [`memory.write`](ops-reference.md#memorywrite) 或（省略 `type` 后）传给 [`memory.turns.save`](ops-reference.md#memoryturnssave) 的轮次输入。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `type` | `"turn"` | 是 | 类型判别字段 `"turn"`。 |
+| `id` | `string` | 否 | 可选轮次 ID（省略时自动生成）。 |
+| `ts` | `number` | 否 | 可选 Unix 毫秒时间戳（默认 `Date.now()`）。 |
+| `messages` | `ChatMessage[]` | 是 | 必填的标准对话消息数组。 |
+| `text` | `string` | 否 | 可选检索/嵌入摘要；省略时从 `messages` 自动生成。 |
+| `thread` | `string` | 否 | 可选分区键（如群聊 ID 或话题）。 |
+| `channel` | `string` | 否 | 可选入站渠道标识。 |
+| `from` | `string` | 否 | 可选发送者标识。 |
+| `meta` | `Record<string, unknown>` | 否 | 可选调用方元数据。 |
+| `ttl` | `number` | 否 | 仅写入时使用的 TTL 覆盖（秒，不存入 `TurnRecord`）。 |
+| `attachments` | `MediaPart[]` | 否 | 自动嵌入时随 `text` 一并嵌入的临时多模态附件。 |
+
+```ts
+// af-prelude-version: 2
+const turnIn: TurnWriteInput = {
+  type: "turn",
+  id: "m1",
+  messages: [
+    { role: "user", content: "Hello" },
+    { role: "assistant", content: "Hi there!" },
+  ],
+};
+```
+
+### `FactWriteInput`
+
+传给 [`memory.write`](ops-reference.md#memorywrite) 的事实输入（`type: "fact"`）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `type` | `"fact"` | 是 | 类型判别字段 `"fact"`。 |
+| `key` | `string` | 否 | `facts` 存储中的显式键名。 |
+| `id` | `string` | 否 | 省略 `key` 时的回退键名。 |
 | `text` | `string` | 否 | 文本内容（也用于自动向量嵌入）。 |
 | `ts` | `string \| number` | 否 | 时间戳字符串或 Unix 数字。 |
 | `ttl` | `number` | 否 | 可选 TTL（秒）。 |
 | `attachments` | `MediaPart[]` | 否 | 参与多模态自动嵌入的 `MediaPart[]`。 |
-| `targets` | `MemoryRouteTarget[]` | 否 | 显式 `MemoryRouteTarget[]` 路由目标。 |
+
+```ts
+// af-prelude-version: 2
+const factIn: FactWriteInput = { type: "fact", key: "pref:lang", text: "Prefers TypeScript." };
+```
+
+### `TargetWriteInput`
+
+传给 [`memory.write`](ops-reference.md#memorywrite) 的显式多目标写入记录（`targets: MemoryRouteTarget[]`）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `type` | `string` | 否 | 可选自定义记录类型。 |
+| `targets` | `MemoryRouteTarget[]` | 是 | 显式 `MemoryRouteTarget[]` 写入目标。 |
+| `attachments` | `MediaPart[]` | 否 | 参与多模态自动嵌入的 `MediaPart[]`。 |
+
+```ts
+// af-prelude-version: 2
+const customIn: TargetWriteInput = {
+  targets: [{ store: "notes", key: "k1", value: { text: "note" }, ttl: 3600 }],
+};
+```
+
+### `MemoryRecord`
+
+传给 [`memory.write`](ops-reference.md#memorywrite) 与 [`memory_routing_table`](ops-reference.md#memory_routing_table) 的可辨识联合类型：`TurnWriteInput | FactWriteInput | TargetWriteInput`。
+
+| 变体 | 结构 | 说明 |
+| --- | --- | --- |
+| Turn | `TurnWriteInput` | 标准轮次（`type: "turn"`，`messages: ChatMessage[]`），路由至 `dialogue`。 |
+| Fact | `FactWriteInput` | 事实（`type: "fact"`），路由至 `facts`。 |
+| Targets | `TargetWriteInput` | 显式 `targets: MemoryRouteTarget[]` 目标。 |
 
 ```ts
 // af-prelude-version: 2
 const rec: MemoryRecord = { type: "fact", key: "role", text: "User is a Go developer." };
 memory.write(rec);
+```
+
+### `TurnWriteOpts`
+
+传给 [`memory.turns.save`](ops-reference.md#memoryturnssave) 或 [`memory.write`](ops-reference.md#memorywrite)（用于 `"turn"` 记录）的清洗选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `keep_thinking` | `boolean` | 否 | 是否在存储消息中保留 `thinking_blocks`（默认 `false`）。 |
+| `tools` | `"truncate" \| "full" \| "omit"` | 否 | 写入时工具调用处理方式：`"truncate"`（默认）、`"full"` 或 `"omit"`。 |
+| `max_tool_chars` | `number` | 否 | `tools === "truncate"` 时单条工具输出最大字符数（默认 `4000`）。 |
+| `strip_inline_media` | `boolean` | 否 | 存储前是否剥离内联 base64 `parts[].data`（默认 `true`）。 |
+
+```ts
+// af-prelude-version: 2
+const writeOpts: TurnWriteOpts = { tools: "truncate", max_tool_chars: 2000 };
+```
+
+### `TurnRecentOpts`
+
+传给 [`memory.turns.recent`](ops-reference.md#memoryturnsrecent) 的选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `store` | `string` | 否 | 逻辑存储名称（默认 `"dialogue"`）。 |
+| `thread` | `string` | 否 | 可选分区键，匹配 `TurnRecord.thread`。 |
+| `limit` | `number` | 否 | 最多加载的近期轮次数（默认 `20`）。 |
+
+```ts
+// af-prelude-version: 2
+const recentOpts: TurnRecentOpts = { thread: "tg:123", limit: 20 };
+```
+
+### `TurnMessagesOpts`
+
+传给 [`memory.turns.messages`](ops-reference.md#memoryturnsmessages) 的选项（继承自 [`TurnRecentOpts`](types-reference.md#turnrecentopts)）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `store` | `string` | 否 | 逻辑存储名称（默认 `"dialogue"`）。 |
+| `thread` | `string` | 否 | 可选分区键，匹配 `TurnRecord.thread`。 |
+| `limit` | `number` | 否 | 最多加载的近期轮次数（默认 `20`）。 |
+| `include_tools` | `boolean` | 否 | 是否保留 `assistant.tool_calls` 与 `role: "tool"` 消息（默认 `true`）。 |
+| `include_media` | `boolean` | 否 | 是否保留历史轮次上的非文本 `parts` 描述符（默认 `false`）。 |
+
+```ts
+// af-prelude-version: 2
+const msgOpts: TurnMessagesOpts = { limit: 15, include_tools: true, include_media: false };
+```
+
+### `TurnSearchOpts`
+
+传给 [`memory.turns.search`](ops-reference.md#memoryturnssearch) 的选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `store` | `string` | 否 | 逻辑存储名称（默认 `"dialogue"`）。 |
+| `thread` | `string` | 否 | 可选分区键，匹配 `TurnRecord.thread`。 |
+| `k` | `number` | 否 | 最多返回条数（默认 `6`）。 |
+| `model` | `string` | 否 | `plugin:semantic` 的可选嵌入模型覆写。 |
+| `rerank_model` | `string` | 否 | `plugin:semantic` 的可选重排模型覆写。 |
+
+```ts
+// af-prelude-version: 2
+const searchOpts: TurnSearchOpts = { thread: "tg:123", k: 6 };
+```
+
+### `TurnFlattenOpts`
+
+传给 [`memory.turns.to_messages`](ops-reference.md#memoryturnsto_messages) 的选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `include_tools` | `boolean` | 否 | 是否保留 `assistant.tool_calls` 与 `role: "tool"` 消息（默认 `true`）。 |
+| `include_media` | `boolean` | 否 | 是否保留历史轮次上的非文本 `parts` 描述符（默认 `false`）。 |
+| `sort` | `"preserve" \| "chronological"` | 否 | 展平前的排序方式：`"preserve"`（默认）或 `"chronological"`。 |
+
+```ts
+// af-prelude-version: 2
+const flatOpts: TurnFlattenOpts = { include_tools: false, sort: "chronological" };
+```
+
+### `TurnHit`
+
+[`memory.turns.search`](ops-reference.md#memoryturnssearch) 返回的检索命中项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` | 是 | 存储记录键。 |
+| `turn` | `TurnRecord` | 是 | 命中的标准 `TurnRecord`。 |
+| `score` | `number` | 否 | 可选的相关性/重排分数。 |
+| `meta` | `Record<string, unknown>` | 否 | 可选的底层存储元数据。 |
+
+```ts
+// af-prelude-version: 2
+function hitTexts(hits: TurnHit[]): string[] {
+  return hits.map((h) => h.turn.text);
+}
 ```
 
 ### `MemoryRecallQuery`
@@ -1600,11 +1782,12 @@ memory.write(rec);
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
 | `store` | `string` | 否 | 覆盖目标存储名称。 |
-| `kind` | `"all" \| "prefix" \| "text" \| "time" \| "time_range" \| string` | 否 | 召回模式（`"all"`、`"prefix"`、`"text"`、`"time"`、`"time_range"`；注意 `plugin:recency` 在 `kind: "time"` 时传递 `from`/`to`）。 |
+| `kind` | `"all" \| "prefix" \| "text" \| "time_range" \| "time" \| string` | 否 | 召回模式（`"all"`、`"prefix"`、`"text"`、`"time_range"`、`"time"`）。 |
 | `prefix` | `string` | 否 | 键前缀过滤。 |
 | `text` | `string` | 否 | 查询文本。 |
 | `q` | `string` | 否 | 语义召回中 `text` 的别名。 |
-| `k` | `number` | 否 | 最大返回条数（默认 `10`）。 |
+| `k` | `number` | 否 | 最大返回条数（`text`/`vector` 默认 `10`）。 |
+| `limit` | `number` | 否 | `k` 的别名。 |
 | `from` | `string` | 否 | RFC 3339 起始时间。 |
 | `to` | `string` | 否 | RFC 3339 结束时间。 |
 
@@ -2505,7 +2688,7 @@ function useRouterGlobals(g: RouterGlobals): void {
 | `scheduler` | `{ every, after, cron, cancel }` | 是 | 会话定时器与定时任务（见 [scheduler](ops-reference.md#scheduler)）。 |
 | `store` | `{ put, get, query, delete, scopes }` | 是 | 底层键值与向量存储操作（见 [store](ops-reference.md#store)）。 |
 | `user` | `{ current, usage, has_credential, get, list }` | 是 | 用户档案、用量与凭据检查（见 [user](ops-reference.md#user)）。 |
-| `memory` | `{ write, recall }` | 是 | 路由式 `memory.write` 与 `memory.recall`（见 [memory](ops-reference.md#memory)）。 |
+| `memory` | `{ write, recall, turns }` | 是 | 路由式 `memory.write`、`memory.recall` 与 `memory.turns`（见 [memory](ops-reference.md#memory)）。 |
 | `tool` | `{ def }` | 是 | `tool.def` 虚拟机内工具声明（见 [tools](ops-reference.md#tooldef)）。 |
 | `tools` | `{ list, run }` | 是 | `tools.list` / `tools.run`（见 [tools](ops-reference.md#toolslist)）。 |
 | `shell` | `{ run, start, status, cancel, packages }` | 是 | 一次性与后台沙箱作业及 Nix 软件包管理（见 [shell](ops-reference.md#shell)）。 |

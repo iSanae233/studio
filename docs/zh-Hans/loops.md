@@ -235,12 +235,13 @@ session.state.list();            // { [key]: value }
 `memory.write` 把记录按方案的写入链（默认 `plugin:routing_table`）送进已声明的存储区。`memory.recall` 分派到方案的召回处理器（默认 `plugin:recency`，或 `plugin:semantic`）。
 
 ```ts
-// 一条轮次记录：默认链会把它路由到 "dialogue" 存储区。
-memory.write({
-  type: "turn",
+// 一条标准轮次记录：默认链会把它路由到 "dialogue" 存储区。
+memory.turns.save({
   id: msg.id,
-  text: msg.text,
-  reply: reply.text,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
 });
 
 // 一条事实：路由到 "facts" 存储区（顶层 `text` 会触发自动嵌入）。
@@ -452,8 +453,13 @@ llm.rerank(query, documents, opts?) -> { results: [ { index, score } ] } // opts
 ### 6.6 `memory` 与 `store`
 
 ```ts
-memory.write(record) -> true
+memory.write(record, opts?) -> true
 memory.recall(query, opts?) -> [ { key, value, meta } ]
+memory.turns.save(turn, opts?) -> TurnRecord
+memory.turns.recent(opts?) -> TurnRecord[]
+memory.turns.messages(opts?) -> ChatMessage[]
+memory.turns.search(query, opts?) -> TurnHit[]
+memory.turns.to_messages(items, opts?) -> ChatMessage[]
 
 store.put(table, key, value, opts?)   // opts：{ ttl: 秒数, vector: [...] }
 store.get(table, key) -> { value, found }
@@ -676,22 +682,21 @@ function loop() {
 
 ```ts
 const info = agent.info();
-let messages = [
+let messages: ChatMessage[] = [
   { role: "system", content: info.instructions || "You are a helpful assistant." },
+  ...memory.turns.messages({ limit: 20 }),
+  { role: "user", content: msg.text || "" },
 ];
-const hits = memory.recall({ store: "dialogue", kind: "text", text: msg.text, k: 5 });
-for (const hit of hits) {
-  const v = hit.value;
-  if (v && typeof v === "object") {
-    if (v.text) messages.push({ role: "user", content: v.text });
-    if (v.reply) messages.push({ role: "assistant", content: v.reply });
-  }
-}
-messages.push({ role: "user", content: msg.text || "" });
 messages = token_budget(messages, info.history_budget || 6000);
 const reply = llm.chat(messages);
 session.send(reply.text || "");
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
+memory.turns.save({
+  id: msg.id,
+  messages: [
+    { role: "user", content: msg.text || "" },
+    { role: "assistant", content: reply.text || "" },
+  ],
+});
 ```
 
 `token_budget` 是加载进每个会话的支持片段；它保留系统消息和最新的消息，从最旧的历史开始丢，直到估算值放得下。一次工具往来 —— 请求了工具的 assistant 轮加上回答它的结果 —— 会作为一个整体保留或丢弃，所以裁剪过的历史一定是提供商能接受的历史。

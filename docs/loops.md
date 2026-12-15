@@ -294,12 +294,13 @@ the profile's recall handler (`plugin:recency` by default, or
 `plugin:semantic`).
 
 ```ts
-// A turn record: routed to the "dialogue" store by the default chain.
-memory.write({
-  type: "turn",
+// A canonical turn record: routed to the "dialogue" store by the default chain.
+memory.turns.save({
   id: msg.id,
-  text: msg.text,
-  reply: reply.text,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
 });
 
 // A fact: routed to the "facts" store (top-level `text` triggers auto-embedding).
@@ -568,8 +569,13 @@ mixed array of strings and part objects (`{ type: "image", handle: ..., url: ...
 ### 6.6 `memory` and `store`
 
 ```ts
-memory.write(record) -> true
+memory.write(record, opts?) -> true
 memory.recall(query, opts?) -> [ { key, value, meta } ]
+memory.turns.save(turn, opts?) -> TurnRecord
+memory.turns.recent(opts?) -> TurnRecord[]
+memory.turns.messages(opts?) -> ChatMessage[]
+memory.turns.search(query, opts?) -> TurnHit[]
+memory.turns.to_messages(items, opts?) -> ChatMessage[]
 
 store.put(table, key, value, opts?)   // opts: { ttl: seconds, vector: [...] }
 store.get(table, key) -> { value, found }
@@ -830,22 +836,21 @@ Recall recent turns, build the prompt, trim it to `history_budget`, reply, and r
 
 ```ts
 const info = agent.info();
-let messages = [
+let messages: ChatMessage[] = [
   { role: "system", content: info.instructions || "You are a helpful assistant." },
+  ...memory.turns.messages({ limit: 20 }),
+  { role: "user", content: msg.text || "" },
 ];
-const hits = memory.recall({ store: "dialogue", kind: "text", text: msg.text, k: 5 });
-for (const hit of hits) {
-  const v = hit.value;
-  if (v && typeof v === "object") {
-    if (v.text) messages.push({ role: "user", content: v.text });
-    if (v.reply) messages.push({ role: "assistant", content: v.reply });
-  }
-}
-messages.push({ role: "user", content: msg.text || "" });
 messages = token_budget(messages, info.history_budget || 6000);
 const reply = llm.chat(messages);
 session.send(reply.text || "");
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
+memory.turns.save({
+  id: msg.id,
+  messages: [
+    { role: "user", content: msg.text || "" },
+    { role: "assistant", content: reply.text || "" },
+  ],
+});
 ```
 
 `token_budget` is a support chunk loaded into every session; it keeps the system

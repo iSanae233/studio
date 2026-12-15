@@ -1514,7 +1514,7 @@ Query descriptor passed to [`store.query`](ops-reference.md#storequery) (`kind`:
 | `prefix` | `string` | No | Key prefix for `"prefix"` queries. |
 | `text` | `string` | No | Search text for `"text"` queries. |
 | `vector` | `number[]` | No | Query vector for `"vector"` queries. |
-| `k` | `number` | No | Max results (default `10` for vector, `20` for text on SQLite/Postgres). |
+| `k` | `number` | No | Max results when `> 0` across `all`, `prefix`, `time_range`, `text`, and `vector` queries. |
 | `from` | `string` | No | RFC 3339 lower bound for `"time_range"`. |
 | `to` | `string` | No | RFC 3339 upper bound for `"time_range"`. |
 | `scopes` | `string[]` | No | Scope filter for maintenance-provenance queries. |
@@ -1572,25 +1572,207 @@ Concrete store write target returned by [`memory_routing_table`](ops-reference.m
 const target: MemoryRouteTarget = { store: "facts", key: "lang", value: { text: "en" }, ttl: 0 };
 ```
 
-### `MemoryRecord`
+### `TurnRecord`
 
-Input record passed to [`memory.write`](ops-reference.md#memorywrite) and [`memory_routing_table`](ops-reference.md#memory_routing_table) (`type`, `id`, `key`, `text`, `ts`, `ttl`, `attachments`, `targets`).
+Canonical turn record stored in `dialogue` by [`memory.turns.save`](ops-reference.md#memoryturnssave) and [`memory.write`](ops-reference.md#memorywrite).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `type` | `"turn" \| "fact" \| string` | No | Record kind (`"turn"` -> `dialogue` store, `"fact"` -> `facts` store). |
-| `id` | `string` | No | Unique record ID. |
-| `key` | `string` | No | Explicit key (used by `"fact"`). |
+| `type` | `"turn"` | Yes | Always `"turn"`. |
+| `id` | `string` | Yes | Unique turn ID (auto-generated when omitted on write). |
+| `ts` | `number` | Yes | Unix epoch milliseconds. |
+| `messages` | `ChatMessage[]` | Yes | Canonical LLM-ready messages for this turn (user, tool exchanges, and assistant reply). |
+| `text` | `string` | Yes | Clean plain-text summary used for full-text search, embeddings, and reranking. |
+| `thread` | `string` | No | Optional partition key (e.g. group chat ID or topic) for shared-scope stores. |
+| `channel` | `string` | No | Optional inbound channel identifier. |
+| `from` | `string` | No | Optional sender identifier. |
+| `meta` | `Record<string, unknown>` | No | Optional caller metadata. |
+
+```ts
+// af-prelude-version: 2
+function turnSummary(t: TurnRecord): string {
+  return t.id + ": " + t.text;
+}
+```
+
+### `TurnWriteInput`
+
+Turn input passed to [`memory.write`](ops-reference.md#memorywrite) or (without `type`) to [`memory.turns.save`](ops-reference.md#memoryturnssave).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | `"turn"` | Yes | Discriminator `"turn"`. |
+| `id` | `string` | No | Optional turn ID (auto-generated if omitted). |
+| `ts` | `number` | No | Optional Unix epoch milliseconds (defaults to `Date.now()`). |
+| `messages` | `ChatMessage[]` | Yes | Required canonical chat messages for this turn. |
+| `text` | `string` | No | Optional search/embedding summary; auto-derived from `messages` when omitted. |
+| `thread` | `string` | No | Optional partition key (e.g. group chat ID or topic). |
+| `channel` | `string` | No | Optional inbound channel identifier. |
+| `from` | `string` | No | Optional sender identifier. |
+| `meta` | `Record<string, unknown>` | No | Optional caller metadata. |
+| `ttl` | `number` | No | Transient per-write TTL override in seconds (not stored inside `TurnRecord`). |
+| `attachments` | `MediaPart[]` | No | Transient multimodal parts embedded alongside `text` when auto-embedding is enabled. |
+
+```ts
+// af-prelude-version: 2
+const turnIn: TurnWriteInput = {
+  type: "turn",
+  id: "m1",
+  messages: [
+    { role: "user", content: "Hello" },
+    { role: "assistant", content: "Hi there!" },
+  ],
+};
+```
+
+### `FactWriteInput`
+
+Fact input passed to [`memory.write`](ops-reference.md#memorywrite) (`type: "fact"`).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | `"fact"` | Yes | Discriminator `"fact"`. |
+| `key` | `string` | No | Explicit key in `facts` store. |
+| `id` | `string` | No | Fallback key if `key` is omitted. |
 | `text` | `string` | No | Text payload (also used for auto-embedding). |
 | `ts` | `string \| number` | No | Timestamp string or Unix number. |
 | `ttl` | `number` | No | Optional TTL in seconds. |
 | `attachments` | `MediaPart[]` | No | `MediaPart[]` included in multimodal auto-embedding. |
-| `targets` | `MemoryRouteTarget[]` | No | Explicit `MemoryRouteTarget[]` overrides. |
+
+```ts
+// af-prelude-version: 2
+const factIn: FactWriteInput = { type: "fact", key: "pref:lang", text: "Prefers TypeScript." };
+```
+
+### `TargetWriteInput`
+
+Explicit multi-target record passed to [`memory.write`](ops-reference.md#memorywrite) (`targets: MemoryRouteTarget[]`).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | `string` | No | Optional custom record type. |
+| `targets` | `MemoryRouteTarget[]` | Yes | Explicit `MemoryRouteTarget[]` destinations. |
+| `attachments` | `MediaPart[]` | No | `MediaPart[]` included in multimodal auto-embedding. |
+
+```ts
+// af-prelude-version: 2
+const customIn: TargetWriteInput = {
+  targets: [{ store: "notes", key: "k1", value: { text: "note" }, ttl: 3600 }],
+};
+```
+
+### `MemoryRecord`
+
+Discriminated union passed to [`memory.write`](ops-reference.md#memorywrite) and [`memory_routing_table`](ops-reference.md#memory_routing_table): `TurnWriteInput | FactWriteInput | TargetWriteInput`.
+
+| Variant | Shape | Description |
+| --- | --- | --- |
+| Turn | `TurnWriteInput` | Canonical turn (`type: "turn"`, `messages: ChatMessage[]`) routed to `dialogue`. |
+| Fact | `FactWriteInput` | Fact (`type: "fact"`) routed to `facts`. |
+| Targets | `TargetWriteInput` | Explicit `targets: MemoryRouteTarget[]` entries. |
 
 ```ts
 // af-prelude-version: 2
 const rec: MemoryRecord = { type: "fact", key: "role", text: "User is a Go developer." };
 memory.write(rec);
+```
+
+### `TurnWriteOpts`
+
+Sanitization options passed to [`memory.turns.save`](ops-reference.md#memoryturnssave) or [`memory.write`](ops-reference.md#memorywrite) for `"turn"` records.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `keep_thinking` | `boolean` | No | Keep `thinking_blocks` in stored messages (default `false`). |
+| `tools` | `"truncate" \| "full" \| "omit"` | No | Tool exchange handling on write: `"truncate"` (default), `"full"`, or `"omit"`. |
+| `max_tool_chars` | `number` | No | Maximum characters per tool result/content when `tools === "truncate"` (default `4000`). |
+| `strip_inline_media` | `boolean` | No | Strip inline base64 `parts[].data` before storing (default `true`). |
+
+```ts
+// af-prelude-version: 2
+const writeOpts: TurnWriteOpts = { tools: "truncate", max_tool_chars: 2000 };
+```
+
+### `TurnRecentOpts`
+
+Options passed to [`memory.turns.recent`](ops-reference.md#memoryturnsrecent).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `store` | `string` | No | Logical store name (default `"dialogue"`). |
+| `thread` | `string` | No | Optional thread partition key matching `TurnRecord.thread`. |
+| `limit` | `number` | No | Maximum recent turns to load (default `20`). |
+
+```ts
+// af-prelude-version: 2
+const recentOpts: TurnRecentOpts = { thread: "tg:123", limit: 20 };
+```
+
+### `TurnMessagesOpts`
+
+Options passed to [`memory.turns.messages`](ops-reference.md#memoryturnsmessages) (extends [`TurnRecentOpts`](types-reference.md#turnrecentopts)).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `store` | `string` | No | Logical store name (default `"dialogue"`). |
+| `thread` | `string` | No | Optional thread partition key matching `TurnRecord.thread`. |
+| `limit` | `number` | No | Maximum recent turns to load (default `20`). |
+| `include_tools` | `boolean` | No | Include `assistant.tool_calls` and `role: "tool"` messages (default `true`). |
+| `include_media` | `boolean` | No | Keep non-text `parts` descriptors on recalled turns (default `false`). |
+
+```ts
+// af-prelude-version: 2
+const msgOpts: TurnMessagesOpts = { limit: 15, include_tools: true, include_media: false };
+```
+
+### `TurnSearchOpts`
+
+Options passed to [`memory.turns.search`](ops-reference.md#memoryturnssearch).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `store` | `string` | No | Logical store name (default `"dialogue"`). |
+| `thread` | `string` | No | Optional thread partition key matching `TurnRecord.thread`. |
+| `k` | `number` | No | Maximum hits to return (default `6`). |
+| `model` | `string` | No | Optional embedding model override for `plugin:semantic`. |
+| `rerank_model` | `string` | No | Optional rerank model override for `plugin:semantic`. |
+
+```ts
+// af-prelude-version: 2
+const searchOpts: TurnSearchOpts = { thread: "tg:123", k: 6 };
+```
+
+### `TurnFlattenOpts`
+
+Options passed to [`memory.turns.to_messages`](ops-reference.md#memoryturnsto_messages).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `include_tools` | `boolean` | No | Include `assistant.tool_calls` and `role: "tool"` messages (default `true`). |
+| `include_media` | `boolean` | No | Keep non-text `parts` descriptors on recalled turns (default `false`). |
+| `sort` | `"preserve" \| "chronological"` | No | Ordering of input turns before flattening: `"preserve"` (default) or `"chronological"`. |
+
+```ts
+// af-prelude-version: 2
+const flatOpts: TurnFlattenOpts = { include_tools: false, sort: "chronological" };
+```
+
+### `TurnHit`
+
+Search hit returned by [`memory.turns.search`](ops-reference.md#memoryturnssearch).
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | `string` | Yes | Stored record key. |
+| `turn` | `TurnRecord` | Yes | Matched canonical `TurnRecord`. |
+| `score` | `number` | No | Optional relevance/rerank score when available. |
+| `meta` | `Record<string, unknown>` | No | Optional underlying store metadata. |
+
+```ts
+// af-prelude-version: 2
+function hitTexts(hits: TurnHit[]): string[] {
+  return hits.map((h) => h.turn.text);
+}
 ```
 
 ### `MemoryRecallQuery`
@@ -1600,11 +1782,12 @@ Query passed to [`memory.recall`](ops-reference.md#memoryrecall), [`memory_recal
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `store` | `string` | No | Target store name override. |
-| `kind` | `"all" \| "prefix" \| "text" \| "time" \| "time_range" \| string` | No | Recall kind (`"all"`, `"prefix"`, `"text"`, `"time"`, `"time_range"`; note `plugin:recency` reads `from`/`to` on `kind: "time"`). |
+| `kind` | `"all" \| "prefix" \| "text" \| "time_range" \| "time" \| string` | No | Recall kind (`"all"`, `"prefix"`, `"text"`, `"time_range"`, `"time"`). |
 | `prefix` | `string` | No | Key prefix filter. |
 | `text` | `string` | No | Query text. |
 | `q` | `string` | No | Alias for `text` in semantic recall. |
-| `k` | `number` | No | Max results (default `10`). |
+| `k` | `number` | No | Max results (default `10` for `text`/`vector`). |
+| `limit` | `number` | No | Alias for `k`. |
 | `from` | `string` | No | RFC 3339 lower time bound. |
 | `to` | `string` | No | RFC 3339 upper time bound. |
 
@@ -2505,7 +2688,7 @@ Complete Prelude v2 global namespace surface injected into agent loop VMs.
 | `scheduler` | `{ every, after, cron, cancel }` | Yes | Session timers and cron (see [scheduler](ops-reference.md#scheduler)). |
 | `store` | `{ put, get, query, delete, scopes }` | Yes | Raw key-value/vector store ops (see [store](ops-reference.md#store)). |
 | `user` | `{ current, usage, has_credential, get, list }` | Yes | User profile, usage, and credential checks (see [user](ops-reference.md#user)). |
-| `memory` | `{ write, recall }` | Yes | Routed `memory.write` and `memory.recall` (see [memory](ops-reference.md#memory)). |
+| `memory` | `{ write, recall, turns }` | Yes | Routed `memory.write`, `memory.recall`, and `memory.turns` (see [memory](ops-reference.md#memory)). |
 | `tool` | `{ def }` | Yes | `tool.def` in-VM tool declaration (see [tools](ops-reference.md#tooldef)). |
 | `tools` | `{ list, run }` | Yes | `tools.list` / `tools.run` (see [tools](ops-reference.md#toolslist)). |
 | `shell` | `{ run, start, status, cancel, packages }` | Yes | One-shot & background sandbox jobs and Nix packages (see [shell](ops-reference.md#shell)). |

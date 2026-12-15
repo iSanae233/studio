@@ -40,7 +40,7 @@ QQ 开放平台的机器人需要加入群，并具备接收群消息的权限�
 
 ## 记忆
 
-- `session.state` 按群保存最近 20 轮，重启不丢。
+- `memory.turns`（`dialogue` 存储区）按 `thread`（群聊 ID）保存标准 `TurnRecord`，直接读取最近 20 轮，重启不丢；`session.state` 仅保存发言冷却与频率限制计数。
 - `dialogue` store：`requires: [kv, vector]`、`scope: agent`；
   同群不同成员共享一份记忆。
 - `recall: plugin:semantic`：写入时用 bge-m3 生成 1024 维向量，保存在 SQLite

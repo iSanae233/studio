@@ -29,11 +29,11 @@ set -a; . ./.env; set +a
 
 ## 记忆
 
-- `session.state` 按群保存最近 20 轮，重启不丢。
+- `memory.turns`（`dialogue` 存储区）按 `thread`（群聊 ID）保存标准 `TurnRecord`，直接读取最近 20 轮，重启不丢；`session.state` 仅保存发言冷却与频率限制计数。
 - `dialogue` store 使用 `requires: [kv, text_search]`、`scope: agent`；
   同群不同成员共享一份记忆。
 - `recall: plugin:recency`，按当前消息做 FTS5 文本召回，取回更早的相关旧事。
-- 中文长期召回受 FTS5 分词限制；近期上下文由 `session.state` 保证。
+- 中文长期召回受 FTS5 分词限制；近期上下文由 `memory.turns.recent({ thread })` 保证。
 
 ## 主动参与
 

@@ -264,8 +264,13 @@ scheduler.cancel(timer_id)
 #### `memory` 与 `store` —— 能力：`memory`
 
 ```ts
-memory.write(record) -> boolean                         // 由 plugin:routing_table 路由
-memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, prefix?, from?, to? }
+memory.write(record, opts?) -> boolean                   // 由 plugin:routing_table 路由
+memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, limit?, prefix?, from?, to? }
+memory.turns.save(turn, opts?) -> TurnRecord             // 规范化并存储标准 TurnRecord
+memory.turns.recent(opts?) -> TurnRecord[]               // 按时间正序读取近期轮次（ts ASC）
+memory.turns.messages(opts?) -> ChatMessage[]            // 展平为可直接传入 llm.chat() 的 ChatMessage[]
+memory.turns.search(query, opts?) -> TurnHit[]           // 全文/语义轮次检索（支持 thread 过滤）
+memory.turns.to_messages(items, opts?) -> ChatMessage[]  // 纯函数：TurnRecord/TurnHit -> ChatMessage[]
 
 store.put(table, key, value, opts?)                     // opts: { ttl: seconds, vector: [...] }
 store.get(table, key) -> { value, found }               // found 为 false 时 value 为 null

@@ -78,8 +78,14 @@ export const preludeEntries: readonly ApiEntry[] = [
 
   // memory / store
   { path: 'memory', signature: 'memory', summary: 'Personal memory records scoped by the turn identity.', kind: 'table' },
-  { path: 'memory.write', signature: 'memory.write(record): boolean', summary: 'Write a memory record into the agent memory profile.', capability: 'memory', kind: 'function', insert: 'write(${1:record})', yields: true },
-  { path: 'memory.recall', signature: 'memory.recall(query?, opts?): StoreRecord[]', summary: 'Recall memories using a query object ({ store, kind, text, k, ... }). Returns matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
+  { path: 'memory.write', signature: 'memory.write(record, opts?): boolean', summary: 'Write a memory record into the agent memory profile (normalizing TurnRecord).', capability: 'memory', kind: 'function', insert: 'write(${1:record})', yields: true },
+  { path: 'memory.recall', signature: 'memory.recall(query?, opts?): StoreRecord[]', summary: 'Recall memories using a query object ({ store, kind, text, k, limit, ... }). Returns matching records.', capability: 'memory', kind: 'function', insert: 'recall(${1:query})', yields: true },
+  { path: 'memory.turns', signature: 'memory.turns', summary: 'Unified turn storage and history helpers backed by TurnRecord.', kind: 'table' },
+  { path: 'memory.turns.save', signature: 'memory.turns.save(turn, opts?): TurnRecord', summary: 'Normalize, sanitize, and store one canonical TurnRecord.', capability: 'memory', kind: 'function', insert: 'save({ id: ${1:msg.id}, messages: ${2:messages} })', yields: true },
+  { path: 'memory.turns.recent', signature: 'memory.turns.recent(opts?): TurnRecord[]', summary: 'Load recent turns in chronological order (ts ASC).', capability: 'memory', kind: 'function', insert: 'recent({ limit: ${1:20} })', yields: true },
+  { path: 'memory.turns.messages', signature: 'memory.turns.messages(opts?): ChatMessage[]', summary: 'Load recent turns flattened into valid ChatMessage[].', capability: 'memory', kind: 'function', insert: 'messages({ limit: ${1:20} })', yields: true },
+  { path: 'memory.turns.search', signature: 'memory.turns.search(query, opts?): TurnHit[]', summary: 'Search stored turns via text or semantic recall with optional thread filter.', capability: 'memory', kind: 'function', insert: 'search(${1:msg.text}, { k: ${2:6} })', yields: true },
+  { path: 'memory.turns.to_messages', signature: 'memory.turns.to_messages(items, opts?): ChatMessage[]', summary: 'Flatten TurnRecord, TurnHit, or StoreRecord items into valid ChatMessage[].', kind: 'function', insert: 'to_messages(${1:items})' },
   { path: 'store', signature: 'store', summary: 'Raw scoped stores for custom schemas and tables.', kind: 'table' },
   { path: 'store.put', signature: 'store.put(table, key, value, opts?)', summary: 'Write a record. opts: ttl seconds, vector embedding.', capability: 'memory', kind: 'function', insert: 'put(${1:table}, ${2:key}, ${3:value})', yields: true },
   { path: 'store.get', signature: 'store.get(table, key): { value, found }', summary: 'Read one record.', capability: 'memory', kind: 'function', insert: 'get(${1:table}, ${2:key})', yields: true },

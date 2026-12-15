@@ -578,10 +578,10 @@ function inspectModelAlias(): string {
 
 ### `memory.write`
 
-- **签名**：`memory.write(record: MemoryRecord): boolean` — [MemoryRecord](types-reference.md#memoryrecord)
+- **签名**：`memory.write(record: MemoryRecord, opts?: TurnWriteOpts): boolean` — [MemoryRecord](types-reference.md#memoryrecord)、[TurnWriteOpts](types-reference.md#turnwriteopts)
 - **能力要求**：`memory`（若自动生成嵌入还需 `llm.chat`） · **执行方式**：阻塞（经 `memory_routing_table`）
 
-通过已配置的 `memory_routing_table` 支持块将记忆记录（`turn` 或 `fact`）路由并持久化到智能体的记忆存储中。
+通过已配置的 `memory_routing_table` 支持块将记忆记录（`turn`、`fact` 或显式 `targets`）路由并持久化到智能体的记忆存储中。当 `record.type === "turn"` 时，运行时会先按 `opts` 将其规范化并清洗为标准的 `TurnRecord`。
 
 ```ts
 // af-prelude-version: 2
@@ -599,12 +599,92 @@ function saveUserPreference(fact: string): boolean {
 - **签名**：`memory.recall(query?: MemoryRecallQuery | null, opts?: MemoryRecallOpts | null): StoreRecord[]` — [MemoryRecallQuery](types-reference.md#memoryrecallquery)、[MemoryRecallOpts](types-reference.md#memoryrecallopts)、[StoreRecord](types-reference.md#storerecord)
 - **能力要求**：`memory` · **执行方式**：阻塞（经召回支持块）
 
-通过 `memory_semantic_recall_handler` 或 `memory_recall_handler` 召回匹配 `query` 的作用域记忆。
+通过 `memory_semantic_recall_handler` 或 `memory_recall_handler` 召回匹配 `query` 的作用域记忆，支持在 `all`、`prefix`、`text` 与 `time_range` 查询上使用 `k`（或 `limit`）。
 
 ```ts
 // af-prelude-version: 2
 function fetchContext(userText: string): StoreRecord[] {
   return memory.recall({ kind: "text", text: userText, k: 5 });
+}
+```
+
+### `memory.turns.save`
+
+- **签名**：`memory.turns.save(turn: Omit<TurnWriteInput, "type">, opts?: TurnWriteOpts): TurnRecord` — [TurnWriteInput](types-reference.md#turnwriteinput)、[TurnWriteOpts](types-reference.md#turnwriteopts)、[TurnRecord](types-reference.md#turnrecord)
+- **能力要求**：`memory`（若自动生成嵌入还需 `llm.chat`） · **执行方式**：阻塞（经 `memory_routing_table`）
+
+将一轮对话规范化、清洗并写入 `dialogue` 存储（键为 `turn:<id>` 或 `turn:<encodeURIComponent(thread)>:<id>`）。
+
+```ts
+// af-prelude-version: 2
+function saveExchange(msg: Message, replyText: string): TurnRecord {
+  return memory.turns.save({
+    id: msg.id,
+    messages: [
+      { role: "user", content: msg.text },
+      { role: "assistant", content: replyText },
+    ],
+  });
+}
+```
+
+### `memory.turns.recent`
+
+- **签名**：`memory.turns.recent(opts?: TurnRecentOpts): TurnRecord[]` — [TurnRecentOpts](types-reference.md#turnrecentopts)、[TurnRecord](types-reference.md#turnrecord)
+- **能力要求**：`memory` · **执行方式**：阻塞
+
+从 `dialogue`（或 `opts.store`）加载最多 `opts.limit`（默认 `20`）条近期轮次，可按 `opts.thread` 分区，并按时间正序（`ts ASC`）返回。
+
+```ts
+// af-prelude-version: 2
+function loadThreadTurns(chatId: string): TurnRecord[] {
+  return memory.turns.recent({ thread: chatId, limit: 20 });
+}
+```
+
+### `memory.turns.messages`
+
+- **签名**：`memory.turns.messages(opts?: TurnMessagesOpts): ChatMessage[]` — [TurnMessagesOpts](types-reference.md#turnmessagesopts)、[ChatMessage](types-reference.md#chatmessage)
+- **能力要求**：`memory` · **执行方式**：阻塞
+
+通过 `memory.turns.recent()` 读取近期轮次，并将其展平为可直接传入 `llm.chat()` 的、工具调用配对完整的 `ChatMessage[]`。
+
+```ts
+// af-prelude-version: 2
+function buildPrompt(systemPrompt: string, userText: string): ChatMessage[] {
+  return [
+    { role: "system", content: systemPrompt },
+    ...memory.turns.messages({ limit: 20 }),
+    { role: "user", content: userText },
+  ];
+}
+```
+
+### `memory.turns.search`
+
+- **签名**：`memory.turns.search(query: string, opts?: TurnSearchOpts): TurnHit[]` — [TurnSearchOpts](types-reference.md#turnsearchopts)、[TurnHit](types-reference.md#turnhit)
+- **能力要求**：`memory` · **执行方式**：阻塞
+
+通过全文或语义召回搜索已存储的轮次，支持按 `opts.thread` 过滤并自动过采样与去重。
+
+```ts
+// af-prelude-version: 2
+function searchChat(chatId: string, queryText: string): TurnHit[] {
+  return memory.turns.search(queryText, { thread: chatId, k: 6 });
+}
+```
+
+### `memory.turns.to_messages`
+
+- **签名**：`memory.turns.to_messages(items: Array<TurnRecord | TurnHit | StoreRecord>, opts?: TurnFlattenOpts): ChatMessage[]` — [TurnRecord](types-reference.md#turnrecord)、[TurnHit](types-reference.md#turnhit)、[StoreRecord](types-reference.md#storerecord)、[TurnFlattenOpts](types-reference.md#turnflattenopts)、[ChatMessage](types-reference.md#chatmessage)
+- **能力要求**：无 · **执行方式**：纯 VM 内执行
+
+将 `TurnRecord`、`TurnHit` 或 `StoreRecord` 数组展平为合法的 `ChatMessage[]`，支持按时间排序、过滤工具调用并修复孤立的工具消息。
+
+```ts
+// af-prelude-version: 2
+function hitsToMessages(hits: TurnHit[]): ChatMessage[] {
+  return memory.turns.to_messages(hits, { sort: "chronological", include_tools: false });
 }
 ```
 
@@ -1744,7 +1824,14 @@ function trimHistory(history: ChatMessage[]): ChatMessage[] {
 // af-prelude-version: 2
 function memory_routing_table(record?: MemoryRecord | null): MemoryRouteTarget[] {
   if (!record) return [];
-  return [{ store: "turns", key: record.key || String(os.time()), value: { text: record.text || "" } }];
+  if (record.type === "fact") {
+    const key = typeof record.key === "string" && record.key ? record.key : String(os.time());
+    return [{ store: "facts", key, value: { text: typeof record.text === "string" ? record.text : "" } }];
+  }
+  if (record.type === "turn") {
+    return [{ store: "dialogue", key: "turn:" + (record.id || String(os.time())), value: record }];
+  }
+  return "targets" in record && Array.isArray(record.targets) ? record.targets : [];
 }
 ```
 

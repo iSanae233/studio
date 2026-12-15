@@ -35,8 +35,14 @@ no second database.
 In a loop:
 
 ```ts
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
-const recent = memory.recall({ kind: "all" });          // records from dialogue
+memory.turns.save({
+  id: msg.id,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
+});
+const history = memory.turns.messages({ limit: 20 }); // chronological ChatMessage[] from dialogue
 ```
 
 The agent needs the `memory` capability, which is on by default.
@@ -180,14 +186,20 @@ agents:
 ### Writing
 
 ```ts
-// A turn: routed to "dialogue", keyed turn:<id>.
-memory.write({ type: "turn", id: msg.id, text: msg.text, reply: reply.text });
+// A canonical turn: routed to "dialogue", keyed turn:<id> (or turn:<thread>:<id>).
+memory.turns.save({
+  id: msg.id,
+  thread: chatId,
+  messages: [
+    { role: "user", content: msg.text },
+    { role: "assistant", content: reply.text },
+  ],
+});
 
 // A fact: routed to "facts", keyed by key.
 memory.write({ type: "fact", key: "name:" + msg.from, text: "Their name is Ada." });
 
 // Explicit targets: any store, any key, an optional ttl in seconds.
-// MemoryRecord also accepts top-level ts?, ttl?, and attachments?: MediaPart[].
 memory.write({ targets: [
   { store: "notes", key: "todo:" + msg.id, value: { text: msg.text }, ttl: 3600 },
 ] });

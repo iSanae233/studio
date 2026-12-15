@@ -266,8 +266,13 @@ Timers enqueue a `Message{ type: "timer" }` into the owning session's mailbox â€
 #### `memory` and `store` â€” cap: `memory`
 
 ```ts
-memory.write(record) -> boolean                         // routed by plugin:routing_table
-memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, prefix?, from?, to? }
+memory.write(record, opts?) -> boolean                  // routed by plugin:routing_table
+memory.recall(query?, opts?) -> [ { key, value, meta } ] // query: { store?, kind?, text?, q?, k?, limit?, prefix?, from?, to? }
+memory.turns.save(turn, opts?) -> TurnRecord             // normalize & store canonical TurnRecord
+memory.turns.recent(opts?) -> TurnRecord[]               // chronological recent turns (ts ASC)
+memory.turns.messages(opts?) -> ChatMessage[]            // recent turns flattened for llm.chat()
+memory.turns.search(query, opts?) -> TurnHit[]           // text/semantic turn search with thread filter
+memory.turns.to_messages(items, opts?) -> ChatMessage[]  // pure helper: TurnRecord/TurnHit -> ChatMessage[]
 
 store.put(table, key, value, opts?)                     // opts: { ttl: seconds, vector: [...] }
 store.get(table, key) -> { value, found }               // value is null when found is false

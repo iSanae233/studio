@@ -578,10 +578,10 @@ function inspectModelAlias(): string {
 
 ### `memory.write`
 
-- **Signature**: `memory.write(record: MemoryRecord): boolean` — [MemoryRecord](types-reference.md#memoryrecord)
+- **Signature**: `memory.write(record: MemoryRecord, opts?: TurnWriteOpts): boolean` — [MemoryRecord](types-reference.md#memoryrecord), [TurnWriteOpts](types-reference.md#turnwriteopts)
 - **Capability**: `memory` (plus `llm.chat` if auto-embedding) · **Execution**: blocking (via `memory_routing_table`)
 
-Routes and persists a memory record (`turn` or `fact`) through the configured `memory_routing_table` support chunk into the agent's memory stores.
+Routes and persists a memory record (`turn`, `fact`, or explicit `targets`) through the configured `memory_routing_table` support chunk into the agent's memory stores. When `record.type === "turn"`, the runtime normalizes and sanitizes `record` into a canonical `TurnRecord` using `opts` before routing.
 
 ```ts
 // af-prelude-version: 2
@@ -599,12 +599,92 @@ function saveUserPreference(fact: string): boolean {
 - **Signature**: `memory.recall(query?: MemoryRecallQuery | null, opts?: MemoryRecallOpts | null): StoreRecord[]` — [MemoryRecallQuery](types-reference.md#memoryrecallquery), [MemoryRecallOpts](types-reference.md#memoryrecallopts), [StoreRecord](types-reference.md#storerecord)
 - **Capability**: `memory` · **Execution**: blocking (via recall support chunk)
 
-Recalls scoped memories matching `query` via `memory_semantic_recall_handler` or `memory_recall_handler`.
+Recalls scoped memories matching `query` via `memory_semantic_recall_handler` or `memory_recall_handler`. Supports `k` (or `limit`) across `all`, `prefix`, `text`, and `time_range` queries.
 
 ```ts
 // af-prelude-version: 2
 function fetchContext(userText: string): StoreRecord[] {
   return memory.recall({ kind: "text", text: userText, k: 5 });
+}
+```
+
+### `memory.turns.save`
+
+- **Signature**: `memory.turns.save(turn: Omit<TurnWriteInput, "type">, opts?: TurnWriteOpts): TurnRecord` — [TurnWriteInput](types-reference.md#turnwriteinput), [TurnWriteOpts](types-reference.md#turnwriteopts), [TurnRecord](types-reference.md#turnrecord)
+- **Capability**: `memory` (plus `llm.chat` if auto-embedding) · **Execution**: blocking (via `memory_routing_table`)
+
+Normalizes, sanitizes, and stores a canonical `TurnRecord` in `dialogue` (keyed as `turn:<id>` or `turn:<encodeURIComponent(thread)>:<id>`).
+
+```ts
+// af-prelude-version: 2
+function saveExchange(msg: Message, replyText: string): TurnRecord {
+  return memory.turns.save({
+    id: msg.id,
+    messages: [
+      { role: "user", content: msg.text },
+      { role: "assistant", content: replyText },
+    ],
+  });
+}
+```
+
+### `memory.turns.recent`
+
+- **Signature**: `memory.turns.recent(opts?: TurnRecentOpts): TurnRecord[]` — [TurnRecentOpts](types-reference.md#turnrecentopts), [TurnRecord](types-reference.md#turnrecord)
+- **Capability**: `memory` · **Execution**: blocking
+
+Loads up to `opts.limit` (default `20`) recent turns from `dialogue` (or `opts.store`), optionally partitioned by `opts.thread`, sorted chronologically (`ts ASC`).
+
+```ts
+// af-prelude-version: 2
+function loadThreadTurns(chatId: string): TurnRecord[] {
+  return memory.turns.recent({ thread: chatId, limit: 20 });
+}
+```
+
+### `memory.turns.messages`
+
+- **Signature**: `memory.turns.messages(opts?: TurnMessagesOpts): ChatMessage[]` — [TurnMessagesOpts](types-reference.md#turnmessagesopts), [ChatMessage](types-reference.md#chatmessage)
+- **Capability**: `memory` · **Execution**: blocking
+
+Loads recent turns via `memory.turns.recent()` and flattens them into valid, tool-exchange-safe `ChatMessage[]` ready for `llm.chat()`.
+
+```ts
+// af-prelude-version: 2
+function buildPrompt(systemPrompt: string, userText: string): ChatMessage[] {
+  return [
+    { role: "system", content: systemPrompt },
+    ...memory.turns.messages({ limit: 20 }),
+    { role: "user", content: userText },
+  ];
+}
+```
+
+### `memory.turns.search`
+
+- **Signature**: `memory.turns.search(query: string, opts?: TurnSearchOpts): TurnHit[]` — [TurnSearchOpts](types-reference.md#turnsearchopts), [TurnHit](types-reference.md#turnhit)
+- **Capability**: `memory` · **Execution**: blocking
+
+Searches stored turns via full-text or semantic recall, optionally filtered to `opts.thread` with automatic oversampling and deduplication.
+
+```ts
+// af-prelude-version: 2
+function searchChat(chatId: string, queryText: string): TurnHit[] {
+  return memory.turns.search(queryText, { thread: chatId, k: 6 });
+}
+```
+
+### `memory.turns.to_messages`
+
+- **Signature**: `memory.turns.to_messages(items: Array<TurnRecord | TurnHit | StoreRecord>, opts?: TurnFlattenOpts): ChatMessage[]` — [TurnRecord](types-reference.md#turnrecord), [TurnHit](types-reference.md#turnhit), [StoreRecord](types-reference.md#storerecord), [TurnFlattenOpts](types-reference.md#turnflattenopts), [ChatMessage](types-reference.md#chatmessage)
+- **Capability**: none · **Execution**: pure in-VM
+
+Flattens `TurnRecord`, `TurnHit`, or `StoreRecord` arrays into valid `ChatMessage[]`, optionally sorting chronologically and stripping or repairing orphaned tool calls.
+
+```ts
+// af-prelude-version: 2
+function hitsToMessages(hits: TurnHit[]): ChatMessage[] {
+  return memory.turns.to_messages(hits, { sort: "chronological", include_tools: false });
 }
 ```
 
@@ -1744,7 +1824,14 @@ Maps an incoming `MemoryRecord` passed to `memory.write()` into one or more conc
 // af-prelude-version: 2
 function memory_routing_table(record?: MemoryRecord | null): MemoryRouteTarget[] {
   if (!record) return [];
-  return [{ store: "turns", key: record.key || String(os.time()), value: { text: record.text || "" } }];
+  if (record.type === "fact") {
+    const key = typeof record.key === "string" && record.key ? record.key : String(os.time());
+    return [{ store: "facts", key, value: { text: typeof record.text === "string" ? record.text : "" } }];
+  }
+  if (record.type === "turn") {
+    return [{ store: "dialogue", key: "turn:" + (record.id || String(os.time())), value: record }];
+  }
+  return "targets" in record && Array.isArray(record.targets) ? record.targets : [];
 }
 ```
 
