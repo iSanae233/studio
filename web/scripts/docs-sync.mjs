@@ -1,8 +1,12 @@
 // Sync contract files from the core runtime repository (SANDCLAVE_DIR or ../sandclave)
-// into docs/ with normalized LF line endings. Runs cleanly on Windows, macOS, and Linux.
+// into docs/ with normalized LF line endings, and deterministically generate
+// web/src/script/api.generated.ts from docs/ts/af.d.ts.
+import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { typescriptLanguage } from '@codemirror/lang-javascript'
 
 function runtimeFlag(argv) {
   for (let i = 0; i < argv.length; i++) {
@@ -33,3 +37,268 @@ for (const [srcRel, dstRel] of PAIRS) {
   fs.writeFileSync(dst, text, 'utf8')
   console.log(`synced ${dstRel} <- ${src}`)
 }
+
+function readRuntimeRevision(dir) {
+  try {
+    return execFileSync('git', ['-C', dir, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8' }).trim() || 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
+function cleanWhitespace(s) {
+  return s.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\s+,/g, ',').trim()
+}
+
+function parseJSDoc(afDts, nodeStart) {
+  const before = afDts.slice(0, nodeStart)
+  const trimmed = before.replace(/[ \t\n\r]+$/, '')
+  if (!trimmed.endsWith('*/')) return { doc: '', effects: undefined }
+  const open = trimmed.lastIndexOf('/**')
+  if (open < 0) return { doc: '', effects: undefined }
+  // Make sure only whitespace separates comment from declaration
+  const between = before.slice(trimmed.length)
+  if (/[^\s]/.test(between)) return { doc: '', effects: undefined }
+  const raw = trimmed.slice(open + 3, -2)
+  const lines = raw
+    .split('\n')
+    .map((l) => l.replace(/^\s*\*\s?/, '').trim())
+    .filter(Boolean)
+
+  const summaryLines = []
+  const effects = {}
+  for (const line of lines) {
+    const tagMatch = line.match(/^@(capability|context|yields|units|failure|example)\s+(.+)$/)
+    if (tagMatch) {
+      let [, tag, val] = tagMatch
+      val = val.trim()
+      if (tag === 'capability') {
+        const capId = val.split(/[\s(]/)[0]
+        val = capId === 'shell-exec' ? 'shell.exec' : capId
+      }
+      effects[tag] = val
+    } else if (!line.startsWith('@')) {
+      summaryLines.push(line)
+    }
+  }
+  const doc = summaryLines.join(' ').trim()
+  return {
+    doc,
+    effects: Object.keys(effects).length > 0 ? effects : undefined,
+  }
+}
+
+function formatMethodSignature(fullPath, methodText) {
+  const normalized = cleanWhitespace(methodText.replace(/;$/, ''))
+  // methodText starts with leafName<T>(...) : Ret or leafName(...): Ret
+  const idx = normalized.indexOf('(')
+  const ltIdx = normalized.indexOf('<')
+  let suffix = normalized
+  if (ltIdx >= 0 && (idx < 0 || ltIdx < idx)) {
+    suffix = normalized.slice(ltIdx)
+  } else if (idx >= 0) {
+    suffix = normalized.slice(idx)
+  }
+  return `${fullPath}${suffix}`
+}
+
+function extractReturnType(sig) {
+  // Find the top-level "): " after matching parens
+  let depth = 0
+  let inStr = ''
+  for (let i = 0; i < sig.length; i++) {
+    const ch = sig[i]
+    if (inStr) {
+      if (ch === '\\') { i++; continue }
+      if (ch === inStr) inStr = ''
+      continue
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { inStr = ch; continue }
+    if (ch === '(' || ch === '<' || ch === '{' || ch === '[') depth++
+    else if (ch === ')' || ch === '>' || ch === '}' || ch === ']') {
+      depth--
+      if (ch === ')' && depth === 0) {
+        const rest = sig.slice(i + 1).trim()
+        if (rest.startsWith(':')) return rest.slice(1).trim()
+      }
+    }
+  }
+  return undefined
+}
+
+function generateApiModule() {
+  const afPath = path.join(studioRoot, 'docs/ts/af.d.ts')
+  const afDts = fs.readFileSync(afPath, 'utf8').replace(/\r\n?/g, '\n')
+  const sha256 = crypto.createHash('sha256').update(afDts).digest('hex')
+  const revision = readRuntimeRevision(runtimeRoot)
+
+  const tree = typescriptLanguage.parser.parse(afDts)
+  const textOf = (n) => afDts.slice(n.from, n.to)
+
+  const apiMap = new Map()
+  const exportedTypes = new Set()
+  const interfaces = {}
+
+  const walkObjectType = (objNode, prefix) => {
+    for (let ch = objNode.firstChild; ch; ch = ch.nextSibling) {
+      if (ch.name === 'PropertyType') {
+        const propName = ch.getChild('PropertyDefinition')
+        const typeAnn = ch.getChild('TypeAnnotation')
+        if (!propName) continue
+        const p = prefix ? `${prefix}.${textOf(propName)}` : textOf(propName)
+        const nested = typeAnn?.getChild('ObjectType')
+        const { doc, effects } = parseJSDoc(afDts, ch.from)
+        if (nested) {
+          apiMap.set(p, {
+            path: p,
+            kind: 'table',
+            signature: p,
+            ...(doc ? { doc } : {}),
+            ...(effects ? { effects } : {}),
+          })
+          walkObjectType(nested, p)
+        } else {
+          const typeText = typeAnn ? cleanWhitespace(textOf(typeAnn).replace(/^:\s*/, '').replace(/;$/, '')) : 'unknown'
+          apiMap.set(p, {
+            path: p,
+            kind: 'variable',
+            signature: `${p}: ${typeText}`,
+            returnType: typeText,
+            ...(doc ? { doc } : {}),
+            ...(effects ? { effects } : {}),
+          })
+        }
+      } else if (ch.name === 'MethodType') {
+        const propName = ch.getChild('PropertyDefinition')
+        if (!propName) continue
+        const p = prefix ? `${prefix}.${textOf(propName)}` : textOf(propName)
+        const sig = formatMethodSignature(p, textOf(ch))
+        const ret = extractReturnType(sig)
+        const { doc, effects } = parseJSDoc(afDts, ch.from)
+        const existing = apiMap.get(p)
+        if (existing && existing.kind === 'function') {
+          existing.overloads.push(sig)
+          existing.signature = sig
+          if (ret) existing.returnType = ret
+          if (doc && !existing.doc) existing.doc = doc
+          if (effects && !existing.effects) existing.effects = effects
+        } else {
+          apiMap.set(p, {
+            path: p,
+            kind: 'function',
+            signature: sig,
+            overloads: [sig],
+            ...(ret ? { returnType: ret } : {}),
+            ...(doc ? { doc } : {}),
+            ...(effects ? { effects } : {}),
+          })
+        }
+      }
+    }
+  }
+
+  const extractInterfaceFields = (objNode) => {
+    const fields = []
+    for (let ch = objNode.firstChild; ch; ch = ch.nextSibling) {
+      if (ch.name === 'PropertyType') {
+        const propName = ch.getChild('PropertyDefinition')
+        const typeAnn = ch.getChild('TypeAnnotation')
+        if (!propName) continue
+        const rawProp = textOf(ch)
+        const optional = rawProp.slice(propName.to - ch.from).trimStart().startsWith('?')
+        const typeText = typeAnn ? cleanWhitespace(textOf(typeAnn).replace(/^:\s*/, '').replace(/;$/, '')) : 'unknown'
+        const { doc } = parseJSDoc(afDts, ch.from)
+        fields.push({
+          name: textOf(propName),
+          type: typeText,
+          optional,
+          ...(doc ? { doc } : {}),
+        })
+      } else if (ch.name === 'MethodType') {
+        const propName = ch.getChild('PropertyDefinition')
+        if (!propName) continue
+        const { doc } = parseJSDoc(afDts, ch.from)
+        fields.push({
+          name: textOf(propName),
+          type: cleanWhitespace(textOf(ch).replace(/;$/, '')),
+          optional: false,
+          ...(doc ? { doc } : {}),
+        })
+      }
+    }
+    return fields
+  }
+
+  for (let ch = tree.topNode.firstChild; ch; ch = ch.nextSibling) {
+    let decl = ch
+    let isExport = false
+    if (ch.name === 'ExportDeclaration') {
+      isExport = true
+      decl = ch.getChild('InterfaceDeclaration') ?? ch.getChild('TypeAliasDeclaration')
+    }
+    if (!decl) continue
+    if (decl.name === 'InterfaceDeclaration' || decl.name === 'TypeAliasDeclaration') {
+      const td = decl.getChild('TypeDefinition')
+      if (td && isExport) {
+        const typeName = textOf(td)
+        exportedTypes.add(typeName)
+        if (decl.name === 'InterfaceDeclaration') {
+          const obj = decl.getChild('ObjectType')
+          if (obj) {
+            interfaces[typeName] = extractInterfaceFields(obj)
+          }
+        }
+      }
+      if (decl.name === 'InterfaceDeclaration' && td && textOf(td) === 'SandclaveGlobals') {
+        const obj = decl.getChild('ObjectType')
+        if (obj) walkObjectType(obj, '')
+      }
+    }
+  }
+
+  const sortedApi = Object.fromEntries([...apiMap.entries()].sort(([a], [b]) => a.localeCompare(b)))
+  const sortedTypes = [...exportedTypes].sort((a, b) => a.localeCompare(b))
+  const sortedInterfaces = Object.fromEntries(Object.entries(interfaces).sort(([a], [b]) => a.localeCompare(b)))
+
+  const out = `// Code generated by web/scripts/docs-sync.mjs from docs/ts/af.d.ts. DO NOT EDIT.
+
+export interface GeneratedApiEffects {
+  capability?: string
+  context?: string
+  yields?: string
+  units?: string
+  failure?: string
+  example?: string
+}
+
+export interface GeneratedApiEntry {
+  path: string
+  kind: 'table' | 'function' | 'variable'
+  signature: string
+  overloads?: string[]
+  returnType?: string
+  doc?: string
+  effects?: GeneratedApiEffects
+}
+
+export interface GeneratedInterfaceField {
+  name: string
+  type: string
+  optional: boolean
+  doc?: string
+}
+
+export const AF_DTS_METADATA = ${JSON.stringify({ source: 'api/ts/af.d.ts', revision, sha256 }, null, 2)} as const
+
+export const GENERATED_API: Record<string, GeneratedApiEntry> = ${JSON.stringify(sortedApi, null, 2)}
+
+export const GENERATED_EXPORTED_TYPES: readonly string[] = ${JSON.stringify(sortedTypes, null, 2)}
+
+export const GENERATED_INTERFACES: Record<string, readonly GeneratedInterfaceField[]> = ${JSON.stringify(sortedInterfaces, null, 2)}
+`
+  const outPath = path.join(studioRoot, 'web/src/script/api.generated.ts')
+  fs.writeFileSync(outPath, out, 'utf8')
+  console.log(`generated web/src/script/api.generated.ts (${Object.keys(sortedApi).length} ops, ${sortedTypes.length} types, sha256=${sha256.slice(0, 12)})`)
+}
+
+generateApiModule()

@@ -1,4 +1,5 @@
-import type { AgentDetail, Catalog, Mtime } from '@/api/types'
+import type { AgentDetail, Catalog, LoopTestResult, Mtime } from '@/api/types'
+import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
 import { buildYAML, initialForm, type BuilderForm } from '../builder/model'
 
@@ -6,13 +7,36 @@ export type ProjectTab =
   | { id: string; kind: 'agent-config'; name: string; spawn: boolean }
   | { id: string; kind: 'agent-loop'; name: string; spawn: boolean; file: string }
   | { id: string; kind: 'agent-prompt'; name: string; spawn: boolean }
+  | { id: string; kind: 'agent-yaml'; name: string; spawn: boolean }
+  | { id: string; kind: 'agent-scenario'; name: string; spawn?: false; scenarioId: string }
   | { id: string; kind: 'package-file'; pkg: string; file: string }
 
 export type ProjectTabInput =
   | { kind: 'agent-config'; name: string; spawn: boolean }
   | { kind: 'agent-loop'; name: string; spawn: boolean; file: string }
   | { kind: 'agent-prompt'; name: string; spawn: boolean }
+  | { kind: 'agent-yaml'; name: string; spawn: boolean }
+  | { kind: 'agent-scenario'; name: string; spawn?: false; scenarioId: string }
   | { kind: 'package-file'; pkg: string; file: string }
+
+export interface ScenarioDraft {
+  id: string
+  name: string
+  yaml: string
+  lastStatus?: 'pass' | 'fail' | 'running'
+}
+
+export interface DraftTestRun {
+  id: string
+  agent: string
+  scenarioId: string
+  scenarioName: string
+  digest: string
+  sourceInfo: DraftTestSourceInfo
+  result: LoopTestResult | null
+  error?: string
+  createdAt: string
+}
 
 export interface AgentDraft {
   name: string
@@ -52,6 +76,10 @@ export function tabId(tab: ProjectTabInput): string {
       return `${agentDraftKey(tab.name, tab.spawn)}:config`
     case 'agent-prompt':
       return `${agentDraftKey(tab.name, tab.spawn)}:prompt`
+    case 'agent-yaml':
+      return `${agentDraftKey(tab.name, tab.spawn)}:yaml`
+    case 'agent-scenario':
+      return `agent:${tab.name}:scenario:${tab.scenarioId}`
     case 'agent-loop':
       return `${agentDraftKey(tab.name, tab.spawn)}:loop:${tab.file}`
     case 'package-file':
@@ -81,7 +109,7 @@ export function closeAgentTabs(tabs: ProjectTab[], activeId: string, name: strin
   const removed = new Set<string>()
   const nextTabs: ProjectTab[] = []
   for (const tab of tabs) {
-    if (tab.kind !== 'package-file' && tab.name === name && tab.spawn === spawn) {
+    if (tab.kind !== 'package-file' && tab.name === name && !!tab.spawn === spawn) {
       removed.add(tab.id)
     } else {
       nextTabs.push(tab)
@@ -190,7 +218,7 @@ export function buildOrchestratorWorkerScaffold(
       loopEntry: 'loop.ts',
       loopFiles: {
         'lib/tasks.ts': `${directive}\n// af-import: ${pkgName}\nexport function runTask(prompt: string): string {\n  const res = llm.chat([{ role: 'user', content: prompt }])\n  return formatTaskResult('worker', res.text)\n}\n`,
-        'loop.ts': `${directive}\nimport { runTask } from './lib/tasks'\n\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  const reply = runTask(msg.text)\n  session.send({ text: reply })\n  session.exit()\n}\n`,
+        'loop.ts': `${directive}\nimport { runTask } from './lib/tasks'\n\nfunction loop(): void {\n  while (true) {\n    const msg = session.inbox()\n    if (msg.type !== 'agent') {\n      session.skip('expected_agent_request')\n      continue\n    }\n    const reqId = msg.provenance?.request_id\n    if (typeof reqId !== 'string' || !reqId) {\n      session.skip('missing_request_id')\n      continue\n    }\n    const text = typeof msg.payload?.text === 'string' ? msg.payload.text : ''\n    const reply = runTask(text)\n    agent.reply(reqId, { text: reply })\n    session.exit()\n  }\n}\n`,
       },
       instructions: 'You are a focused worker sub-agent. Complete the assigned task concisely and return the result.',
       capabilities: ['llm.chat'],
@@ -201,8 +229,8 @@ export function buildOrchestratorWorkerScaffold(
       model: defaultModel,
       loopEntry: 'loop.ts',
       loopFiles: {
-        'lib/delegation.ts': `${directive}\nexport function delegateToWorker(prompt: string): string {\n  const child = agent.spawn('${workerName}', { task: prompt })\n  const reply = agent.request(child.address, { text: prompt })\n  return reply?.text ?? ''\n}\n`,
-        'loop.ts': `${directive}\nimport { delegateToWorker } from './lib/delegation'\n\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  const workerReply = delegateToWorker(msg.text)\n  const finalRes = llm.chat([\n    { role: 'user', content: \`User asked: \${msg.text}\\nWorker reported: \${workerReply}\` },\n  ])\n  session.send({ text: finalRes.text })\n}\n`,
+        'lib/delegation.ts': `${directive}\nexport function delegateToWorker(prompt: string): string {\n  const child = agent.spawn('${workerName}')\n  const reply = agent.request(child.address, { text: prompt }, 30)\n  return typeof reply.payload?.text === 'string' ? reply.payload.text : ''\n}\n`,
+        'loop.ts': `${directive}\nimport { delegateToWorker } from './lib/delegation'\n\nfunction loop(): void {\n  while (true) {\n    const msg = session.inbox()\n    if (msg.type !== 'user' || !msg.text) {\n      session.skip('expected_user_text')\n      continue\n    }\n    const workerReply = delegateToWorker(msg.text)\n    const finalRes = llm.chat([\n      { role: 'user', content: \`User asked: \${msg.text}\\nWorker reported: \${workerReply}\` },\n    ])\n    session.send(finalRes.text)\n  }\n}\n`,
       },
       instructions: 'You are the project lead orchestrator. Delegate focused sub-tasks to workers and synthesize the final answer.',
       capabilities: ['llm.chat', 'agent.spawn', 'agent.request'],

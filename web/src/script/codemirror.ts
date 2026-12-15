@@ -4,6 +4,7 @@ import {
   autocompletion,
   completionStatus,
   selectedCompletion,
+  snippet,
   type Completion,
   type CompletionContext,
   type CompletionResult,
@@ -16,6 +17,7 @@ import {
   ViewPlugin,
   WidgetType,
   hoverTooltip,
+  keymap,
   type DecorationSet,
   type Tooltip,
   type ViewUpdate,
@@ -32,6 +34,7 @@ import {
   toScriptDiagnostics,
   type ScriptHover,
   type ScriptOptions,
+  type SemanticProvider,
 } from './offsets'
 import { entrySummary, streamNote, stripSnippet, type CompletionItem, type CompletionKind } from './service'
 
@@ -77,6 +80,13 @@ function cardTitle(text: string): HTMLElement {
 export function entryCard(entry: ApiEntry, padded = true): HTMLElement {
   const root = cardRoot(padded)
   root.append(cardTitle(entry.signature))
+  if (entry.overloads && entry.overloads.length > 1) {
+    const ov = el('div', 'mt-1 space-y-0.5 font-mono text-[11px] text-muted')
+    for (const sig of entry.overloads) {
+      ov.append(el('div', 'break-words', sig))
+    }
+    root.append(ov)
+  }
   root.append(el('div', 'mt-1 break-words text-muted', entrySummary(entry)))
   if (entry.capability || entry.yields || entry.maintenance) {
     const row = el('div', 'mt-1.5 flex flex-wrap items-center gap-1')
@@ -90,6 +100,20 @@ export function entryCard(entry: ApiEntry, padded = true): HTMLElement {
       row.append(chip(i18n('script.doc.maintenance'), 'warning'))
     }
     root.append(row)
+  }
+  if (entry.effects) {
+    const meta = [
+      entry.effects.context ? `context: ${entry.effects.context}` : '',
+      entry.effects.units ? `units: ${entry.effects.units}` : '',
+      entry.effects.failure ? `failure: ${entry.effects.failure}` : '',
+    ].filter(Boolean)
+    if (meta.length > 0) {
+      const box = el('div', 'mt-1.5 space-y-0.5 text-[11px] text-muted')
+      for (const line of meta) {
+        box.append(el('div', 'break-words', line))
+      }
+      root.append(box)
+    }
   }
   if (entry.path === 'llm.stream') {
     const note = el('div', 'mt-1.5 break-words text-muted')
@@ -121,19 +145,33 @@ const completionType: Record<CompletionKind, string> = {
   snippet: 'text',
 }
 
+const plainApplyMap = new WeakMap<Completion, string>()
+
 function insertText(item: CompletionItem): string {
   return stripSnippet(item.insert) || item.label
 }
 
+function toCmSnippet(raw: string): string {
+  // Convert `$0` final tab stop to CodeMirror's `${}` and preserve `${N:default}` / `${N}`.
+  return raw.replace(/\$0\b/g, '${}')
+}
+
+function hasSnippetPlaceholder(raw?: string): boolean {
+  return !!raw && /\$(?:\{\d+(?::[^}]*)?\}|\d+)/.test(raw)
+}
+
 function toCompletion(item: CompletionItem): Completion {
   const entry = item.entry
-  return {
+  const plain = insertText(item)
+  const comp: Completion = {
     label: item.label,
     type: completionType[item.kind],
     detail: item.detail || undefined,
     info: entry ? () => entryCard(entry, false) : undefined,
-    apply: insertText(item),
+    apply: hasSnippetPlaceholder(item.insert) ? snippet(toCmSnippet(item.insert!)) : plain,
   }
+  plainApplyMap.set(comp, plain)
+  return comp
 }
 
 function inCommentOrString(model: Model, off: number): boolean {
@@ -186,7 +224,7 @@ function ghostDecorations(state: EditorState): DecorationSet {
   const selected = selectedCompletion(state)
   const range = state.selection.main
   if (!selected || !range.empty) return Decoration.none
-  const text = typeof selected.apply === 'string' ? selected.apply : selected.label
+  const text = plainApplyMap.get(selected) ?? (typeof selected.apply === 'string' ? selected.apply : selected.label)
   const line = state.doc.lineAt(range.head)
   const before = line.text.slice(0, range.head - line.from)
   const prefix = /[A-Za-z0-9_$]*$/.exec(before)?.[0] ?? ''
@@ -306,7 +344,7 @@ export function scriptSources(ctx: AnalysisContext): ScriptSources {
 }
 
 /** Builds the CodeMirror extension set for an analyzer context. */
-export function scriptExtension(ctx: AnalysisContext): Extension {
+export function scriptExtension(ctx: AnalysisContext, semanticProvider?: SemanticProvider): Extension {
   const sources = scriptSources(ctx)
 
   const hoverSource = (view: EditorView, pos: number, side: -1 | 1): Tooltip | null => {
@@ -315,11 +353,72 @@ export function scriptExtension(ctx: AnalysisContext): Extension {
     return { pos: hover.from, end: hover.to, create: () => ({ dom: hoverCard(hover) }) }
   }
 
-  return [
+  const lintFn = async (view: EditorView): Promise<CmDiagnostic[]> => {
+    const base = sources.diagnostics(view.state)
+    if (!semanticProvider?.diagnostics) return base
+    try {
+      const extra = await semanticProvider.diagnostics(
+        view.state.doc.toString(),
+        ctx.activeFile,
+        ctx.bundleFiles,
+        ctx.packageFiles,
+      )
+      if (!extra || extra.length === 0) return base
+      const seen = new Set(base.map((d) => `${d.from}:${d.to}:${d.message}`))
+      const merged = [...base]
+      for (const d of extra) {
+        const key = `${d.from}:${d.to}:${d.message}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          merged.push({ from: d.from, to: d.to, severity: d.severity, message: d.message })
+        }
+      }
+      return merged
+    } catch {
+      return base
+    }
+  }
+
+  const completionOverride = async (context: CompletionContext): Promise<CompletionResult | null> => {
+    if (semanticProvider?.completions) {
+      try {
+        const sem = await semanticProvider.completions(
+          context.state.doc.toString(),
+          context.pos,
+          ctx.activeFile,
+          ctx.bundleFiles,
+          ctx.packageFiles,
+        )
+        if (sem && sem.items.length > 0) {
+          return {
+            from: sem.from,
+            to: sem.to,
+            options: sem.items.slice(0, MAX_OPTIONS).map((it) => {
+              const plain = stripSnippet(it.insert ?? '') || it.label
+              const comp: Completion = {
+                label: it.label,
+                type: it.kind,
+                detail: it.detail,
+                info: it.info ? () => el('div', 'p-2 text-xs text-muted', it.info!) : undefined,
+                apply: hasSnippetPlaceholder(it.insert) ? snippet(toCmSnippet(it.insert!)) : plain,
+              }
+              plainApplyMap.set(comp, plain)
+              return comp
+            }),
+          }
+        }
+      } catch {
+        // Fall back to local completions.
+      }
+    }
+    return sources.completions(context)
+  }
+
+  const exts: Extension[] = [
     Prec.high(lintGutter()),
-    linter((view) => sources.diagnostics(view.state), { delay: LINT_DELAY }),
+    linter(lintFn, { delay: LINT_DELAY }),
     autocompletion({
-      override: [sources.completions],
+      override: [completionOverride],
       activateOnTyping: true,
       activateOnTypingDelay: COMPLETION_DELAY,
       maxRenderedOptions: MAX_OPTIONS,
@@ -328,6 +427,33 @@ export function scriptExtension(ctx: AnalysisContext): Extension {
     hoverTooltip(hoverSource, { hideOnChange: true }),
     theme,
   ]
+
+  if (semanticProvider?.definition && semanticProvider?.onJumpToDefinition) {
+    exts.push(
+      keymap.of([
+        {
+          key: 'F12',
+          run: (view) => {
+            const pos = view.state.selection.main.head
+            void Promise.resolve(
+              semanticProvider.definition!(
+                view.state.doc.toString(),
+                pos,
+                ctx.activeFile,
+                ctx.bundleFiles,
+                ctx.packageFiles,
+              ),
+            ).then((loc) => {
+              if (loc) semanticProvider.onJumpToDefinition!(loc)
+            })
+            return true
+          },
+        },
+      ]),
+    )
+  }
+
+  return exts
 }
 
 const built = new Map<string, Extension>()
@@ -335,6 +461,19 @@ const built = new Map<string, Extension>()
 /** Cached CodeMirror extension set for TypeScript/JS loop and plugin editors. */
 export function scriptSupport(opts: ScriptOptions): Extension {
   const ctx = contextFor(opts)
+  if (opts.semanticProvider) {
+    return scriptExtension(
+      {
+        preludeVersion: ctx.preludeVersion,
+        capabilities: ctx.capabilities ? [...ctx.capabilities] : null,
+        requireLoop: ctx.requireLoop,
+        bundleFiles: ctx.bundleFiles ? { ...ctx.bundleFiles } : undefined,
+        activeFile: ctx.activeFile,
+        packageFiles: ctx.packageFiles,
+      },
+      opts.semanticProvider,
+    )
+  }
   const key = contextKey(ctx)
   let ext = built.get(key)
   if (!ext) {

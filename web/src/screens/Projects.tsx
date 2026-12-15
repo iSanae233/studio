@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EditorView } from '@codemirror/view'
 import { startCompletion } from '@codemirror/autocomplete'
-import { BookOpen, Check, ChevronDown, ChevronRight, FolderKanban, List, Play, Plus, RefreshCw, Save, Settings, Star } from 'lucide-react'
+import { BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, FolderKanban, Info, List, Play, Plus, RefreshCw, RotateCcw, Save, Search, Settings, Sparkles, Star } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
@@ -14,6 +14,10 @@ import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard } from '@/lib/hooks'
 import { isPathVisible } from '@/nav'
 import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
+import { extractTopLevelSymbols } from '@/script/project'
+import { createSemanticProvider } from '@/script/semantic'
+import { defaultEchoStarter } from '@/script/starters'
+import { resetProjectsLayout, useEditorPrefs } from '@/state/editorPrefs'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast, toastError, useUI } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
@@ -30,8 +34,14 @@ import {
   type NewResourceKind,
 } from './projects/Dialogs'
 import { Explorer } from './projects/Explorer'
+import { ExtractHelperDialog } from './projects/ExtractHelperDialog'
+import { InspectorPane } from './projects/InspectorPane'
+import { QuickOpenDialog, type QuickOpenItem } from './projects/QuickOpenDialog'
+import { RecipesDialog } from './projects/RecipesDialog'
+import { ResultsDrawer, type DrawerTab } from './projects/ResultsDrawer'
 import { TabBar } from './projects/TabBar'
 import { TopologyView } from './projects/TopologyView'
+import { useProjectsWorkspace } from './projects/useProjectsWorkspace'
 import type { TopologyJumpTarget } from '@/lib/topology'
 import {
   agentDraftKey,
@@ -49,7 +59,7 @@ import {
   type ProjectTabInput,
 } from './projects/model'
 
-type Dock = '' | 'run' | 'docs'
+type Dock = '' | 'run' | 'docs' | 'inspector'
 
 const SEVERITY_TONE: Record<Severity, Tone> = { error: 'danger', warning: 'warning', info: 'accent', hint: 'neutral' }
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2, hint: 3 }
@@ -64,6 +74,8 @@ export default function Projects() {
   const isVirtualCell = runtime?.cell?.mode === 'virtual'
   const canEditRawConfig = isPathVisible('/configuration/yaml', runtime)
   const lang = useLang()
+  const semanticAssist = useEditorPrefs((s) => s.semanticAssist)
+  const setSemanticAssist = useEditorPrefs((s) => s.setSemanticAssist)
 
   const { data: projects, error: projErr, loading: projLoad, reload: reloadProjects } = useAsync(
     (s) => client.projects(s),
@@ -123,15 +135,30 @@ export default function Projects() {
   const [dock, setDock] = useState<Dock>('')
   const [viewMode, setViewMode] = useState<'agents' | 'editor' | 'topology'>(wantAgent ? 'editor' : 'agents')
   const [issuesOpen, setIssuesOpen] = useState(true)
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('problems')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ text: string; tone: 'success' | 'warning' | 'danger' } | null>(null)
 
   const [newProjOpen, setNewProjOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [recipesOpen, setRecipesOpen] = useState(false)
+  const [extractOpen, setExtractOpen] = useState(false)
+  const [quickOpen, setQuickOpen] = useState(false)
+  const [layoutTick, setLayoutTick] = useState(0)
+  const [narrowViewport, setNarrowViewport] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 960 : false))
   const [newRes, setNewRes] = useState<{ open: boolean; kind: NewResourceKind; target?: string; spawn?: boolean }>({
     open: false,
     kind: 'agent',
   })
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onResize = () => setNarrowViewport(window.innerWidth < 960)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const workspace = useProjectsWorkspace({ client, runtime, drafts, pkgDrafts })
 
   const runPanel = useRef<RunPanelHandle>(null)
   const editorViewRef = useRef<EditorView | null>(null)
@@ -221,7 +248,7 @@ export default function Projects() {
           }))
         }
       } else {
-        const d = await ensureAgentDraft(tab.name, tab.spawn)
+        const d = await ensureAgentDraft(tab.name, !!tab.spawn)
         if (!d) return
         if (tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
           const entry = inferLoopEntry(d.loopFiles, d.loopEntry)
@@ -298,7 +325,7 @@ export default function Projects() {
     const tab = tabs.find((item) => item.id === id)
     if (!tab || busy) return
     const pkg = tab.kind === 'package-file'
-    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, tab.spawn)
+    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, !!tab.spawn)
     const last = pkg || !tabs.some((other) => other.id !== id && other.kind !== 'package-file' &&
       other.name === tab.name && other.spawn === tab.spawn)
     if (last) {
@@ -370,10 +397,25 @@ export default function Projects() {
     return null
   }, [activeTab, catalog, drafts, pkgDrafts, packageFiles])
 
+  const semanticProvider = useMemo(() => {
+    if (!semanticAssist) return undefined
+    return createSemanticProvider((loc) => {
+      if (!activeTab || activeTab.kind !== 'agent-loop') return
+      pendingJumpLineRef.current = loc.line
+      void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: !!activeTab.spawn, file: loc.file })
+    })
+  }, [semanticAssist, activeTab?.kind, activeTab && 'name' in activeTab ? activeTab.name : ''])
+
+  useEffect(() => {
+    return () => {
+      semanticProvider?.dispose()
+    }
+  }, [semanticProvider])
+
   const editorExtensions = useMemo(() => {
     if (!activeScriptCtx) return []
-    return [scriptSupport(activeScriptCtx.options)]
-  }, [activeScriptCtx])
+    return [scriptSupport({ ...activeScriptCtx.options, semanticProvider })]
+  }, [activeScriptCtx, semanticProvider])
 
   const debouncedScriptSource = useDebounced(activeScriptCtx?.source ?? '', 220)
   const activeAnalysis = useMemo<{ diagnostics: ScriptDiagnostic[]; failure: string }>(() => {
@@ -493,7 +535,7 @@ export default function Projects() {
     if (!activeTab || busy) return
     const tab = activeTab
     const pkg = tab.kind === 'package-file'
-    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, tab.spawn)
+    const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, !!tab.spawn)
     const before = pkg ? pkgDrafts[key] : drafts[key]
     if (!before || (before.dirty && !await confirm({
       title: t('projects.reload'), message: t('projects.closeDraft', { key }),
@@ -511,7 +553,7 @@ export default function Projects() {
           ...prev[key], source: file.source, mtime: file.mtime, dirty: false,
         } } : prev)
       } else {
-        const fresh = draftFromDetail(await client.agent(tab.name, undefined, { spawn: tab.spawn }), catalog)
+        const fresh = draftFromDetail(await client.agent(tab.name, undefined, { spawn: !!tab.spawn }), catalog)
         setDrafts((prev) => prev[key] === before ? { ...prev, [key]: fresh } : prev)
       }
     } catch (err) {
@@ -536,7 +578,7 @@ export default function Projects() {
           setNotice({ text: errs.join('\n'), tone: 'danger' })
         }
       } else {
-        const d = drafts[agentDraftKey(activeTab.name, activeTab.spawn)]
+        const d = drafts[agentDraftKey(activeTab.name, !!activeTab.spawn)]
         if (!d) return
         const agentYaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
         const res = await client.validateAgent({
@@ -640,7 +682,7 @@ export default function Projects() {
         model: catalog.models?.[0] ?? '',
         capabilities: [...(catalog.default_capabilities ?? ['llm.chat'])],
       }
-      const loopSrc = `// af-prelude-version: ${prelude}\nfunction loop() {\n  const msg = session.inbox()\n  if (!msg) return\n  session.send({ text: msg.text })\n}\n`
+      const loopSrc = defaultEchoStarter(prelude)
       await createAgent(value, {
         agent_yaml: buildYAML(form, null),
         loop: loopSrc,
@@ -729,7 +771,121 @@ export default function Projects() {
     [client, tabs, activeTabId, refreshAll],
   )
 
-  const activeRunAgent = viewMode === 'editor' && activeTab && activeTab.kind !== 'package-file' && !activeTab.spawn ? activeTab.name : ''
+  const activeStaticAgent =
+    viewMode === 'editor' &&
+    activeTab &&
+    activeTab.kind !== 'package-file' &&
+    (activeTab.kind === 'agent-scenario' || !activeTab.spawn)
+      ? activeTab.name
+      : ''
+  const activeRunAgent = activeStaticAgent
+  const activeAgentDraft = activeStaticAgent ? drafts[agentDraftKey(activeStaticAgent, false)] : undefined
+  const activeAgentRuns = activeStaticAgent ? (workspace.draftRunsByAgent[activeStaticAgent] ?? []) : []
+  const activeSelectedRunId = activeStaticAgent ? (workspace.selectedRunIdByAgent[activeStaticAgent] ?? activeAgentRuns[0]?.id ?? '') : ''
+  const activeSelectedRun = activeAgentRuns.find((r) => r.id === activeSelectedRunId) ?? activeAgentRuns[0] ?? null
+  const activeAgentLoopFiles = useMemo(() => {
+    if (!activeAgentDraft) return {}
+    if (activeAgentDraft.loopFiles && Object.keys(activeAgentDraft.loopFiles).length > 0) {
+      return activeAgentDraft.loopFiles
+    }
+    return activeAgentDraft.loop ? { 'loop.ts': activeAgentDraft.loop } : {}
+  }, [activeAgentDraft])
+
+  const handleTestDraft = useCallback(
+    async (agentName: string, scenarioId?: string) => {
+      setIssuesOpen(true)
+      setDrawerTab('tests')
+      const res = await workspace.runDraftTest(agentName, scenarioId)
+      if ('blockedReason' in res) {
+        setNotice({ text: res.blockedReason, tone: 'warning' })
+      }
+    },
+    [workspace],
+  )
+
+  const handleExtractHelper = useCallback(
+    (filePath: string, fnName: string) => {
+      if (!activeTab || activeTab.kind !== 'agent-loop') return
+      const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
+      const draft = drafts[akey]
+      if (!draft) return
+      const v = editorViewRef.current
+      const sel = v ? v.state.sliceDoc(v.state.selection.main.from, v.state.selection.main.to) : ''
+      const helperSrc = `// af-prelude-version: ${catalog.prelude_version > 0 ? catalog.prelude_version : 2}\nexport function ${fnName}(): void {\n  ${sel.trim() || '// ...'}\n}\n`
+      const importLine = `import { ${fnName} } from './${filePath.replace(/\.ts$/i, '')}'\n`
+      patchAgentDraft(akey, (cur) => {
+        const baseFiles =
+          cur.loopFiles && Object.keys(cur.loopFiles).length > 0
+            ? { ...cur.loopFiles }
+            : convertSingleToBundle(cur.loop).files
+        const targetFile = activeTab.file
+        const prevSrc = baseFiles[targetFile] ?? cur.loop
+        const nextSrc = prevSrc.replace(/^(\/\/\s*af-prelude-version:[^\n]*\n)/i, `$1${importLine}`)
+        return {
+          ...cur,
+          loopFiles: { ...baseFiles, [filePath]: helperSrc, [targetFile]: nextSrc },
+          loopEntry: cur.loopEntry || 'loop.ts',
+          loop: targetFile === (cur.loopEntry || 'loop.ts') ? nextSrc : cur.loop,
+        }
+      })
+      void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: activeTab.spawn, file: filePath })
+    },
+    [activeTab, catalog.prelude_version, drafts],
+  )
+
+  const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
+    const items: QuickOpenItem[] = []
+    if (activeStaticAgent) {
+      for (const file of Object.keys(activeAgentLoopFiles).sort()) {
+        items.push({
+          id: `file:${file}`,
+          kind: 'file',
+          label: file,
+          detail: activeStaticAgent,
+          onSelect: () => void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file }),
+        })
+        for (const sym of extractTopLevelSymbols(file, activeAgentLoopFiles[file] ?? '')) {
+          items.push({
+            id: `sym:${file}:${sym.name}`,
+            kind: 'symbol',
+            label: sym.name,
+            detail: file,
+            onSelect: () => {
+              void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file })
+            },
+          })
+        }
+      }
+      for (const sc of workspace.getScenarios(activeStaticAgent)) {
+        items.push({
+          id: `sc:${sc.id}`,
+          kind: 'scenario',
+          label: sc.name,
+          detail: activeStaticAgent,
+          onSelect: () => void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId: sc.id }),
+        })
+      }
+      items.push({
+        id: 'cmd:test-draft',
+        kind: 'command',
+        label: t('projects.testDraft'),
+        detail: activeStaticAgent,
+        onSelect: () => void handleTestDraft(activeStaticAgent),
+      })
+    }
+    return items
+  }, [activeAgentLoopFiles, activeStaticAgent, handleTestDraft, workspace])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        setQuickOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const runDraft = drafts[agentDraftKey(activeRunAgent, false)]
   const run = async () => {
     if (!activeRunAgent || !runDraft || busy || saving.current) return
@@ -778,7 +934,7 @@ export default function Projects() {
       return
     }
     if (activeTab.kind === 'agent-loop') {
-      const akey = agentDraftKey(activeTab.name, activeTab.spawn)
+      const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
       patchAgentDraft(akey, (cur) => {
         const src = cur.loopFiles ? (cur.loopFiles[activeTab.file] ?? '') : cur.loop
         if (src.split('\n').some((l) => l.trim().startsWith('// af-prelude-version:'))) return cur
@@ -797,7 +953,7 @@ export default function Projects() {
 
   const enableCapabilityInActive = (cap: string) => {
     if (!activeTab || activeTab.kind !== 'agent-loop') return
-    const akey = agentDraftKey(activeTab.name, activeTab.spawn)
+    const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
     patchAgentDraft(akey, (cur) => {
       const base = effectiveCapabilities(cur.form.capabilities, catalog)
       if (base.includes(cap)) return cur
@@ -898,7 +1054,7 @@ export default function Projects() {
         </div>
       )
     }
-    const akey = agentDraftKey(activeTab.name, activeTab.spawn)
+    const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
     const draft = drafts[akey]
     if (!draft) return null
 
@@ -938,6 +1094,43 @@ export default function Projects() {
         />
       )
     }
+    if (activeTab.kind === 'agent-yaml') {
+      return (
+        <CodeEditor
+          key={activeTab.id}
+          language="yaml"
+          value={draft.yaml}
+          onChange={(val) => patchAgentDraft(akey, (cur) => ({ ...cur, yaml: val, rawDirty: true }))}
+          className="min-h-0 flex-1"
+        />
+      )
+    }
+    if (activeTab.kind === 'agent-scenario') {
+      const sc = workspace.getScenarios(activeTab.name).find((s) => s.id === activeTab.scenarioId)
+      return (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
+            <span className="font-mono text-muted">{sc?.name ?? `${activeTab.scenarioId}.yaml`}</span>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={FlaskConical}
+              loading={workspace.testingAgent === activeTab.name}
+              onClick={() => void handleTestDraft(activeTab.name, activeTab.scenarioId)}
+            >
+              {t('projects.testDraft')}
+            </Button>
+          </div>
+          <CodeEditor
+            key={activeTab.id}
+            language="yaml"
+            value={sc?.yaml ?? ''}
+            onChange={(val) => workspace.updateScenarioYaml(activeTab.name, activeTab.scenarioId, val)}
+            className="min-h-0 flex-1"
+          />
+        </div>
+      )
+    }
     const isMulti = !!draft.loopFiles && Object.keys(draft.loopFiles).length > 0
     const value = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
     const isEntry = !isMulti || activeTab.file === draft.loopEntry
@@ -970,6 +1163,19 @@ export default function Projects() {
               />
             )}
             <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
+            <Button size="sm" icon={Sparkles} onClick={() => setRecipesOpen(true)}>
+              {t('projects.recipesButton')}
+            </Button>
+            <Button size="sm" icon={FilePlus2} onClick={() => setExtractOpen(true)}>
+              {t('projects.extractButton')}
+            </Button>
+            <Button
+              size="sm"
+              aria-pressed={semanticAssist}
+              onClick={() => setSemanticAssist(!semanticAssist)}
+            >
+              {t('projects.semanticAssistBeta')}
+            </Button>
             <IconButton
               icon={List}
               size="sm"
@@ -1089,51 +1295,43 @@ export default function Projects() {
         onClose={handleCloseTab}
       />
       {editorBody}
-      {activeScriptCtx && activeIssues.length > 0 && (
-        <div className="shrink-0 border-t border-line bg-bg">
-          <button
-            type="button"
-            onClick={() => setIssuesOpen((o) => !o)}
-            aria-expanded={issuesOpen}
-            className="flex h-7 w-full items-center gap-1.5 px-3 text-left text-xs font-semibold text-faint hover:text-text"
-          >
-            {issuesOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-            {t('builder.issues')}
-            <span className="font-mono normal-case tracking-normal">{activeIssues.length}</span>
-          </button>
-          {issuesOpen && (
-            <ul className="max-h-40 overflow-y-auto pb-1.5">
-              {activeIssues.map((d, i) => (
-                <li key={`${d.from}:${d.to}:${d.code ?? ''}:${i}`}>
-                  <div className="flex w-full items-center gap-2 px-3 py-1 hover:bg-hover">
-                    <button
-                      type="button"
-                      onClick={() => jumpToDiagnostic(d)}
-                      title={t('builder.jumpToLine')}
-                      className="flex min-w-0 flex-1 items-baseline gap-2 text-left text-xs focus-visible:outline-none"
-                    >
-                      <Dot tone={SEVERITY_TONE[d.severity]} className="translate-y-[-1px] self-center" />
-                      <span className="w-12 shrink-0 font-mono text-xs text-faint">L{d.line}</span>
-                      <span className="min-w-0 flex-1 break-words text-text">{d.message}</span>
-                      {d.code && <Chip>{d.code}</Chip>}
-                    </button>
-                    {d.code === 'prelude.missing-directive' && (
-                      <Button size="sm" icon={Plus} onClick={insertDirectiveInActive}>
-                        {t('builder.insertDirective')}
-                      </Button>
-                    )}
-                    {d.code === 'capability.missing' && d.capability && activeTab?.kind === 'agent-loop' && (
-                      <Button size="sm" icon={Plus} onClick={() => enableCapabilityInActive(d.capability!)}>
-                        {t('builder.enableCapability', { cap: d.capability })}
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <ResultsDrawer
+        open={issuesOpen}
+        onToggleOpen={() => setIssuesOpen((o) => !o)}
+        tab={drawerTab}
+        onTab={setDrawerTab}
+        diagnostics={activeIssues}
+        activeIsLoop={activeTab?.kind === 'agent-loop'}
+        hasDirectiveDiag={activeIssues.some((d) => d.code === 'prelude.missing-directive')}
+        missingCaps={Array.from(new Set(activeIssues.filter((d) => d.code === 'capability.missing' && d.capability).map((d) => d.capability!)))}
+        onJumpDiagnostic={jumpToDiagnostic}
+        onFixDirective={insertDirectiveInActive}
+        onEnableCapability={enableCapabilityInActive}
+        activeAgent={activeStaticAgent}
+        runs={activeAgentRuns}
+        selectedRunId={activeSelectedRunId}
+        onSelectRun={(id) => activeStaticAgent && workspace.setSelectedRunIdByAgent((prev) => ({ ...prev, [activeStaticAgent]: id }))}
+        currentDigest={activeStaticAgent ? workspace.digestForAgent(activeStaticAgent) : ''}
+        loopFiles={activeAgentLoopFiles}
+        testing={workspace.testingAgent === activeStaticAgent && !!activeStaticAgent}
+        onRerunDraft={() => activeStaticAgent && void handleTestDraft(activeStaticAgent)}
+        onEditMock={(scenarioId) => {
+          if (!activeStaticAgent) return
+          void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId })
+        }}
+        onJumpCallSite={(site) => {
+          if (!activeStaticAgent) return
+          pendingJumpLineRef.current = site.line
+          void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file: site.file })
+        }}
+        onCreateRegressionScenario={(yaml) => {
+          if (!activeStaticAgent) return
+          const sc = workspace.addScenario(activeStaticAgent, `regression-${Date.now()}`, yaml)
+          void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId: sc.id })
+        }}
+        onOpenPlayground={() => activeStaticAgent && navigate('/playground?agent=' + encodeURIComponent(activeStaticAgent))}
+        onReturnFocus={() => editorViewRef.current?.focus()}
+      />
     </div>
   )
 
@@ -1148,6 +1346,12 @@ export default function Projects() {
       activeTabId={activeTabId}
       revealKey={revealKey}
       showProjectBadge={selectedProject === '__all__'}
+      canEditRawConfig={canEditRawConfig}
+      getScenarios={workspace.getScenarios}
+      onNewScenario={(name) => {
+        const sc = workspace.addScenario(name, `scenario-${workspace.getScenarios(name).length + 1}`)
+        void handleSelectTab({ kind: 'agent-scenario', name, scenarioId: sc.id })
+      }}
       onSelectTab={(tab) => void handleSelectTab(tab)}
       onNewAgent={() => setNewRes({ open: true, kind: 'agent' })}
       onNewSpawn={() => setNewRes({ open: true, kind: 'spawn' })}
@@ -1180,6 +1384,22 @@ export default function Projects() {
       <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <DocsPane onOpenDocs={(path) => navigate(path)} />
       </div>
+      <div className={dock === 'inspector' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        <InspectorPane
+          selectedRun={activeSelectedRun}
+          selectedEvent={activeSelectedRun?.result?.events.find((e) => !e.ok) ?? activeSelectedRun?.result?.events[0] ?? null}
+          loopFiles={activeAgentLoopFiles}
+          onEditMock={(scenarioId) => {
+            if (!activeStaticAgent) return
+            void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId })
+          }}
+          onJumpCallSite={(site) => {
+            if (!activeStaticAgent) return
+            pendingJumpLineRef.current = site.line
+            void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file: site.file })
+          }}
+        />
+      </div>
     </div>
   )
 
@@ -1200,13 +1420,43 @@ export default function Projects() {
         {activeProjectObj && (
           <IconButton icon={Settings} label={t('projects.settings')} onClick={() => setSettingsOpen(true)} />
         )}
+        {activeStaticAgent && (
+          <div className="flex items-center gap-1.5">
+            <Chip tone={drafts[agentDraftKey(activeStaticAgent, false)]?.dirty ? 'warning' : 'neutral'}>
+              {drafts[agentDraftKey(activeStaticAgent, false)]?.dirty
+                ? t('projects.statusDraftEdited')
+                : drafts[agentDraftKey(activeStaticAgent, false)]?.revision
+                  ? t('projects.statusRevision', { rev: drafts[agentDraftKey(activeStaticAgent, false)]!.revision!.slice(0, 7) })
+                  : t('projects.statusUnknown')}
+            </Chip>
+          </div>
+        )}
         <div className="flex-1" />
         {busy && <Spinner />}
+        <IconButton icon={Search} label={t('projects.quickOpen.button')} onClick={() => setQuickOpen(true)} />
+        <IconButton
+          icon={RotateCcw}
+          label={t('projects.resetLayout')}
+          onClick={() => {
+            resetProjectsLayout()
+            setLayoutTick((n) => n + 1)
+          }}
+        />
         <IconButton icon={RefreshCw} label={t('projects.refreshLists')} onClick={refreshAll} disabled={busy} />
         {viewMode === 'editor' && activeTab && <Button size="sm" disabled={busy} onClick={() => void reloadActive()}>{t('projects.reload')}</Button>}
         <Button size="sm" icon={Check} onClick={() => void validateActive()} disabled={busy || !activeTab}>
           {t('builder.validate')}
         </Button>
+        {activeStaticAgent && (
+          <Button
+            size="sm"
+            icon={FlaskConical}
+            loading={workspace.testingAgent === activeStaticAgent}
+            onClick={() => void handleTestDraft(activeStaticAgent)}
+          >
+            {t('projects.testDraft')}
+          </Button>
+        )}
         <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
           {dirtyCount > 0 ? t('projects.saveAllCount', { n: dirtyCount }) : t('projects.saveAll')}
         </Button>
@@ -1227,6 +1477,12 @@ export default function Projects() {
         >
           {t('builder.run')}
         </Button>
+        <IconButton
+          icon={Info}
+          label={t('projects.inspectorButton')}
+          aria-pressed={dock === 'inspector'}
+          onClick={() => setDock((d) => (d === 'inspector' ? '' : 'inspector'))}
+        />
         <IconButton
           icon={BookOpen}
           label={t('builder.docsButton')}
@@ -1250,12 +1506,14 @@ export default function Projects() {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <AsyncView loading={projLoad} error={projErr} hasData={!!projects} retry={refreshAll} loadingText={t('projects.loading')}>
           <Split
+            key={`split-${layoutTick}`}
             storageKey="projects:explorer"
             fixed="left"
             initial={240}
             min={180}
             max={380}
             minOther={400}
+            collapsed={narrowViewport}
             left={explorerPane}
             right={
               <Split
@@ -1302,6 +1560,42 @@ export default function Projects() {
         onClose={() => setNewRes((prev) => ({ ...prev, open: false }))}
         onSubmit={handleNewResourceSubmit}
       />
+      <RecipesDialog
+        open={recipesOpen}
+        preludeVersion={catalog.prelude_version > 0 ? catalog.prelude_version : 2}
+        onClose={() => setRecipesOpen(false)}
+        onInsert={(recipe, code) => {
+          if (!activeTab || activeTab.kind !== 'agent-loop') return
+          const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
+          patchAgentDraft(akey, (cur) => {
+            if (cur.loopFiles && Object.keys(cur.loopFiles).length > 0) {
+              return {
+                ...cur,
+                loopFiles: { ...cur.loopFiles, [activeTab.file]: code },
+                loop: activeTab.file === cur.loopEntry ? code : cur.loop,
+              }
+            }
+            return { ...cur, loop: code }
+          })
+          if (!activeTab.spawn) {
+            workspace.addScenario(activeTab.name, recipe.id, recipe.scenarioYaml)
+          }
+        }}
+      />
+      <ExtractHelperDialog
+        open={extractOpen}
+        selectedCode={
+          editorViewRef.current
+            ? editorViewRef.current.state.sliceDoc(
+                editorViewRef.current.state.selection.main.from,
+                editorViewRef.current.state.selection.main.to,
+              )
+            : ''
+        }
+        onClose={() => setExtractOpen(false)}
+        onExtract={handleExtractHelper}
+      />
+      <QuickOpenDialog open={quickOpen} items={quickOpenItems} onClose={() => setQuickOpen(false)} />
     </div>
   )
 }

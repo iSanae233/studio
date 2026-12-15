@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
 import type { Message } from './model'
-import { buildRunFromLiveThread, compareRuns, sliceTraceAt, starterScenarioYAML, traceToScenarioYAML, yamlHasExplicitAgent, type PlaygroundRun } from './replay'
+import {
+  buildRunFromLiveThread,
+  compareRuns,
+  exportTraceScenario,
+  findCandidateCallSites,
+  sliceTraceAt,
+  starterScenarioYAML,
+  traceToScenarioYAML,
+  yamlHasExplicitAgent,
+  type PlaygroundRun,
+} from './replay'
 
 const sampleEvents: TraceEvent[] = [
   { seq: 1, ts: '2026-11-22T10:00:00.000Z', agent: 'helper', session: 's1', turn: 't1', kind: 'turn.start', ok: true, text: 'hello tool' },
@@ -108,5 +118,35 @@ describe('replay evidence', () => {
       expect(run.durationMs).toBe(220)
       expect(run.events).toEqual(current)
     }
+  })
+
+  it('groups multi-LLM turns, flags repeated tools/truncation, redacts secrets, and finds candidate call sites', () => {
+    const events: TraceEvent[] = [
+      { seq: 1, ts: '2026-01-01T10:00:00Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'turn.start', ok: true, text: 'Bearer secretToken12345' },
+      { seq: 2, ts: '2026-01-01T10:00:01Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'op.end', op: 'llm.chat', ok: true, text: JSON.stringify({ text: 'calling tool' }) },
+      { seq: 3, ts: '2026-01-01T10:00:02Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'op.end', op: 'tools.run', tool: 'shell_exec', ok: true },
+      { seq: 4, ts: '2026-01-01T10:00:03Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'op.end', op: 'tools.run', tool: 'shell_exec', ok: true },
+      { seq: 5, ts: '2026-01-01T10:00:04Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'op.end', op: 'llm.chat', ok: true, text: 'sk-abc1234567890XYZ…' },
+    ]
+    const exp = exportTraceScenario('a', [], events)
+    expect(exp.incomplete).toBe(true)
+    expect(exp.redactedCount).toBe(2)
+    expect(exp.warnings).toEqual(expect.arrayContaining(['multi_llm_per_turn', 'repeated_tool_calls', 'truncated_payload']))
+    expect(exp.yaml).not.toContain('secretToken12345')
+    expect(exp.yaml).not.toContain('sk-abc1234567890XYZ')
+    expect(exp.yaml).toContain('Bearer [REDACTED]')
+
+    const sites = findCandidateCallSites(
+      {
+        'lib/helper.ts': '// af-prelude-version: 2\nexport function ask() { return llm.chat([]) }\n',
+        'loop.ts': '// af-prelude-version: 2\nfunction loop() {\n  const r = llm.chat([])\n}\n',
+      },
+      'llm.chat',
+    )
+    expect(sites).toHaveLength(2)
+    expect(sites[0].file).toBe('lib/helper.ts')
+    expect(sites[0].line).toBe(2)
+    expect(sites[1].file).toBe('loop.ts')
+    expect(sites[1].line).toBe(3)
   })
 })

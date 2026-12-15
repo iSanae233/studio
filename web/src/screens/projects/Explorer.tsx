@@ -20,7 +20,7 @@ import type { AgentRow, ScriptPackage } from '@/api/types'
 import { Chip, IconButton, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { buildFileTree, type FileTreeNode } from '../builder/loopFiles'
-import { agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput } from './model'
+import { agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput, type ScenarioDraft } from './model'
 
 export function Explorer({
   agents,
@@ -32,6 +32,9 @@ export function Explorer({
   activeTabId,
   revealKey,
   showProjectBadge,
+  canEditRawConfig,
+  getScenarios,
+  onNewScenario,
   onSelectTab,
   onNewAgent,
   onNewSpawn,
@@ -53,6 +56,9 @@ export function Explorer({
   activeTabId: string
   revealKey?: string
   showProjectBadge?: boolean
+  canEditRawConfig?: boolean
+  getScenarios?: (agent: string) => ScenarioDraft[]
+  onNewScenario?: (agent: string) => void
   onSelectTab: (tab: ProjectTabInput) => void
   onNewAgent: () => void
   onNewSpawn: () => void
@@ -249,6 +255,21 @@ export function Explorer({
               <FileText className="size-3.5 shrink-0" />
               <span className="truncate font-mono">{t('projects.instructionsFile')}</span>
             </button>
+            {canEditRawConfig && (
+              <button
+                type="button"
+                onClick={() => onSelectTab({ kind: 'agent-yaml', name: row.name, spawn })}
+                className={cx(
+                  'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
+                  activeTabId === tabId({ kind: 'agent-yaml', name: row.name, spawn })
+                    ? 'bg-tone-accent/60 font-medium text-text'
+                    : 'text-muted hover:bg-hover hover:text-text',
+                )}
+              >
+                <FileText className="size-3.5 shrink-0" />
+                <span className="truncate font-mono">{t('projects.yamlFile')}</span>
+              </button>
+            )}
             {loopFiles && Object.keys(loopFiles).length > 0 ? (
               renderLoopTree(row.name, spawn, buildFileTree(loopFiles), loopEntry, Object.keys(loopFiles).length)
             ) : (
@@ -265,6 +286,35 @@ export function Explorer({
                 <FileCode2 className="size-3.5 shrink-0" />
                 <span className="truncate font-mono">{t('projects.loopFile')}</span>
               </button>
+            )}
+            {!spawn && getScenarios && (
+              <div className="mt-0.5">
+                <div className="flex h-6 items-center justify-between pl-7 pr-2 text-[10px] font-semibold uppercase tracking-wider text-faint">
+                  <span>{t('projects.scenariosSection')}</span>
+                  {onNewScenario && (
+                    <IconButton size="sm" icon={Plus} label={t('projects.newScenario')} onClick={() => onNewScenario(row.name)} />
+                  )}
+                </div>
+                {getScenarios(row.name).map((sc) => {
+                  const sid = tabId({ kind: 'agent-scenario', name: row.name, scenarioId: sc.id })
+                  return (
+                    <button
+                      key={sid}
+                      type="button"
+                      onClick={() => onSelectTab({ kind: 'agent-scenario', name: row.name, scenarioId: sc.id })}
+                      className={cx(
+                        'flex h-6 w-full items-center gap-1.5 pl-9 pr-2 text-left text-xs',
+                        activeTabId === sid ? 'bg-tone-accent/60 font-medium text-text' : 'text-muted hover:bg-hover hover:text-text',
+                      )}
+                    >
+                      <FlaskConical className="size-3.5 shrink-0 text-accent" />
+                      <span className="min-w-0 flex-1 truncate font-mono">{sc.name}</span>
+                      {sc.lastStatus === 'pass' && <span className="size-1.5 shrink-0 rounded-full bg-success" />}
+                      {sc.lastStatus === 'fail' && <span className="size-1.5 shrink-0 rounded-full bg-danger" />}
+                    </button>
+                  )
+                })}
+              </div>
             )}
           </div>
         )}

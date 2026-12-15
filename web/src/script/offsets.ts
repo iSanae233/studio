@@ -23,6 +23,37 @@ export interface ScriptDiagnostic {
   capability?: string
 }
 
+export interface SemanticCompletionItem {
+  label: string
+  kind: 'function' | 'property' | 'variable' | 'keyword' | 'text'
+  detail?: string
+  info?: string
+  insert?: string
+}
+
+export interface SemanticSignatureInfo {
+  label: string
+  activeParam: number
+  overloads?: string[]
+  units?: string
+}
+
+export interface SemanticLocation {
+  file: string
+  from: number
+  to: number
+  line: number
+  col: number
+}
+
+export interface SemanticProvider {
+  diagnostics?(source: string, activeFile?: string, bundleFiles?: Record<string, string>, packageFiles?: Record<string, Record<string, string>>): Promise<ScriptDiagnostic[]> | ScriptDiagnostic[]
+  completions?(source: string, pos: number, activeFile?: string, bundleFiles?: Record<string, string>, packageFiles?: Record<string, Record<string, string>>): Promise<{ from: number; to: number; items: SemanticCompletionItem[] } | null> | { from: number; to: number; items: SemanticCompletionItem[] } | null
+  signatureHelp?(source: string, pos: number): Promise<SemanticSignatureInfo | null> | SemanticSignatureInfo | null
+  definition?(source: string, pos: number, activeFile?: string, bundleFiles?: Record<string, string>, packageFiles?: Record<string, Record<string, string>>): Promise<SemanticLocation | null> | SemanticLocation | null
+  onJumpToDefinition?(loc: SemanticLocation): void
+}
+
 export interface ScriptOptions {
   /** The runtime's prelude version (catalog.prelude_version). */
   preludeVersion: number
@@ -40,6 +71,8 @@ export interface ScriptOptions {
   activeFile?: string
   /** Optional shared package files keyed by package name -> file path -> source. */
   packageFiles?: Record<string, Record<string, string>>
+  /** Optional declaration-driven semantic provider (e.g. Web Worker). */
+  semanticProvider?: SemanticProvider
 }
 
 const severityNames: Record<SeverityLevel, Severity> = { 1: 'error', 2: 'warning', 3: 'info', 4: 'hint' }

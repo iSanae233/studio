@@ -7,6 +7,7 @@ import { APP_VERSION } from '@/components/shell/Shell'
 import { useDesktopShell, useDesktopVersion } from '@/lib/desktop'
 import { orDash } from '@/lib/format'
 import { useAppearance } from '@/state/appearance'
+import { useEditorPrefs } from '@/state/editorPrefs'
 import { useCatalog, useSession } from '@/state/session'
 import { useUI } from '@/state/ui'
 import { AppearanceSection } from './settings/Appearance'
@@ -25,6 +26,8 @@ function AboutSection() {
   const version = useSession((s) => s.runtime?.version ?? '')
   const mode = useAppearance((s) => s.mode)
   const palette = useAppearance((s) => s.palette)
+  const semanticAssist = useEditorPrefs((s) => s.semanticAssist)
+  const setSemanticAssist = useEditorPrefs((s) => s.setSemanticAssist)
   const shown = useShownTheme()
   const studioVersion = desktop && desktopVersion ? desktopVersion : APP_VERSION
   return (
@@ -49,6 +52,11 @@ function AboutSection() {
           <span className="font-mono text-xs">v{catalog.prelude_version}</span>
         </Fact>
         <Fact label={t('settings.activeTheme')}>{themeSummary(palette, mode, shown)}</Fact>
+        <Fact label={t('settings.semanticAssist')} hint={t('settings.semanticAssistHint')}>
+          <Button size="sm" aria-pressed={semanticAssist} onClick={() => setSemanticAssist(!semanticAssist)}>
+            {semanticAssist ? t('common.enabled') : t('common.disabled')}
+          </Button>
+        </Fact>
       </div>
     </Section>
   )

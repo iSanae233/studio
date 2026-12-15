@@ -185,7 +185,7 @@ import {
 import { formatResult } from 'shared'
 
 function loop() {
-  session.send({ text: formatResult(runTask(String(h(1)))) })
+  session.send(formatResult(runTask(String(h(1)))))
 }
 `,
     }
@@ -307,5 +307,38 @@ function loop() {
 `
     const diags = analyze(tplTypo, { preludeVersion: 2 })
     expect(codes(diags)).toEqual(['global.unknown'])
+  })
+
+  it('flags object passed to session.send and comparing or capturing its void return', () => {
+    const objSend = `// af-prelude-version: 2
+function loop() {
+  const m = session.inbox();
+  session.send({ text: m.text });
+}
+`
+    expect(codes(analyze(objSend, { preludeVersion: 2 }))).toContain('api.send-object')
+
+    const voidCmp = `// af-prelude-version: 2
+function loop() {
+  const m = session.inbox();
+  const sent = session.send(m.text || "");
+  if (session.send("ok") !== false) {
+    log.info(String(sent));
+  }
+}
+`
+    const voidDiags = analyze(voidCmp, { preludeVersion: 2 }).filter((d) => d.code === 'api.void-return')
+    expect(voidDiags.length).toBe(2)
+  })
+
+  it('distinguishes unknown capabilities (null) from known empty capabilities ([])', () => {
+    const src = `// af-prelude-version: 2
+function loop() {
+  const m = session.inbox();
+  llm.chat([{ role: "user", content: m.text || "" }]);
+}
+`
+    expect(analyze(src, { preludeVersion: 2, capabilities: null })).toEqual([])
+    expect(codes(analyze(src, { preludeVersion: 2, capabilities: [] }))).toContain('capability.missing')
   })
 })

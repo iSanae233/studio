@@ -1,4 +1,4 @@
-import { FileCode2, FileText, Package, Settings2, X } from 'lucide-react'
+import { FileCode2, FileText, FlaskConical, Package, Settings2, X } from 'lucide-react'
 import { cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { agentDraftKey, packageDraftKey, type AgentDraft, type PackageFileDraft, type ProjectTab } from './model'
@@ -9,6 +9,10 @@ function tabLabel(tab: ProjectTab): string {
       return `${tab.name}/config`
     case 'agent-prompt':
       return `${tab.name}/instructions`
+    case 'agent-yaml':
+      return `${tab.name}/agent.yaml`
+    case 'agent-scenario':
+      return `${tab.name}/${tab.scenarioId}.yaml`
     case 'agent-loop':
       return `${tab.name}/${tab.file}`
     case 'package-file':
@@ -21,7 +25,10 @@ function TabIcon({ kind }: { kind: ProjectTab['kind'] }) {
     case 'agent-config':
       return <Settings2 className="size-3.5 shrink-0" />
     case 'agent-prompt':
+    case 'agent-yaml':
       return <FileText className="size-3.5 shrink-0" />
+    case 'agent-scenario':
+      return <FlaskConical className="size-3.5 shrink-0" />
     case 'agent-loop':
       return <FileCode2 className="size-3.5 shrink-0" />
     case 'package-file':
@@ -52,7 +59,9 @@ export function TabBar({
         const dirty =
           tab.kind === 'package-file'
             ? !!pkgDrafts[packageDraftKey(tab.pkg, tab.file)]?.dirty
-            : !!drafts[agentDraftKey(tab.name, tab.spawn)]?.dirty
+            : tab.kind === 'agent-scenario'
+              ? false
+              : !!drafts[agentDraftKey(tab.name, tab.spawn)]?.dirty
         return (
           <div
             key={tab.id}

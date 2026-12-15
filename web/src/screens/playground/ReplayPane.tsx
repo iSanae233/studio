@@ -10,7 +10,8 @@ import { Banner, Button, Chip, cx } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
 import type { TraceFilter } from './model'
-import { starterScenarioYAML, traceDurationMs, yamlHasExplicitAgent, type PlaygroundRun } from './replay'
+import { buildSavedLoopTestRequest } from './draftTest'
+import { starterScenarioYAML, traceDurationMs, type PlaygroundRun } from './replay'
 import { TracePane } from './TracePane'
 
 export function ReplayPane({
@@ -58,7 +59,7 @@ export function ReplayPane({
     setResult(null)
     setError('')
     try {
-      const res = await client.runLoopTest(yamlHasExplicitAgent(yaml) ? { yaml } : { yaml, agent })
+      const res = await client.runLoopTest(buildSavedLoopTestRequest(agent, yaml))
       setResult(res)
       const now = new Date()
       onRunRecorded({

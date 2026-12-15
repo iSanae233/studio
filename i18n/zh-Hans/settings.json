@@ -122,5 +122,7 @@
   "settings.updatesBlockedUnknownExecutable": "Studio 无法可靠定位自身可执行文件路径进行替换，请手动下载最新版本。",
   "settings.interfaceScale": "界面缩放",
   "settings.interfaceScaleReset": "重置",
-  "settings.interfaceScaleHint": "按比例缩放 Studio 全局字体与控件（100%–250%）。快捷键：{mod}+= / {mod}+- / {mod}+0。"
+  "settings.interfaceScaleHint": "按比例缩放 Studio 全局字体与控件（100%–250%）。快捷键：{mod}+= / {mod}+- / {mod}+0。",
+  "settings.semanticAssist": "声明驱动的语义辅助（测试版）",
+  "settings.semanticAssistHint": "在隔离 Worker 中提供成员/选项补全与跨文件跳转。仅为部分辅助，严格类型检查仍在 CI 中执行。"
 }

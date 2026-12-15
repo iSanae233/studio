@@ -766,10 +766,10 @@ function listActiveScopes(): string[] {
 
 ### `tool.def`
 
-- **签名**：`tool.def(spec: ToolDefSpec): void` — [ToolDefSpec](types-reference.md#tooldefspec)
+- **签名**：`tool.def(spec: ToolDefSpec): void` / `tool.def(factory: ToolDefFactory): void` — [ToolDefSpec](types-reference.md#tooldefspec)、[ToolDefFactory](types-reference.md#tooldeffactory)
 - **能力要求**：`tools` · **执行方式**：VM 内纯注册
 
-在 `loop()` 之前的脚本顶层声明一个由脚本实现的工具。注意：`tool.def` 使用 `params` 描述 JSON Schema，而 `ToolSpec` / `llm.chat(..., { tools })` 使用 `parameters`。
+在 `loop()` 之前的脚本顶层声明一个由脚本实现的工具。可传入静态 `ToolDefSpec` 或 `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined`，后者会在每次 `tools.list()` 时仅调用一次 `agent.info()` 进行求值。注意：`tool.def` 使用 `params` 描述 JSON Schema，而 `ToolSpec` / `llm.chat(..., { tools })` 使用 `parameters`。
 
 ```ts
 // af-prelude-version: 2
@@ -822,7 +822,7 @@ function runCalculator(a: number, b: number): unknown {
 - **签名**：`shell.run(command: string, opts?: ShellJobOpts): ExecResult` — [ShellJobOpts](types-reference.md#shelljobopts)、[ExecResult](types-reference.md#execresult)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-在挂载了项目工作树（`/workspace`）的隔离沙箱中执行一次性 Linux 命令，等待结束并写回符合条件的文件变更。非零 `exit_code` 与 `timed_out` 会返回 `ExecResult`；启动失败、未知环境、排队超时或 OOM 会抛出 `Error`。`opts.timeout` 单位为秒（默认 60s，上限 600s）。
+在挂载了项目工作树（`/workspace`）的隔离沙箱中执行一次性 Linux 命令，等待结束并写回符合条件的文件变更。非零 `exit_code` 与 `timed_out` 仍会返回 `ok: true` 的 `ExecResult`（`ok` 仅表示传输成功——务必检查 `exit_code`、`timed_out` 与 `conflicts`）；启动失败、未知环境、排队超时或 OOM 会抛出 `Error`。`opts.timeout` 单位为秒（默认 60s，上限 600s）。
 
 ```ts
 // af-prelude-version: 2
@@ -836,7 +836,7 @@ function runTests(): ExecResult {
 - **签名**：`shell.start(command: string, opts?: ShellJobOpts): SandboxJob` — [ShellJobOpts](types-reference.md#shelljobopts)、[SandboxJob](types-reference.md#sandboxjob)
 - **能力要求**：`shell.exec` · **执行方式**：阻塞
 
-将沙箱任务放入后台队列（最长 2 小时）并立即返回 `SandboxJob` 句柄（`ok`、`id`、`state`、`project`、`command`、`started_at` 等）。完成后会向 `session.inbox()` 投递 `{ type: "shell.result" }` 消息，`msg.payload` 为 `SandboxJob`（保留末尾 16 KiB `stdout`/`stderr`）。
+将沙箱任务放入后台队列（最长 2 小时）并立即返回 `SandboxJob` 句柄（`ok: true` 仅表示 RPC 成功，不代表命令成功——请检查 `state`、`exit_code`、`timed_out`、`error` 与 `conflicts`）。完成后会向 `session.inbox()` 投递 `{ type: "shell.result" }` 消息，`msg.payload` 为 `SandboxJob`（保留末尾 16 KiB `stdout`/`stderr`）。
 
 ```ts
 // af-prelude-version: 2

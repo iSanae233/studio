@@ -280,6 +280,39 @@ function summarizeMessage(msg: Message): string {
 }
 ```
 
+### `UserTextMessage`
+
+收窄后的用户文本消息类型（`Message & { type: "user"; text: string }`），供可选类型守卫使用。
+
+```ts
+// af-prelude-version: 2
+function isUserText(msg: Message): msg is UserTextMessage {
+  return msg.type === "user" && typeof msg.text === "string" && msg.text.length > 0;
+}
+```
+
+### `AgentRequestMessage`
+
+收窄后的智能体请求消息类型（`Message & { type: "agent"; provenance: Provenance & { kind: "agent"; request_id: string }; payload: Record<string, unknown> }`）。
+
+```ts
+// af-prelude-version: 2
+function isAgentReq(msg: Message): msg is AgentRequestMessage {
+  return msg.type === "agent" && typeof msg.provenance?.request_id === "string" && !!msg.payload;
+}
+```
+
+### `ShellResultMessage`
+
+收窄后的后台 Shell 完成事件类型（`Message & { type: "shell.result"; payload: SandboxJob }`）。
+
+```ts
+// af-prelude-version: 2
+function isShellResult(msg: Message): msg is ShellResultMessage {
+  return msg.type === "shell.result" && typeof msg.payload?.id === "string";
+}
+```
+
 ### `SessionSendOpts`
 
 [`session.send`](ops-reference.md#sessionsend) 与 [`session.push`](ops-reference.md#sessionpush) 的可选参数对象，用于携带 `attachments`（`MediaPart[]`）。
@@ -525,6 +558,25 @@ const spec: ToolDefSpec = {
   },
 };
 tool.def(spec);
+```
+
+### `ToolDefFactory`
+
+动态工具工厂函数 `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined`，会在每次 `tools.list()` 时求值（若先调用 `tools.run()` 则惰性求值）。返回 `null` 或 `undefined` 可为当前轮次或租户隐藏该工具。
+
+```ts
+// af-prelude-version: 2
+const shellFactory: ToolDefFactory = (info) => {
+  if (!info.shell) return null;
+  return {
+    name: "shell_exec",
+    description: `Run command (max ${info.shell.max_timeout ?? 600}s)`,
+    handler(args) {
+      return shell.run(String(args.command || ""));
+    },
+  };
+};
+tool.def(shellFactory);
 ```
 
 ### `ToolRunOpts`
@@ -1859,13 +1911,16 @@ function storeNames(m: AgentMemoryInfo): string[] {
 | `project` | `string` | 否 | 默认工作区项目名称（未设时为 `"workspace"`）。 |
 | `workdir` | `string` | 否 | 工作区内的默认工作目录。 |
 | `network` | `string` | 否 | 网络模式（`"none"` 或 `"public"`）。 |
-| `timeout` | `number` | 否 | 原始档案超时时长（纳秒，Go `time.Duration`；建议改用 `timeout_seconds`）。 |
-| `timeout_seconds` | `number` | 否 | 生效的默认命令超时秒数（档案 `timeout` 或 `runtime.sandbox.timeout`，受 `max_timeout_seconds` 上限约束）。 |
-| `max_timeout_seconds` | `number` | 否 | 同步命令最大超时秒数（`runtime.sandbox.max_timeout`）。 |
-| `background_max_timeout_seconds` | `number` | 否 | 后台作业最大超时秒数（`runtime.sandbox.background_max_timeout`）。 |
+| `timeout` | `number` | 否 | 生效的默认命令超时秒数（档案 `timeout` 或部署默认值，受 `max_timeout` 上限约束）。 |
+| `max_timeout` | `number` | 否 | 生效的同步命令最大超时秒数（部署配置 + 当前租户护栏）。 |
+| `background_max_timeout` | `number` | 否 | 生效的后台作业最大超时秒数（部署配置 + 当前租户护栏）。 |
 | `ignore` | `string[]` | 否 | 工作区回写时忽略的路径列表。 |
-| `memory_bytes` | `number` | 否 | 档案内存上限（字节，`0` 表示沿用部署默认值）。 |
-| `cpu_limit` | `number` | 否 | 档案 CPU 核心数上限（`0` 表示沿用部署默认值）。 |
+| `memory_bytes` | `number` | 否 | 生效的单作业内存上限（字节）。 |
+| `cpu_limit` | `number` | 否 | 生效的单作业 CPU 核心数上限。 |
+| `pids` | `number` | 否 | 生效的进程数上限。 |
+| `tmp_bytes` | `number` | 否 | 生效的 `/tmp` 与主目录大小上限（字节）。 |
+| `output_bytes` | `number` | 否 | 生效的标准输出/错误流上限（字节）。 |
+| `allowed_environments` | `string[]` | 否 | 若已限制，当前租户允许使用的沙箱环境列表。 |
 | `labels` | `string[]` | 否 | 远程工作节点所需标签。 |
 | `packages` | `string[]` | 否 | 档案级 nixpkgs 软件包列表。 |
 | `env` | `Record<string, string>` | 否 | 档案环境变量。 |
@@ -1873,7 +1928,7 @@ function storeNames(m: AgentMemoryInfo): string[] {
 ```ts
 // af-prelude-version: 2
 function shellMaxTimeout(info: AgentInfo): number {
-  return info.shell?.max_timeout_seconds ?? 600;
+  return info.shell?.max_timeout ?? 600;
 }
 ```
 
@@ -1892,7 +1947,7 @@ function shellMaxTimeout(info: AgentInfo): number {
 | `instructions_append` | `string` | 否 | 当按用户档案追加指令时出现，保存追加文本。 |
 | `history_budget` | `number` | 是 | 配置的历史记录 token 预算（默认 `6000`）。 |
 | `memory` | `AgentMemoryInfo` | 是 | `AgentMemoryInfo` 摘要（未配置时为 `{}`）。 |
-| `shell` | `AgentShellInfo \| null` | 是 | 已解析的 [`AgentShellInfo`](types-reference.md#agentshellinfo)（含 `timeout_seconds`、`max_timeout_seconds`、`background_max_timeout_seconds` 等）或 `null`。 |
+| `shell` | `AgentShellInfo \| null` | 是 | 已解析的 [`AgentShellInfo`](types-reference.md#agentshellinfo)（含 `timeout`、`max_timeout`、`background_max_timeout` 等）或 `null`。 |
 | `ssh` | `Record<string, unknown> \| null` | 是 | 解析后的 SSH 档案对象（含 `host`、`user`、`password`、`key_file`、`workdir`、`env`、`allow_host_override`）或 `null`。 |
 | `skills` | `string[] \| null` | 是 | 配置的技能白名单（`string[]`）或 `null`。 |
 | `capabilities` | `string[] \| null` | 是 | 授予的能力名称列表（`string[]`）或 `null`。 |

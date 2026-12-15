@@ -1,5 +1,6 @@
 import { t as i18n } from '@/i18n'
 import {
+  GENERATED_EXPORTED_TYPES,
   fieldNames,
   globalNames,
   isGlobalName,
@@ -259,6 +260,7 @@ export const TS_TYPE_WORDS: ReadonlySet<string> = new Set([
   'UserUsage',
   'UserUsageDetails',
   'WorkspaceSkip',
+  ...GENERATED_EXPORTED_TYPES,
 ])
 
 function closeAngleDelta(lit: string): number {
@@ -1845,6 +1847,9 @@ class Analyzer {
 
       if (isGlobalName(rootName)) {
         this.checkPreludeChain(parts, funcDepth, isCall)
+        if (isCall && parts.length === 2 && parts[0].lit === 'session' && parts[1].lit === 'send') {
+          this.checkSessionSendCall(parts, i, callCheckIdx)
+        }
         i = endIdx
         continue
       }
@@ -1865,6 +1870,41 @@ class Analyzer {
       }
       i = endIdx
     }
+  }
+
+  private checkSessionSendCall(parts: Token[], startIdx: number, openParenIdx: number) {
+    const toks = this.tokens
+    const firstArg = toks[openParenIdx + 1]
+    if (firstArg?.lit === '{') {
+      this.diag(firstArg, SeverityError, 'api.send-object', i18n('script.diag.sendObject'))
+    }
+    const closeParenIdx = this.findCallCloseParen(openParenIdx)
+    if (closeParenIdx < 0) return
+    const prev = startIdx > 0 ? toks[startIdx - 1] : undefined
+    const next = toks[closeParenIdx + 1]
+    const cmpOps = new Set(['!==', '===', '!=', '==', '<', '>', '<=', '>='])
+    const captured =
+      prev?.lit === '=' ||
+      prev?.lit === '!' ||
+      prev?.lit === 'return' ||
+      (prev !== undefined && cmpOps.has(prev.lit)) ||
+      (next !== undefined && cmpOps.has(next.lit))
+    if (captured) {
+      this.diag(parts[parts.length - 1], SeverityWarning, 'api.void-return', i18n('script.diag.voidReturn'))
+    }
+  }
+
+  private findCallCloseParen(openIdx: number): number {
+    let depth = 0
+    for (let j = openIdx; j < this.tokens.length; j++) {
+      const lit = this.tokens[j].lit
+      if (lit === '(') depth++
+      else if (lit === ')') {
+        depth--
+        if (depth === 0) return j
+      }
+    }
+    return -1
   }
 
   private checkPreludeChain(parts: Token[], funcDepth: number, isCall: boolean) {

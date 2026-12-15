@@ -122,5 +122,7 @@
   "settings.updatesBlockedUnknownExecutable": "Studio could not locate its own executable path cleanly to replace it. Download the latest release manually.",
   "settings.interfaceScale": "Interface scale",
   "settings.interfaceScaleReset": "Reset",
-  "settings.interfaceScaleHint": "Scales typography and controls across Studio (100%–250%). Shortcuts: {mod}+= / {mod}+- / {mod}+0."
+  "settings.interfaceScaleHint": "Scales typography and controls across Studio (100%–250%). Shortcuts: {mod}+= / {mod}+- / {mod}+0.",
+  "settings.semanticAssist": "Declaration-driven semantic assist (beta)",
+  "settings.semanticAssistHint": "Runs an isolated worker for member/option completions and cross-file jumps. Partial assistance only; strict type checking remains in CI."
 }

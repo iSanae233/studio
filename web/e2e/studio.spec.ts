@@ -330,3 +330,38 @@ test('Projects distinguishes unavailable services from empty lists and retries t
     await expect(failure).toHaveCount(0)
   }
 })
+
+test('Projects Test draft runs dirty loop edits without saving and marks stale after further edits', async ({ page }) => {
+  await connectToMock(page)
+  const saveCalls: string[] = []
+  const loopTestBodies: Array<{ agent?: string; loop_source?: string }> = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes('agents/helper')) {
+      saveCalls.push(request.url())
+    }
+    if (request.method() === 'POST' && request.url().endsWith('/admin/api/studio/loop/test')) {
+      try {
+        loopTestBodies.push(request.postDataJSON() as { agent?: string; loop_source?: string })
+      } catch {
+        loopTestBodies.push({})
+      }
+    }
+  })
+  await page.goto('/#/projects')
+  await page.getByRole('button', { name: 'Edit loop for helper' }).click()
+  await page.locator('.cm-content').first().click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('\n// draft-only-marker')
+  await page.getByRole('button', { name: 'Test draft', exact: true }).first().click()
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draft source', { exact: true })).toBeVisible()
+  await expect(page.getByText('Mocked', { exact: true })).toBeVisible()
+  expect(loopTestBodies).toHaveLength(1)
+  expect(loopTestBodies[0].agent).toBe('helper')
+  expect(loopTestBodies[0].loop_source).toContain('// draft-only-marker')
+  expect(saveCalls).toEqual([])
+  await page.locator('.cm-content').first().click()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('\n// second-edit')
+  await expect(page.getByText('Stale', { exact: true })).toBeVisible()
+})

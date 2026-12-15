@@ -380,6 +380,24 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const agent = scenario?.agent || body.agent || 'helper'
+    const hasDraft =
+      (typeof body.loop_source === 'string' && body.loop_source.trim().length > 0) ||
+      (body.loop_files && typeof body.loop_files === 'object' && Object.keys(body.loop_files).length > 0)
+    const expectList = Array.isArray(scenario?.expect) ? scenario.expect : []
+    const sends = hasDraft
+      ? (expectList.length > 0 ? expectList.map(String) : [`Draft output for ${agent}`])
+      : [`Replay output for ${agent}`]
+    const assertions = expectList.length > 0
+      ? expectList.map((exp, index) => ({
+          kind: 'expect',
+          index,
+          expected: String(exp),
+          actual: String(exp),
+          ok: true,
+        }))
+      : scenario?.expect_contains?.length
+        ? [{ kind: 'expect_contains', index: 0, expected: 'Replay output', actual: `Replay output for ${agent}`, ok: true }]
+        : []
     const events = [
       { seq: 1, ts: nowISO(-25), agent, session: 'replay-sess', kind: 'turn.start', ok: true, text: 'scenario input' },
       {
@@ -398,7 +416,7 @@ const server = http.createServer(async (req, res) => {
         tokens_in: 12,
         tokens_out: 10,
       },
-      { seq: 4, ts: nowISO(-1), agent, session: 'replay-sess', kind: 'reply', ok: true, text: `Replay output for ${agent}` },
+      { seq: 4, ts: nowISO(-1), agent, session: 'replay-sess', kind: 'reply', ok: true, text: sends[0] },
       { seq: 5, ts: nowISO(0), agent, session: 'replay-sess', kind: 'turn.end', ok: true, duration_ms: 24 },
     ]
     sendJSON(res, 200, {
@@ -406,14 +424,12 @@ const server = http.createServer(async (req, res) => {
       result: {
         ok: true,
         agent,
-        loop: 'loops/helper.ts',
+        loop: hasDraft ? (body.loop_entry || 'draft') : 'loops/helper.ts',
         model: 'gpt-4o-mini',
         duration_ms: 24,
-        sends: [`Replay output for ${agent}`],
+        sends,
         ops: ['llm.chat'],
-        assertions: scenario?.expect_contains?.length ? [
-          { kind: 'expect_contains', index: 0, expected: 'Replay output', actual: `Replay output for ${agent}`, ok: true },
-        ] : [],
+        assertions,
         events,
       },
     })

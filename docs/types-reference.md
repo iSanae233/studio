@@ -280,6 +280,39 @@ function summarizeMessage(msg: Message): string {
 }
 ```
 
+### `UserTextMessage`
+
+Narrowed inbound user-text message (`Message & { type: "user"; text: string }`) for opt-in type guards.
+
+```ts
+// af-prelude-version: 2
+function isUserText(msg: Message): msg is UserTextMessage {
+  return msg.type === "user" && typeof msg.text === "string" && msg.text.length > 0;
+}
+```
+
+### `AgentRequestMessage`
+
+Narrowed inbound agent-request message (`Message & { type: "agent"; provenance: Provenance & { kind: "agent"; request_id: string }; payload: Record<string, unknown> }`).
+
+```ts
+// af-prelude-version: 2
+function isAgentReq(msg: Message): msg is AgentRequestMessage {
+  return msg.type === "agent" && typeof msg.provenance?.request_id === "string" && !!msg.payload;
+}
+```
+
+### `ShellResultMessage`
+
+Narrowed inbound background-shell completion event (`Message & { type: "shell.result"; payload: SandboxJob }`).
+
+```ts
+// af-prelude-version: 2
+function isShellResult(msg: Message): msg is ShellResultMessage {
+  return msg.type === "shell.result" && typeof msg.payload?.id === "string";
+}
+```
+
 ### `SessionSendOpts`
 
 Optional settings for [`session.send`](ops-reference.md#sessionsend) and [`session.push`](ops-reference.md#sessionpush), carrying `attachments` (`MediaPart[]`).
@@ -525,6 +558,25 @@ const spec: ToolDefSpec = {
   },
 };
 tool.def(spec);
+```
+
+### `ToolDefFactory`
+
+Dynamic tool factory `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()` (or lazily on `tools.run()`). Return `null` or `undefined` to omit the tool for the current turn/tenant.
+
+```ts
+// af-prelude-version: 2
+const shellFactory: ToolDefFactory = (info) => {
+  if (!info.shell) return null;
+  return {
+    name: "shell_exec",
+    description: `Run command (max ${info.shell.max_timeout ?? 600}s)`,
+    handler(args) {
+      return shell.run(String(args.command || ""));
+    },
+  };
+};
+tool.def(shellFactory);
 ```
 
 ### `ToolRunOpts`
@@ -1859,13 +1911,16 @@ Resolved shell profile and runtime timeout bounds exposed as `agent.info().shell
 | `project` | `string` | No | Default workspace project name (`"workspace"` when unset). |
 | `workdir` | `string` | No | Default working directory inside the workspace. |
 | `network` | `string` | No | Network mode (`"none"` or `"public"`). |
-| `timeout` | `number` | No | Raw profile timeout duration in nanoseconds (Go `time.Duration`; prefer `timeout_seconds`). |
-| `timeout_seconds` | `number` | No | Effective default command timeout in seconds (profile timeout or `runtime.sandbox.timeout`, capped by `max_timeout_seconds`). |
-| `max_timeout_seconds` | `number` | No | Maximum synchronous command timeout in seconds (`runtime.sandbox.max_timeout`). |
-| `background_max_timeout_seconds` | `number` | No | Maximum background job timeout in seconds (`runtime.sandbox.background_max_timeout`). |
+| `timeout` | `number` | No | Effective default command timeout in seconds (profile timeout or deployment default, capped by `max_timeout`). |
+| `max_timeout` | `number` | No | Effective maximum synchronous command timeout in seconds (deployment + active tenant guardrail). |
+| `background_max_timeout` | `number` | No | Effective maximum background job timeout in seconds (deployment + active tenant guardrail). |
 | `ignore` | `string[]` | No | Paths ignored during workspace write-back. |
-| `memory_bytes` | `number` | No | Profile memory cap in bytes (`0` = deployment default). |
-| `cpu_limit` | `number` | No | Profile CPU core cap (`0` = deployment default). |
+| `memory_bytes` | `number` | No | Effective job memory cap in bytes. |
+| `cpu_limit` | `number` | No | Effective job CPU core cap. |
+| `pids` | `number` | No | Effective job process count limit. |
+| `tmp_bytes` | `number` | No | Effective `/tmp` and home directory size cap in bytes. |
+| `output_bytes` | `number` | No | Effective stdout/stderr stream cap in bytes. |
+| `allowed_environments` | `string[]` | No | Tenant-restricted list of allowed sandbox environments when set. |
 | `labels` | `string[]` | No | Required remote worker labels. |
 | `packages` | `string[]` | No | Profile-level nixpkgs attributes. |
 | `env` | `Record<string, string>` | No | Profile environment variables. |
@@ -1873,7 +1928,7 @@ Resolved shell profile and runtime timeout bounds exposed as `agent.info().shell
 ```ts
 // af-prelude-version: 2
 function shellMaxTimeout(info: AgentInfo): number {
-  return info.shell?.max_timeout_seconds ?? 600;
+  return info.shell?.max_timeout ?? 600;
 }
 ```
 
@@ -1892,7 +1947,7 @@ Effective identity and runtime capabilities returned by [`agent.info`](ops-refer
 | `instructions_append` | `string` | No | Present when a per-user profile appends extra instructions. |
 | `history_budget` | `number` | Yes | Configured history token budget (defaults to `6000`). |
 | `memory` | `AgentMemoryInfo` | Yes | `AgentMemoryInfo` summary (`{}` when unconfigured). |
-| `shell` | `AgentShellInfo \| null` | Yes | Resolved [`AgentShellInfo`](types-reference.md#agentshellinfo) (`timeout_seconds`, `max_timeout_seconds`, `background_max_timeout_seconds`, etc.) or `null`. |
+| `shell` | `AgentShellInfo \| null` | Yes | Resolved [`AgentShellInfo`](types-reference.md#agentshellinfo) (`timeout`, `max_timeout`, `background_max_timeout`, etc.) or `null`. |
 | `ssh` | `Record<string, unknown> \| null` | Yes | Resolved SSH profile map (`host`, `user`, `password`, `key_file`, `workdir`, `env`, `allow_host_override`) or `null`. |
 | `skills` | `string[] \| null` | Yes | Configured skill allow-list (`string[]`) or `null`. |
 | `capabilities` | `string[] \| null` | Yes | Granted capability names (`string[]`) or `null`. |

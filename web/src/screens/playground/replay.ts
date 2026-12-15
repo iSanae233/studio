@@ -2,6 +2,7 @@
 // export, and side-by-side run comparison in the Playground.
 import { parse } from 'yaml'
 import type { LoopTestAssertion, TraceEvent } from '@/api/types'
+import { lex } from '@/script/lexer'
 import type { Message } from './model'
 
 export interface PlaygroundRun {
@@ -214,53 +215,212 @@ function matchSnippet(text: string): string {
   return line.length > 48 ? line.slice(0, 48).trim() : line
 }
 
-export function traceToScenarioYAML(agent: string, messages: Message[], events: TraceEvent[]): string {
-  const target = agent.trim() || events.find((e) => e.agent)?.agent || 'assistant'
+export interface ScenarioExportResult {
+  yaml: string
+  warnings: string[]
+  redactedCount: number
+  incomplete: boolean
+}
 
-  const userTexts: string[] = []
-  for (const m of messages) {
-    if (m.role === 'you' && m.text.trim() !== '') userTexts.push(m.text)
-  }
-  if (userTexts.length === 0) {
-    for (const ev of events) {
-      if (ev.kind === 'turn.start' && ev.text?.trim()) userTexts.push(ev.text)
+export interface CandidateCallSite {
+  file: string
+  line: number
+  col: number
+  snippet: string
+}
+
+export function redactSensitiveText(input: string): { text: string; redacted: number } {
+  if (!input) return { text: input, redacted: 0 }
+  let redacted = 0
+  let out = input
+  const patterns: RegExp[] = [
+    /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
+    /\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|xoxb-[A-Za-z0-9-]{12,}|AKIA[0-9A-Z]{12,})\b/g,
+    /\b(password|token|api[_-]?key|secret)\s*[:=]\s*["']?([^\s"',;]{4,})["']?/gi,
+  ]
+  out = out.replace(patterns[0], () => {
+    redacted++
+    return '[REDACTED_PRIVATE_KEY]'
+  })
+  out = out.replace(patterns[1], () => {
+    redacted++
+    return 'Bearer [REDACTED]'
+  })
+  out = out.replace(patterns[2], () => {
+    redacted++
+    return '[REDACTED_SECRET]'
+  })
+  out = out.replace(patterns[3], (_m, key) => {
+    redacted++
+    return `${key}=[REDACTED]`
+  })
+  return { text: out, redacted }
+}
+
+export function findCandidateCallSites(files: Record<string, string>, op: string): CandidateCallSite[] {
+  const parts = op.split('.').filter(Boolean)
+  if (parts.length === 0) return []
+  const out: CandidateCallSite[] = []
+  for (const file of Object.keys(files).sort()) {
+    const src = files[file]
+    if (!src) continue
+    const lines = src.split('\n')
+    const { tokens } = lex(src)
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].kind !== 'name' || tokens[i].lit !== parts[0]) continue
+      let idx = i
+      let matched = true
+      for (let p = 1; p < parts.length; p++) {
+        if (tokens[idx + 1]?.lit !== '.' || tokens[idx + 2]?.lit !== parts[p]) {
+          matched = false
+          break
+        }
+        idx += 2
+      }
+      if (!matched) continue
+      const after = tokens[idx + 1]
+      if (after?.lit !== '(' && after?.lit !== '<') continue
+      const t = tokens[i]
+      out.push({
+        file,
+        line: t.line + 1,
+        col: t.col + 1,
+        snippet: (lines[t.line] ?? '').trim(),
+      })
     }
   }
-  const missingInput = userTexts.length === 0
-  if (missingInput) userTexts.push('')
+  return out
+}
+
+export function exportTraceScenario(agent: string, messages: Message[], events: TraceEvent[]): ScenarioExportResult {
+  const target = agent.trim() || events.find((e) => e.agent)?.agent || 'assistant'
+  let redactedCount = 0
+  const redact = (s: string): string => {
+    const r = redactSensitiveText(s)
+    redactedCount += r.redacted
+    return r.text
+  }
+  const warnings: string[] = []
+  let incomplete = false
+
+  // Group events by turn (falling back to turn.start boundaries).
+  interface TurnBucket {
+    id: string
+    userText: string
+    events: TraceEvent[]
+  }
+  const buckets: TurnBucket[] = []
+  const byTurnId = new Map<string, TurnBucket>()
+  let syntheticIdx = 0
+
+  for (const ev of events) {
+    const tid = ev.turn?.trim()
+    if (tid) {
+      let b = byTurnId.get(tid)
+      if (!b) {
+        b = { id: tid, userText: '', events: [] }
+        byTurnId.set(tid, b)
+        buckets.push(b)
+      }
+      if (ev.kind === 'turn.start' && ev.text?.trim() && !b.userText) {
+        b.userText = ev.text
+      }
+      b.events.push(ev)
+      continue
+    }
+    if (ev.kind === 'turn.start' || buckets.length === 0) {
+      const b: TurnBucket = {
+        id: `turn-${syntheticIdx++}`,
+        userText: ev.kind === 'turn.start' && ev.text?.trim() ? ev.text : '',
+        events: [ev],
+      }
+      buckets.push(b)
+    } else {
+      buckets[buckets.length - 1].events.push(ev)
+    }
+  }
+
+  const msgUsers = messages.filter((m) => m.role === 'you' && m.text.trim() !== '').map((m) => m.text)
+  if (buckets.length === 0 && msgUsers.length > 0) {
+    for (let i = 0; i < msgUsers.length; i++) {
+      buckets.push({ id: `msg-${i}`, userText: msgUsers[i], events: [] })
+    }
+  } else {
+    let msgIdx = 0
+    for (const b of buckets) {
+      if (!b.userText && msgIdx < msgUsers.length) {
+        b.userText = msgUsers[msgIdx]
+      }
+      if (b.userText) msgIdx++
+    }
+  }
+
+  const userTexts = buckets.map((b) => redact(b.userText))
+  const missingInput = userTexts.length === 0 || userTexts.every((u) => !u.trim())
+  if (userTexts.length === 0) {
+    userTexts.push('')
+  }
+  if (missingInput) {
+    incomplete = true
+    warnings.push('missing_input')
+  }
 
   const replyTexts: string[] = []
   for (const m of messages) {
-    if (m.role === 'agent' && m.text.trim() !== '' && !m.pending) replyTexts.push(m.text)
+    if (m.role === 'agent' && m.text.trim() !== '' && !m.pending) replyTexts.push(redact(m.text))
   }
   if (replyTexts.length === 0) {
     for (const ev of events) {
-      if (ev.kind === 'reply' && ev.ok && ev.text?.trim()) replyTexts.push(ev.text)
+      if (ev.kind === 'reply' && ev.ok && ev.text?.trim()) replyTexts.push(redact(ev.text))
     }
   }
 
-  const llmEvents = events.filter((ev) => ev.kind === 'op.end' && ev.op === 'llm.chat' && ev.ok)
-  const llmMocks: Array<{ match: string; text: string; inTok?: number; outTok?: number; reasTok?: number }> = []
-  for (let i = 0; i < llmEvents.length; i++) {
-    const ev = llmEvents[i]
-    const txt = extractLLMReplyText(ev)
-    const match = matchSnippet(userTexts[Math.min(i, userTexts.length - 1)] ?? '')
-    llmMocks.push({
-      match,
-      text: txt,
-      inTok: ev?.tokens_in,
-      outTok: ev?.tokens_out,
-      reasTok: ev?.tokens_reasoning,
-    })
+  const llmMocks: Array<{ match: string; text: string; inTok?: number; outTok?: number; reasTok?: number; truncated?: boolean; multiInTurn?: boolean }> = []
+  for (let bi = 0; bi < buckets.length; bi++) {
+    const b = buckets[bi]
+    const turnUser = userTexts[bi] ?? ''
+    const turnLLMs = b.events.filter((ev) => ev.kind === 'op.end' && ev.op === 'llm.chat' && ev.ok)
+    if (turnLLMs.length > 1) {
+      incomplete = true
+      warnings.push('multi_llm_per_turn')
+    }
+    for (const ev of turnLLMs) {
+      const rawTxt = extractLLMReplyText(ev)
+      const txt = redact(rawTxt)
+      const truncated = rawTxt.endsWith('…')
+      if (!txt || truncated) {
+        incomplete = true
+        warnings.push(truncated ? 'truncated_payload' : 'missing_llm_payload')
+      }
+      llmMocks.push({
+        match: matchSnippet(turnUser),
+        text: txt,
+        inTok: ev.tokens_in,
+        outTok: ev.tokens_out,
+        reasTok: ev.tokens_reasoning,
+        truncated,
+        multiInTurn: turnLLMs.length > 1,
+      })
+    }
   }
 
-  const toolsUsed = Array.from(
-    new Set(events.filter((ev) => ev.kind === 'op.end' && ev.op === 'tools.run' && ev.tool).map((ev) => ev.tool!)),
-  )
+  const toolCalls = events.filter((ev) => ev.kind === 'op.end' && ev.op === 'tools.run' && ev.tool)
+  const toolCounts = new Map<string, number>()
+  for (const ev of toolCalls) {
+    toolCounts.set(ev.tool!, (toolCounts.get(ev.tool!) ?? 0) + 1)
+  }
+  const toolsUsed = Array.from(toolCounts.keys())
+  if (Array.from(toolCounts.values()).some((c) => c > 1)) {
+    incomplete = true
+    warnings.push('repeated_tool_calls')
+  }
   const opsUsed = events.filter((ev) => ev.kind === 'op.end' && ev.op).map((ev) => ev.op!)
 
   const lines = [
-    '# Generated draft. Review mock outputs and message matching before running.',
+    '# Generated draft. Review mock outputs, redactions, and message matching before running.',
+    ...(incomplete ? ['# NOTE: Marked incomplete — verify multi-call turns, repeated tools, or missing payloads.'] : []),
+    ...(redactedCount > 0 ? [`# NOTE: Redacted ${redactedCount} secret-like value(s) from captured payloads.`] : []),
     'agent: ' + yamlAgent(target),
     ...(missingInput ? ['# TODO: input was not captured. Replace the empty message.'] : []),
     'messages:',
@@ -272,8 +432,9 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
   if (llmMocks.length > 0) {
     lines.push(`llm:`)
     for (const m of llmMocks) {
-      if (llmEvents.length !== userTexts.length) lines.push('  # TODO: inferred match. Verify which input triggered this call.')
-      if (!m.text) lines.push('  # TODO: missing LLM output or tool call. Supply a mock.')
+      if (m.multiInTurn) lines.push('  # TODO: multiple llm.chat calls in one turn; tool-call loop mocks may need manual differentiation.')
+      if (m.truncated) lines.push('  # TODO: captured LLM payload was truncated; verify full expected text.')
+      else if (!m.text) lines.push('  # TODO: missing LLM output or tool call. Supply a mock.')
       lines.push(`  - match: ${yamlStr(m.match)}`)
       lines.push(`    text: ${yamlStr(m.text)}`)
       if ((m.inTok || 0) + (m.outTok || 0) + (m.reasTok || 0) > 0) {
@@ -289,7 +450,11 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
     for (const name of toolsUsed) {
       lines.push(`  ${JSON.stringify(name)}:`)
       const failed = events.some((ev) => ev.kind === 'op.end' && ev.tool === name && !ev.ok)
-      lines.push('    # TODO: generated tool mock. Replace with expected output.')
+      if ((toolCounts.get(name) ?? 0) > 1) {
+        lines.push(`    # TODO: tool ${name} was called ${toolCounts.get(name)} times; mock returns a single static value.`)
+      } else {
+        lines.push('    # TODO: generated tool mock. Replace with expected output.')
+      }
       lines.push('    ok: ' + !failed)
     }
   }
@@ -306,7 +471,16 @@ export function traceToScenarioYAML(agent: string, messages: Message[], events: 
     }
   }
   lines.push('')
-  return lines.join('\n')
+  return {
+    yaml: lines.join('\n'),
+    warnings: Array.from(new Set(warnings)),
+    redactedCount,
+    incomplete,
+  }
+}
+
+export function traceToScenarioYAML(agent: string, messages: Message[], events: TraceEvent[]): string {
+  return exportTraceScenario(agent, messages, events).yaml
 }
 
 export function buildRunFromLiveThread(

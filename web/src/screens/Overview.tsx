@@ -13,6 +13,7 @@ import { t, useLang } from '@/i18n'
 import { projectLoopPath } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { toastError, useUI } from '@/state/ui'
+import { defaultChatStarter } from '@/script/starters'
 import { RuntimeMetrics } from './overview/RuntimeMetrics'
 
 const COUNTERS = [
@@ -140,9 +141,7 @@ export default function Overview() {
       const caps = (tpl?.capabilities?.length ? tpl.capabilities : ['llm.chat', 'memory', 'session.state']).filter(
         (c) => c !== 'shell.exec' && c !== 'net.ssh',
       )
-      const loop =
-        tpl?.loop ||
-        `// af-prelude-version: ${cat.prelude_version || 2}\nfunction loop(): void {\n  while (true) {\n    const m = session.inbox();\n    if (!m || !m.text) continue;\n    const res = llm.chat([{ role: 'user', content: String(m.text) }]);\n    session.send(res.text || '');\n  }\n}\n`
+      const loop = tpl?.loop || defaultChatStarter(cat.prelude_version || 2)
       const instructions = tpl?.instructions || 'You are a helpful AI assistant.'
       const yamlLines = [`loop: ./loops/assistant.ts`, `model: ${model}`, 'capabilities:']
       for (const c of caps) yamlLines.push(`  - ${c}`)

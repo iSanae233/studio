@@ -9,6 +9,8 @@
   "script.diag.unfinishedRegex": "unterminated regular expression literal",
   "script.diag.unfinishedString": "unfinished string",
   "script.diag.returnFromLoop": "returning from loop() exits the loop; use session.exit() to end the session",
+  "script.diag.sendObject": "session.send() expects a string (for example msg.text); pass a string or review session.reply() for structured replies",
+  "script.diag.voidReturn": "session.send() returns void and throws on error; do not compare or capture its return value",
   "script.diag.unknownGlobal": "unknown global {name}",
   "script.diag.unknownGlobalSuggest": "unknown global {name}; did you mean {suggestion}?",
   "script.diag.unknownField": "unknown field {field} on {parent}",

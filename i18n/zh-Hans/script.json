@@ -9,6 +9,8 @@
   "script.diag.unfinishedRegex": "正则字面量没有结束",
   "script.diag.unfinishedString": "字符串没有结束",
   "script.diag.returnFromLoop": "从 loop() 返回即退出循环；要结束会话请用 session.exit()",
+  "script.diag.sendObject": "session.send() 需要字符串参数（例如 msg.text）；请传入字符串，若需结构化回复请改用 session.reply()",
+  "script.diag.voidReturn": "session.send() 返回 void 并在失败时抛出异常；不要比较或接收其返回值",
   "script.diag.unknownGlobal": "未知的全局变量 {name}",
   "script.diag.unknownGlobalSuggest": "未知的全局变量 {name}，是想写 {suggestion} 吗？",
   "script.diag.unknownField": "{parent} 上没有字段 {field}",

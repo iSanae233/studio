@@ -1,6 +1,15 @@
 // TypeScript/JS Prelude v2 language intelligence for loop, plugin, and safety editors.
 
-export { analyze, type ScriptDiagnostic, type ScriptOptions, type Severity } from './offsets'
+export {
+  analyze,
+  type ScriptDiagnostic,
+  type ScriptOptions,
+  type SemanticCompletionItem,
+  type SemanticLocation,
+  type SemanticProvider,
+  type SemanticSignatureInfo,
+  type Severity,
+} from './offsets'
 export { scriptSupport } from './codemirror'
 
 export {

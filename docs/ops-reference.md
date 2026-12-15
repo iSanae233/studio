@@ -766,10 +766,10 @@ function listActiveScopes(): string[] {
 
 ### `tool.def`
 
-- **Signature**: `tool.def(spec: ToolDefSpec): void` — [ToolDefSpec](types-reference.md#tooldefspec)
+- **Signature**: `tool.def(spec: ToolDefSpec): void` / `tool.def(factory: ToolDefFactory): void` — [ToolDefSpec](types-reference.md#tooldefspec), [ToolDefFactory](types-reference.md#tooldeffactory)
 - **Capability**: `tools` · **Execution**: pure in-VM registration
 
-Declares a script-implemented tool at chunk top level before `loop()`. Note that `tool.def` uses `params` for its JSON Schema, whereas `ToolSpec` / `llm.chat(..., { tools })` use `parameters`.
+Declares a script-implemented tool at chunk top level before `loop()`. Pass either a static `ToolDefSpec` or a `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()` with a single `agent.info()` call. Note that `tool.def` uses `params` for its JSON Schema, whereas `ToolSpec` / `llm.chat(..., { tools })` use `parameters`.
 
 ```ts
 // af-prelude-version: 2
@@ -822,7 +822,7 @@ function runCalculator(a: number, b: number): unknown {
 - **Signature**: `shell.run(command: string, opts?: ShellJobOpts): ExecResult` — [ShellJobOpts](types-reference.md#shelljobopts), [ExecResult](types-reference.md#execresult)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Runs a one-shot Linux command inside an isolated sandbox with the project tree mounted at `/workspace`, waiting for completion and applying eligible file write-backs. Non-zero `exit_code` and `timed_out` return `ExecResult`; launch, unknown environment, queue timeout, or OOM failures throw `Error`. `opts.timeout` is in seconds (default 60s, max 600s).
+Runs a one-shot Linux command inside an isolated sandbox with the project tree mounted at `/workspace`, waiting for completion and applying eligible file write-backs. Non-zero `exit_code` and `timed_out` return `ExecResult` with `ok: true` (transport success — always check `exit_code`, `timed_out`, and `conflicts`); launch, unknown environment, queue timeout, or OOM failures throw `Error`. `opts.timeout` is in seconds (default 60s, max 600s).
 
 ```ts
 // af-prelude-version: 2
@@ -836,7 +836,7 @@ function runTests(): ExecResult {
 - **Signature**: `shell.start(command: string, opts?: ShellJobOpts): SandboxJob` — [ShellJobOpts](types-reference.md#shelljobopts), [SandboxJob](types-reference.md#sandboxjob)
 - **Capability**: `shell.exec` · **Execution**: blocking
 
-Enqueues a background sandbox job (2h max timeout) and returns immediately with a `SandboxJob` handle (`ok`, `id`, `state`, `project`, `command`, `started_at`, ...). Completion delivers `{ type: "shell.result" }` to `session.inbox()` with `SandboxJob` in `msg.payload` (16 KiB `stdout`/`stderr` tail).
+Enqueues a background sandbox job (2h max timeout) and returns immediately with a `SandboxJob` handle (`ok: true` indicates RPC success, not job success — check `state`, `exit_code`, `timed_out`, `error`, and `conflicts`). Completion delivers `{ type: "shell.result" }` to `session.inbox()` with `SandboxJob` in `msg.payload` (16 KiB `stdout`/`stderr` tail).
 
 ```ts
 // af-prelude-version: 2

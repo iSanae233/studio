@@ -541,7 +541,7 @@ function runTurn(
       role: "assistant",
       content: text,
       tool_calls: calls,
-      thinking_blocks: reply.thinking_blocks,
+      thinking_blocks: reply.thinking_blocks ?? undefined,
     });
     for (let i = 0; i < calls.length; i++) {
       const call = calls[i];
@@ -665,7 +665,12 @@ function loop(): void {
 
     let sent = true;
     try {
-      sent = session.send(answer) !== false;
+      try {
+    session.send(answer);
+    sent = true;
+  } catch {
+    sent = false;
+  }
     } catch (_) {
       sent = false;
     }

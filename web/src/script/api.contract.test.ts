@@ -3,7 +3,7 @@ import type { SyntaxNode } from '@lezer/common'
 import { describe, expect, it } from 'vitest'
 import afDts from '../../../docs/ts/af.d.ts?raw'
 import { TS_TYPE_WORDS } from './analysis'
-import { preludeEntries } from './api'
+import { AF_DTS_METADATA, API_META, lookup, preludeEntries } from './api'
 
 const SUPPORT_HOOKS = new Set([
   'token_budget',
@@ -97,5 +97,20 @@ describe('af.d.ts contract', () => {
   it('recognizes every exported interface and type alias from docs/ts/af.d.ts in TS_TYPE_WORDS', () => {
     const missing = [...exportedTypes].filter((name) => !TS_TYPE_WORDS.has(name)).sort()
     expect(missing).toEqual([])
+  })
+
+  it('matches docs/ts/af.d.ts sha256, preserves overloads, and has no orphaned API_META keys', async () => {
+    const buf = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(afDts.replace(/\r\n?/g, '\n')))
+    const actualSha = Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('')
+    expect(AF_DTS_METADATA.sha256).toBe(actualSha)
+
+    const orphaned = Object.keys(API_META).filter((k) => !globalPaths.has(k))
+    expect(orphaned).toEqual([])
+
+    expect(lookup('os.date')?.overloads?.length).toBeGreaterThanOrEqual(5)
+    expect(lookup('tool.def')?.overloads?.length).toBeGreaterThanOrEqual(2)
+    expect(lookup('agent.config')?.signature).toBe('agent.config(): AgentConfig')
+    expect(lookup('session.send')?.returnType).toBe('void')
+    expect(lookup('shell.run')?.capability).toBe('shell.exec')
   })
 })
