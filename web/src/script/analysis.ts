@@ -123,6 +123,7 @@ export const TS_TYPE_WORDS: ReadonlySet<string> = new Set([
   'AgentInfo',
   'AgentMemoryInfo',
   'AgentMemoryStoreInfo',
+  'AgentShellInfo',
   'AgentSpawnResult',
   'AgentSummary',
   'AuthRef',

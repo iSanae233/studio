@@ -1848,6 +1848,35 @@ function storeNames(m: AgentMemoryInfo): string[] {
 }
 ```
 
+### `AgentShellInfo`
+
+通过 `agent.info().shell` 暴露的已解析 Shell 档案与运行时超时上限。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `provider` | `string` | 否 | Shell 档案提供方（`"sandbox"`）。 |
+| `environment` | `string` | 否 | 声明的沙箱环境名称。 |
+| `project` | `string` | 否 | 默认工作区项目名称（未设时为 `"workspace"`）。 |
+| `workdir` | `string` | 否 | 工作区内的默认工作目录。 |
+| `network` | `string` | 否 | 网络模式（`"none"` 或 `"public"`）。 |
+| `timeout` | `number` | 否 | 原始档案超时时长（纳秒，Go `time.Duration`；建议改用 `timeout_seconds`）。 |
+| `timeout_seconds` | `number` | 否 | 生效的默认命令超时秒数（档案 `timeout` 或 `runtime.sandbox.timeout`，受 `max_timeout_seconds` 上限约束）。 |
+| `max_timeout_seconds` | `number` | 否 | 同步命令最大超时秒数（`runtime.sandbox.max_timeout`）。 |
+| `background_max_timeout_seconds` | `number` | 否 | 后台作业最大超时秒数（`runtime.sandbox.background_max_timeout`）。 |
+| `ignore` | `string[]` | 否 | 工作区回写时忽略的路径列表。 |
+| `memory_bytes` | `number` | 否 | 档案内存上限（字节，`0` 表示沿用部署默认值）。 |
+| `cpu_limit` | `number` | 否 | 档案 CPU 核心数上限（`0` 表示沿用部署默认值）。 |
+| `labels` | `string[]` | 否 | 远程工作节点所需标签。 |
+| `packages` | `string[]` | 否 | 档案级 nixpkgs 软件包列表。 |
+| `env` | `Record<string, string>` | 否 | 档案环境变量。 |
+
+```ts
+// af-prelude-version: 2
+function shellMaxTimeout(info: AgentInfo): number {
+  return info.shell?.max_timeout_seconds ?? 600;
+}
+```
+
 ### `AgentInfo`
 
 由 [`agent.info`](ops-reference.md#agentinfo) 返回的有效身份与运行时能力描述。
@@ -1863,7 +1892,7 @@ function storeNames(m: AgentMemoryInfo): string[] {
 | `instructions_append` | `string` | 否 | 当按用户档案追加指令时出现，保存追加文本。 |
 | `history_budget` | `number` | 是 | 配置的历史记录 token 预算（默认 `6000`）。 |
 | `memory` | `AgentMemoryInfo` | 是 | `AgentMemoryInfo` 摘要（未配置时为 `{}`）。 |
-| `shell` | `Record<string, unknown> \| null` | 是 | 解析后的 shell 档案对象（含 `provider`、`environment`、`project`、`workdir`、`network`、以**纳秒**为单位的 `timeout`、`ignore`、`memory_bytes`、`cpu_limit`、`labels`、`packages`、`env`）或 `null`。 |
+| `shell` | `AgentShellInfo \| null` | 是 | 已解析的 [`AgentShellInfo`](types-reference.md#agentshellinfo)（含 `timeout_seconds`、`max_timeout_seconds`、`background_max_timeout_seconds` 等）或 `null`。 |
 | `ssh` | `Record<string, unknown> \| null` | 是 | 解析后的 SSH 档案对象（含 `host`、`user`、`password`、`key_file`、`workdir`、`env`、`allow_host_override`）或 `null`。 |
 | `skills` | `string[] \| null` | 是 | 配置的技能白名单（`string[]`）或 `null`。 |
 | `capabilities` | `string[] \| null` | 是 | 授予的能力名称列表（`string[]`）或 `null`。 |

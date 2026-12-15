@@ -1848,6 +1848,35 @@ function storeNames(m: AgentMemoryInfo): string[] {
 }
 ```
 
+### `AgentShellInfo`
+
+Resolved shell profile and runtime timeout bounds exposed as `agent.info().shell`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `provider` | `string` | No | Shell profile provider (`"sandbox"`). |
+| `environment` | `string` | No | Declared sandbox environment name. |
+| `project` | `string` | No | Default workspace project name (`"workspace"` when unset). |
+| `workdir` | `string` | No | Default working directory inside the workspace. |
+| `network` | `string` | No | Network mode (`"none"` or `"public"`). |
+| `timeout` | `number` | No | Raw profile timeout duration in nanoseconds (Go `time.Duration`; prefer `timeout_seconds`). |
+| `timeout_seconds` | `number` | No | Effective default command timeout in seconds (profile timeout or `runtime.sandbox.timeout`, capped by `max_timeout_seconds`). |
+| `max_timeout_seconds` | `number` | No | Maximum synchronous command timeout in seconds (`runtime.sandbox.max_timeout`). |
+| `background_max_timeout_seconds` | `number` | No | Maximum background job timeout in seconds (`runtime.sandbox.background_max_timeout`). |
+| `ignore` | `string[]` | No | Paths ignored during workspace write-back. |
+| `memory_bytes` | `number` | No | Profile memory cap in bytes (`0` = deployment default). |
+| `cpu_limit` | `number` | No | Profile CPU core cap (`0` = deployment default). |
+| `labels` | `string[]` | No | Required remote worker labels. |
+| `packages` | `string[]` | No | Profile-level nixpkgs attributes. |
+| `env` | `Record<string, string>` | No | Profile environment variables. |
+
+```ts
+// af-prelude-version: 2
+function shellMaxTimeout(info: AgentInfo): number {
+  return info.shell?.max_timeout_seconds ?? 600;
+}
+```
+
 ### `AgentInfo`
 
 Effective identity and runtime capabilities returned by [`agent.info`](ops-reference.md#agentinfo).
@@ -1863,7 +1892,7 @@ Effective identity and runtime capabilities returned by [`agent.info`](ops-refer
 | `instructions_append` | `string` | No | Present when a per-user profile appends extra instructions. |
 | `history_budget` | `number` | Yes | Configured history token budget (defaults to `6000`). |
 | `memory` | `AgentMemoryInfo` | Yes | `AgentMemoryInfo` summary (`{}` when unconfigured). |
-| `shell` | `Record<string, unknown> \| null` | Yes | Resolved shell profile map (`provider`, `environment`, `project`, `workdir`, `network`, `timeout` in **ns**, `ignore`, `memory_bytes`, `cpu_limit`, `labels`, `packages`, `env`) or `null`. |
+| `shell` | `AgentShellInfo \| null` | Yes | Resolved [`AgentShellInfo`](types-reference.md#agentshellinfo) (`timeout_seconds`, `max_timeout_seconds`, `background_max_timeout_seconds`, etc.) or `null`. |
 | `ssh` | `Record<string, unknown> \| null` | Yes | Resolved SSH profile map (`host`, `user`, `password`, `key_file`, `workdir`, `env`, `allow_host_override`) or `null`. |
 | `skills` | `string[] \| null` | Yes | Configured skill allow-list (`string[]`) or `null`. |
 | `capabilities` | `string[] \| null` | Yes | Granted capability names (`string[]`) or `null`. |
