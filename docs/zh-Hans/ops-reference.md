@@ -393,7 +393,7 @@ function delegateSubtask(prompt: string): string {
 ### `scheduler.every`
 
 - **签名**：`scheduler.every(intervalSeconds: number, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **能力要求**：无 · **执行方式**：阻塞
+- **能力要求**：`scheduler` · **执行方式**：阻塞
 
 注册一个会话级周期定时器（`>= 0.1` 秒），每次触发都会向 `session.inbox()` 投递 `{ type: "timer" }` 消息。`opts` 预留未使用。
 
@@ -408,7 +408,7 @@ function startHeartbeat(): string {
 ### `scheduler.after`
 
 - **签名**：`scheduler.after(delaySeconds: number, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **能力要求**：无 · **执行方式**：阻塞
+- **能力要求**：`scheduler` · **执行方式**：阻塞
 
 注册一个一次性延时定时器（`>= 0` 秒），到期时投递一条 `{ type: "timer" }` 消息。`opts` 预留未使用。
 
@@ -423,7 +423,7 @@ function scheduleReminder(): string {
 ### `scheduler.cron`
 
 - **签名**：`scheduler.cron(expr: string, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **能力要求**：无 · **执行方式**：阻塞
+- **能力要求**：`scheduler` · **执行方式**：阻塞
 
 注册受支持的 cron 子集定时器：`*/N * * * *`（每 N 分钟）或固定 `M H * * *`。`opts` 预留未使用。
 
@@ -438,7 +438,7 @@ function scheduleDaily(): string {
 ### `scheduler.cancel`
 
 - **签名**：`scheduler.cancel(timer_id: string): boolean`
-- **能力要求**：无 · **执行方式**：阻塞
+- **能力要求**：`scheduler` · **执行方式**：阻塞
 
 按 ID 取消已注册的定时器。定时器在热重载后仍然存活，因此在重新注册前应先取消保存在 `session.state` 中的旧定时器 ID。
 
@@ -789,7 +789,7 @@ tool.def({
 
 ### `tool.use`
 
-在脚本顶层注册单个标准工具、工具组或预设。仍受技能和运行时能力限制。需要支持标准工具库的运行时。
+在顶层注册单个[标准工具、工具组或预设](standard-tools.md)。此处使用点号 ID，在 `skills` 和 `tools.run` 中使用模型名称。需要兼容的运行时、`tools` 及底层能力。
 
 ```ts
 tool.use("files", { only: ["list", "read", "grep"] });
@@ -797,7 +797,7 @@ tool.use("files", { only: ["list", "read", "grep"] });
 
 ### `tool.builtin`
 
-创建独立且可编辑的定义。需要显式注册。固定参数对模型隐藏，并由处理程序强制执行。
+为单个工具创建独立定义。[自定义后](standard-tools.md#customize-a-definition)用 `tool.def` 注册。固定参数对模型隐藏，并由处理器强制执行。
 
 ```ts
 const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
@@ -1473,7 +1473,7 @@ function snapshotRelease(project: string): string {
 
 ```ts
 // af-prelude-version: 2
-function restoreMain(project: string): FileEntry[] {
+function inspectMain(project: string): FileEntry[] {
   return files.checkout(project, "main").manifest.files;
 }
 ```

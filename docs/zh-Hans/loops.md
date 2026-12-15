@@ -313,15 +313,15 @@ files.scratch.list();
 | `shell.exec` | `shell.*` |
 | `net.ssh` | `ssh.*` |
 | `files` | `files.*` |
+| `scheduler` | `scheduler.*` |
 | `session.state` | `session.state.*` |
 | `users` | `user.current`、`user.usage`、`user.has_credential`、`user.get`、`user.list` |
 | `channel.push` | `session.push`、`session.push_user` |
 
-智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` 必须显式声明。
+智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`agent.request` 和 `agent.spawn` 必须显式声明。
 
 不受此表门控的：
 
-- `scheduler.*` —— 计时器是引擎投递的消息，不是权限；
 - `runtime.triggers()` —— 只读的部署数据；
 - `credential.get(name)` —— 不受门控，但按智能体白名单（`credentials: [...]`）；每次访问都记日志并计数。
 
@@ -478,7 +478,7 @@ tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 ```
 
-在 TypeScript/JS 顶层、`loop()` 之前声明一个模型可见的工具：
+要向模型提供现有操作，请用 `tool.use` 选择[标准工具、组或预设](standard-tools.md)。自定义工具请在 `loop()` 前的顶层用 `tool.def` 声明。
 
 ```ts
 tool.def({
@@ -497,7 +497,9 @@ tool.def({
 
 声明的工具会并入 `tools.list()`，并由 `tools.run` 分派；抛错的处理器返回 `{ ok: false, tool, error }`，而不是把循环搞死（返回 `null`/`undefined` 时返回 `{ ok: true, tool }`）。可见性和 Go 注册的工具完全一样，跟随智能体的 `skills` 和 `tools.policy.default` —— 被隐藏的声明工具既不列出也不可分派。Go 策略（`forbidden`、`needs_confirm`）管不到循环自己声明的处理器。
 
-如果某个工具（Go 的，或通过覆盖声明的）带 `needs_confirm: true`，运行时会拦下调用，创建一条绑定会话、工作区、合资格审批人、动作修订版本、参数与目标地址的单次审批记录，并暂停等待已验证确认（渠道 `[ref:<id>]` / `confirm.decision` 或 Studio 内联脱敏审批卡片）。脚本输入不能伪造或传入 `confirmed: true`；`opts.idempotency_key` 会在运行时存储中持久化写入意图，从而在重试时重播已完成结果，并在中断导致结果不确定时故障关闭（提示等待上限为十分钟）。
+标准工具 `files_delete` 始终请求审批。为其他标准工具要求确认会将其隐藏。
+
+如果原生工具带 `needs_confirm: true`，运行时会拦下调用，创建一条绑定会话、工作区、合资格审批人、动作修订版本、参数与目标地址的单次审批记录，并暂停等待已验证确认（渠道 `[ref:<id>]` / `confirm.decision` 或 Studio 内联脱敏审批卡片）。脚本输入不能伪造或传入 `confirmed: true`；`opts.idempotency_key` 会在运行时存储中持久化写入意图，从而在重试时重播已完成结果，并在中断导致结果不确定时故障关闭（提示等待上限为十分钟）。
 
 ### 6.8 `shell`
 
@@ -859,7 +861,7 @@ const res = shell.run("wc -l inbox/1.md", { project: "notes" });
 session.send(`saved ${tree.entries.length} files (${snap.commit.id}): ${res.stdout.trim()}`);
 ```
 
-使用 `files.checkout("notes", "main")` 可以按引用或提交 ID 恢复项目树。
+`files.checkout("notes", "main")` 返回快照清单，工作树保持不变。要恢复单个文件，请把快照中的文件句柄传给 [`files.put`](ops-reference.md#filesput)。
 
 ### 7.10 带存储凭据的 HTTP
 
@@ -1015,7 +1017,7 @@ const reply = llm.chat(messages, { model: info.model });
 - **作用域由引擎侧强制执行。** `store.scopes` 和 `user.get/list` 仅限维护；渠道轮次会被拒绝。
 - **`os` 不是完整的 Node `os` 库。** 只有 `os.env`、`os.time` 和 `os.date`，全部 UTC。没有 `require`、`fs`、`process`、`fetch`、`setTimeout`，也没有套接字库。
 - **过桥的值都做 JSON 编码。** 空数组 `[]` 和空对象 `{}` 保留各自的 JSON 类型，而函数、symbol 和循环引用对象过不了桥。
-- **能力是被强制执行的，不是建议。** 被收回的操作会抛出点名能力的拒绝；`files`、`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` 要显式声明。
+- **能力是被强制执行的，不是建议。** 被收回的操作会抛出点名能力的拒绝；`files`、`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`session.state`、`scheduler`、`channel.push`、`agent.request` 和 `agent.spawn` 要显式声明。
 - **钩子。** 引擎只直接分发 `safety.script_filters`、`safety.ingress`、`safety.egress` 和 `gateway.route`；会话 VM 里其他一切都是全局约定，由 prelude 或你的循环按名字调用（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
 - **`scheduler.cron` 是个子集。** 日/月/星期的排期请用 `every`/`after` 或引擎触发器。
 - **`http.request` 在拨号器里拒绝私有目的地**（包括重定向跳转），除非由 `net` ACL 规则（`net:` / `profiles.net`）放行。
@@ -1040,7 +1042,7 @@ const reply = llm.chat(messages, { model: info.model });
 | `agent.reply` / `agent.list` | — | 是 | 请求归属 / 按联系范围 |
 | `agent.request` | `agent.request` | 是 | 秒 |
 | `agent.spawn` | `agent.spawn` | 是 | 派生模板 |
-| `scheduler.*` | — | 是 | 会话计时器 |
+| `scheduler.*` | `scheduler` | 是 | 会话计时器 |
 | `llm.chat` / `stream` / `forward` / `decide` / `embed` / `rerank` | `llm.chat` | 是 | 计量/预算 |
 | `openai.request` | `llm.chat` | 内联 | 原始 OpenAI 渠道载荷 |
 | `memory.*` / `store.*` | `memory` | 是 | 带范围 |

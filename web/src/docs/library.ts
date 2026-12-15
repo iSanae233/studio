@@ -74,13 +74,14 @@ const MANIFEST: DocPage[] = [
   { slug: 'architecture', file: 'architecture.md', title: 'Architecture & deployment', titleKey: 'docs.page.architecture', sectionKey: 'docs.sectionStartHere', order: 2 },
   { slug: 'multi-region', file: 'multi-region.md', title: 'Multi-region', titleKey: 'docs.page.multiRegion', sectionKey: 'docs.sectionStartHere', order: 3 },
   { slug: 'loops', file: 'loops.md', title: 'Script loops', titleKey: 'docs.page.loops', sectionKey: 'docs.sectionBuild', order: 4 },
-  { slug: 'memory', file: 'memory.md', title: 'Memory', titleKey: 'docs.page.memory', sectionKey: 'docs.sectionBuild', order: 5 },
-  { slug: 'extending', file: 'extending.md', title: 'Extending', titleKey: 'docs.page.extending', sectionKey: 'docs.sectionBuild', order: 6 },
-  { slug: 'configuration', file: 'configuration.md', title: 'Configuration', titleKey: 'docs.page.configuration', sectionKey: 'docs.sectionReference', order: 7 },
-  { slug: 'loops-reference', file: 'loops-reference.md', title: 'Loop API reference', titleKey: 'docs.page.loopsReference', sectionKey: 'docs.sectionReference', order: 8 },
-  { slug: 'ops-reference', file: 'ops-reference.md', title: 'Ops reference & examples', titleKey: 'docs.page.opsReference', sectionKey: 'docs.sectionReference', order: 9 },
-  { slug: 'types-reference', file: 'types-reference.md', title: 'Types reference & examples', titleKey: 'docs.page.typesReference', sectionKey: 'docs.sectionReference', order: 10 },
-  { slug: 'openai-api', file: 'openai-api.md', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi', sectionKey: 'docs.sectionReference', order: 11 },
+  { slug: 'standard-tools', file: 'standard-tools.md', title: 'Standard tools', titleKey: 'docs.page.standardTools', sectionKey: 'docs.sectionBuild', order: 5 },
+  { slug: 'memory', file: 'memory.md', title: 'Memory', titleKey: 'docs.page.memory', sectionKey: 'docs.sectionBuild', order: 6 },
+  { slug: 'extending', file: 'extending.md', title: 'Extending', titleKey: 'docs.page.extending', sectionKey: 'docs.sectionBuild', order: 7 },
+  { slug: 'configuration', file: 'configuration.md', title: 'Configuration', titleKey: 'docs.page.configuration', sectionKey: 'docs.sectionReference', order: 8 },
+  { slug: 'loops-reference', file: 'loops-reference.md', title: 'Loop API reference', titleKey: 'docs.page.loopsReference', sectionKey: 'docs.sectionReference', order: 9 },
+  { slug: 'ops-reference', file: 'ops-reference.md', title: 'Ops reference & examples', titleKey: 'docs.page.opsReference', sectionKey: 'docs.sectionReference', order: 10 },
+  { slug: 'types-reference', file: 'types-reference.md', title: 'Types reference & examples', titleKey: 'docs.page.typesReference', sectionKey: 'docs.sectionReference', order: 11 },
+  { slug: 'openai-api', file: 'openai-api.md', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi', sectionKey: 'docs.sectionReference', order: 12 },
 ]
 
 /** The sidebar groups in order, as catalogue keys. */
@@ -90,6 +91,7 @@ export const DOC_SECTIONS = ['docs.sectionStartHere', 'docs.sectionBuild', 'docs
 export const DOC_ASSETS: DocAsset[] = [
   { path: 'openapi/users.yaml', titleKey: 'docs.assetUserApi', language: 'yaml' },
   { path: 'ts/af.d.ts', titleKey: 'docs.assetScriptTypes', language: 'typescript' },
+  { path: 'ts/standard_tools.d.ts', titleKey: 'docs.assetStandardTools', language: 'typescript' },
 ]
 
 const available = MANIFEST.filter((p) => typeof pages[ROOT + p.file] === 'string' && pages[ROOT + p.file] !== '')
@@ -330,7 +332,7 @@ export function docHeadings(source: string): DocHeading[] {
     if (fenced) continue
     const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
     if (m) {
-      const text = m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, '')
+      const text = m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '')
       out.push({ level: m[1].length, text, id: headingID(text) })
     }
   }

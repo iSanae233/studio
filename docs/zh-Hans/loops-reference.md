@@ -248,7 +248,7 @@ credential.get(name) -> { ok, name, value }           // 仅限允许列表中�
 
 `router.state` 是路由处理器自己的持久键值存储 —— 处理器把不能忘的东西放在这儿，比如某个聊天上次被路由到哪个智能体。它住在运行时存储里，所以每个实例读到同一个值，重启或故障转移也不会丢：`router.state.get(key)`（键从未设置时为 null/undefined）、`router.state.set(key, value, { ttl_seconds: n })`、`router.state.delete(key)` 和 `router.state.list(prefix)`。值是任何可 JSON 编码的 JS 值，上限 64 KiB；键可含字母、数字和 `. _ - :`（128 个字符）。键在最后一次写入后保留 30 天，除非处理器要求别的存活期（`ttl_seconds: 0` 表示保留到被删除），这正是处理器以高基数值为键时存储不至于膨胀的原因。该命名空间只在路由器的状态里定义，所以智能体循环够不到它 —— 而且它是「一致性」而非「串行化」：两个实例可能对同一个键交错读写，而投递本身由会话租约串行化。
 
-#### `scheduler` —— 不受能力门控
+#### `scheduler` —— 会话定时器
 
 ```ts
 scheduler.every(interval) -> { id }      // 单位为秒
@@ -259,7 +259,7 @@ scheduler.cancel(timer_id)
 
 计时器会把 `Message{ type: "timer" }` 放进所属会话的收件箱 —— 带上 `msg.payload.timer_id`，这样一个会话就能分辨自己的多个计时器。它们从不在计时器 goroutine 里调用脚本，所以每个会话 VM 始终保持单线程。`scheduler.cron` 只支持 5 字段 cron 的**子集**：`*/N * * * *`（每 N 分钟）和 `30 9 * * *` 这类固定分/时形式；日、月、星期字段必须是 `*`，`*/N` 分钟也不能和固定小时搭配（步长没法锚定到某个小时，所以会被悄悄丢掉）。其他写法一律拒绝而不是重新解释 —— 更复杂的排期请用 `every`/`after`（或自我重排）。
 
-**没有 `scheduler` 能力** —— 这些操作在 actor 自己的分发里处理，从不经过能力门控，所以任何循环都能注册计时器，无论它声明了什么。门控只管通过处理器映射能到达的操作（`llm.*`、`memory`/`store.*`、`tools.*`、`shell.*`、`http.request`、`search.*`、`browser.*`、`files.*`、`mail.*`、`agent.*` 的地址）；计时器是引擎投递的消息，不是一项权限。在 YAML 里声明的部署级排期（`every:`/`cron:` 触发器）则属于引擎基础设施 —— 由引擎触发，不涉及任何能力，以 `Message{ type: "cron" }` 投递，所以循环不必自己跑一个计时循环才能被排期。循环需要自己判断时钟时，用 `os.time()`/`os.date()`（UTC）。当配置了 `runtime.persistence`（或 `topology: regional`）时，计时器持久化在 `scheduled_timers` SQL 表中，可熬过进程重启与空闲卸载；否则仅存于内存中。
+会话定时器需要显式声明 `scheduler`，默认能力集不包含它。向模型提供[定时器工具组](standard-tools.md#scheduler)还需 `tools`。部署级触发器单独配置。
 
 #### `memory` 与 `store` —— 能力：`memory`
 
@@ -308,11 +308,11 @@ tool.def({
 
 **工具循环是循环自己的事。** 引擎只在被要求时执行工具并返回结果，不驱动对话。用 `tools` 调 `llm.chat`、把返回的东西通过 `tools.run` 跑一遍、把它们作为 `role: "tool"` 轮次发回去再问一次 —— 这都是代码块的工作，包括*第二*轮，而这正是最容易忘的：看到第一个结果后还要再要工具调用的模型，只有代码块再检查一次 `reply.tool_calls` 才能拿到它。循环持久化什么也是同理：工具调用及其结果是下一轮该看到的历史，只存助手文本的代码块，会让模型在后续对话里引用一个已经不存在的工具结果。
 
-`tool.def` 在 TypeScript/JS 里声明模型可见的工具 —— 这是替代手工拼装额外工具定义的标准做法。声明的工具会并入 `tools.list`（与 Go 工具同样的 `{ type: "function", function: {...} }` 形状，所以会原样流进 `llm.chat`），`tools.run` 分派给 JS 处理器。处理器在循环 VM 上同步执行，自身可以调用任何操作（`llm.chat`、`memory.*` 等）。声明的名字会在列表和执行两处覆盖同名 Go 工具（覆盖发生在 `skills` 过滤之后，所以此智能体看不到的工具不会压制它指向的 Go 工具）。处理器抛错会以 `{ ok: false, tool, error }` 返回，而不是杀掉循环（返回 `null`/`undefined` 时返回 `{ ok: true, tool }`）。声明的工具是循环自己的代码：Go 的工具策略（`forbidden`、`needs_confirm`、`permission: forbidden`）仍然管不到它们。请在代码块顶层、`loop()` 之前声明。
+**自定义处理器。** 在 `loop()` 之前声明 `tool.def`。可见的自定义定义优先于同名原生工具。处理器在 VM 中同步运行，可以调用获准的宿主操作。抛出异常时返回 `{ ok: false, tool, error }`，返回 `null` 或 `undefined` 时得到 `{ ok: true, tool }`。
 
-**可见性**：声明的工具按治理 Go 工具的同一条规则被 `skills` 和 `tools.policy.default` 过滤 —— `skills` 点名了就列出，`skills` 非空但没点名就隐藏，`skills` 为空则完全按 `default` 处理。正因如此，一个共享循环目录才能承载只给部分智能体用的工具。对 `default: none` 且没有 `skills` 的部署来说这是行为变化：声明的工具过去无条件列出，现在不是了。`tools.run` 遵循同一规则 —— 智能体看不到的声明名字会落到 Go 路径并以不可用拒绝，与看不见的已注册工具完全一样。已注册工具本来就总在执行时分派处校验，而 `tools.run` 正是模型可见、幻觉或注入的工具调用会走的路径，所以两者一致。想调自己处理器的循环，直接调那个函数即可。
+**可见性。** 在 `skills` 中使用模型看到的名称。非空列表只选择列出的名称，否则使用 `tools.policy.default`。分派前请检查 `tools.list()`。[标准工具](standard-tools.md)还会检查能力和禁用名单。请避免与原生工具重名，运行时会隐藏冲突的标准定义。
 
-**覆盖已声明工具的文字**：`tools.policy.overrides` 可以点名一个已声明的工具，把面向模型的文字从代码块移到配置里 —— 描述（字面值，或来自 `prompts` 注册表的 `{prompt: <key>}`）和 `params.<param>.description`。没有覆盖点名时，传给 `tool.def` 的规格仍是后备，而覆盖永远不改动声明 schema 的类型或 `required`。解析发生在构建 `tools.list()` 的时候，所以重新加载的 `file:` 提示词在下次调用就生效，无需重启。覆盖从不增删列表项：可见性只来自 `skills` 和策略默认值。已声明但被隐藏的工具仍算已声明，所以点名它的覆盖不会被报成「什么也没点到」。
+**策略。** `tools.policy.overrides` 可以在列出工具时替换工具描述或参数描述，也可引用提示词键。参数结构和必填字段保持不变。原生审批规则不会自动包裹任意 JavaScript 处理器。标准工具 `files_delete` 会请求审批。为其他标准工具设置 `needs_confirm: true` 会将其隐藏。
 
 #### `shell` —— 能力：`shell.exec`
 
@@ -358,7 +358,7 @@ ignore: ["node_modules/", "dist/"]
 
 **后台作业。** `shell.start` 把同样的作业排队后立即返回，时限更长（`runtime.sandbox.background_max_timeout`）。结果以 `type: "shell.result"` 的消息到达会话收件箱，作业在 `msg.payload` 里（`state` 为 `finished`、`failed` 或 `cancelled`；`stdout` 和 `stderr` 是最后 16 KiB）。结果轮次以启动作业的用户身份运行。`shell.status` 可以在作业运行时（从任何实例）读取，`shell.cancel` 在运行它的实例上停止它。实例死掉的作业会报为 `failed`，不会重跑。会话结束时，它的后台作业会被取消。
 
-希望把本地 Shell 或文件操作暴露给模型的循环，会在 `shell.exec` 与 `files` 能力下用 `tool.def(...)` 显式封装 `shell.*` 和 `files.*`（引擎不再隐式注入 Go 内置 Shell/文件工具）。
+如需向模型提供操作，请注册[标准工具](standard-tools.md)，例如 `tool.use("shell.exec")` 或 `tool.use("files.read")`。两者都需要 `tools` 和相应的 `shell.exec` 或 `files` 能力。自定义行为可用 `tool.def`。
 
 #### `ssh` —— 能力：`net.ssh`
 
@@ -372,7 +372,7 @@ ssh.close(id)                -> true
 
 **远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置（覆盖 `host` 需要绑定的 SSH 方案开启 `allow_host_override: true`）；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
 
-希望把 SSH、网页搜索、浏览器自动化或 HTTP 抓取暴露给模型的循环，可通过 `tool.def(...)` 显式封装 `ssh.*`、`search.*`（`net.search`）、`browser.*`（`net.browser`）或 `http.request`（`net.http`），或配置声明式的 `tools.http` / `mcp` 工具。统一 `net` ACL 在建连/导航阶段同时约束 HTTP、Playwright `browser.*`、沙箱 Shell 出网与 SSH。
+网页搜索与阅读可用[研究预设](standard-tools.md#presetresearch)。SSH 和 HTTP 可通过 `tool.def` 封装 `ssh.*` 或 `http.request`，也可配置适用的 HTTP 或 MCP 工具。网络访问仍受 `net` 策略限制。
 
 #### `search` —— 能力：`net.search`
 

@@ -39,6 +39,8 @@
   "docs.page.architecture": "架构与部署",
   "docs.page.multiRegion": "多区域",
   "docs.page.loops": "脚本循环",
+  "docs.page.standardTools": "标准工具",
+  "docs.assetStandardTools": "标准工具包类型",
   "docs.page.memory": "记忆",
   "docs.page.extending": "扩展",
   "docs.page.configuration": "配置",

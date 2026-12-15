@@ -5,6 +5,11 @@ import type { DocHeading } from '@/docs/library'
 import { SearchBox, cx } from '@/components/ui'
 import { t } from '@/i18n'
 
+function matchesHeading(text: string, query: string) {
+  const title = text.toLowerCase()
+  return title.includes(query) || title.replaceAll('.', '_').includes(query)
+}
+
 export function Outline({ outline, active, onPick }: { outline: DocHeading[]; active: number; onPick: (index: number) => void }) {
   const list = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
@@ -23,7 +28,7 @@ export function Outline({ outline, active, onPick }: { outline: DocHeading[]; ac
     const indexed = outline.map((h, i) => ({ h, i }))
     const q = filter.trim().toLowerCase()
     if (!showFilter || q === '') return indexed
-    return indexed.filter(({ h }) => h.text.toLowerCase().includes(q))
+    return indexed.filter(({ h }) => matchesHeading(h.text, q))
   }, [outline, filter, showFilter])
 
   if (outline.length === 0) return null
@@ -74,7 +79,7 @@ export function InlineOutline({ outline, active, onPick }: { outline: DocHeading
     const indexed = outline.map((h, i) => ({ h, i }))
     const q = filter.trim().toLowerCase()
     if (!showFilter || q === '') return indexed
-    return indexed.filter(({ h }) => h.text.toLowerCase().includes(q))
+    return indexed.filter(({ h }) => matchesHeading(h.text, q))
   }, [outline, filter, showFilter])
 
   if (outline.length === 0) return null

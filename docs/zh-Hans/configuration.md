@@ -1041,13 +1041,13 @@ agents:
       workflow: release-train
 ```
 
-**能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`channel.push`、`agent.request` 和 `agent.spawn` *不是*默认值，必须显式声明。
+**能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`agent.request` 和 `agent.spawn` *不是*默认值，必须显式声明。
 
-**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*` 与 `openai.request`，`memory` → `memory.*` 与 `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request`/`http.get`/`http.post`（在虚拟单元模式下含 `os.env`，标准智能体下 `os.env` 由 `os.env` 能力门控），`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
+**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*` 与 `openai.request`，`memory` → `memory.*` 与 `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request`/`http.get`/`http.post`（在虚拟单元模式下含 `os.env`，标准智能体下 `os.env` 由 `os.env` 能力门控），`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`scheduler` → `scheduler.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
 
 **清晰区分循环、工具与记忆命名。** 各类对象使用互不混淆的写法：
 
-- **工具**只来自显式代码或配置：脚本用 `tool.def(...)` 声明的工具、`tools.http` 与 `mcp:<server>/<tool>`（不再隐式注入 Go 内置工具）；
+- **工具**需显式注册。可用 `tool.use` 选择[标准工具](standard-tools.md)，用 `tool.def` 定义自定义处理器，或配置 `tools.http` 和 `mcp:<server>/<tool>`。在 `skills` 中使用 `files_read` 等模型名称。
 - **循环与插件**是 `plugin:<name>` 或 `package:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`（路径绝不以 `plugin:` 开头）；
 - **记忆提供商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 键本身已经说明类型；
 - **内置记忆方案**是 `conversational`，该名字为保留字：`profiles.memory` 中同名条目是启动错误。

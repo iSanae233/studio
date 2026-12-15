@@ -12,8 +12,8 @@ try {
   writeFileSync(join(temp, 'af.d.ts'), types)
   const files = []
   for (const lang of ['', 'zh-Hans']) {
-    for (const guide of ['ops', 'types']) {
-      const text = readFileSync(join(docs, lang, guide + '-reference.md'), 'utf8')
+    for (const guide of ['ops-reference', 'types-reference', 'standard-tools']) {
+      const text = readFileSync(join(docs, lang, guide + '.md'), 'utf8')
       const lines = ["import type { " + exports.join(',') + " } from './af'"]
       for (const match of text.matchAll(/^```(?:ts|typescript)\r?\n([\s\S]*?)^```/gm)) {
         const line = text.slice(0, match.index).split('\n').length

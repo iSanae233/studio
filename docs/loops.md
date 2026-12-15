@@ -388,17 +388,17 @@ into an undefined-property error.
 | `shell.exec` | `shell.*` |
 | `net.ssh` | `ssh.*` |
 | `files` | `files.*` |
+| `scheduler` | `scheduler.*` |
 | `session.state` | `session.state.*` |
 | `users` | `user.current`, `user.usage`, `user.has_credential`, `user.get`, `user.list` |
 | `channel.push` | `session.push`, `session.push_user` |
 
 Defaults when an agent omits `capabilities`: `llm.chat`, `memory`, `tools`,
 `agent.send`, `net.http`, `users`. Declare `net.search`, `net.browser`, `net.mail`, `shell.exec`,
-`net.ssh`, `files`, `session.state`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
+`net.ssh`, `files`, `session.state`, `scheduler`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
 
 Not gated by this table:
 
-- `scheduler.*` — timers are messages the engine delivers, not authority;
 - `runtime.triggers()` — read-only deployment data;
 - `credential.get(name)` — ungated but allow-listed per agent
   (`credentials: [...]`); every access is logged and counted.
@@ -597,7 +597,7 @@ tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
 ```
 
-Declare a model-visible tool in TypeScript/JS at top level, before `loop()`:
+To expose an existing operation, choose a [standard tool, group or preset](standard-tools.md) with `tool.use`. For a custom tool, declare `tool.def` at the top level before `loop()`.
 
 ```ts
 tool.def({
@@ -621,7 +621,9 @@ Go-registered tools do — a hidden declared tool is not listed and not
 dispatchable. The Go policy (`forbidden`, `needs_confirm`) does not gate the
 loop's own declared handlers.
 
-If a tool (Go or declared through an override) has `needs_confirm: true`, the
+The standard `files_delete` handler always requests approval. Requiring confirmation for another standard tool hides it.
+
+If a native tool has `needs_confirm: true`, the
 runtime intercepts the call, mints a single-use approval record bound to the
 session, workspace, eligible approver, action revision, arguments, and target
 destination, and pauses for verified confirmation (channel `[ref:<id>]` /
@@ -1022,7 +1024,7 @@ const res = shell.run("wc -l inbox/1.md", { project: "notes" });
 session.send(`saved ${tree.entries.length} files (${snap.commit.id}): ${res.stdout.trim()}`);
 ```
 
-Use `files.checkout("notes", "main")` to restore a tree to a ref or commit ID.
+`files.checkout("notes", "main")` returns the snapshot manifest and leaves the working tree unchanged. To restore one file, pass its snapshot handle to [`files.put`](ops-reference.md#filesput).
 
 ### 7.10 HTTP with a stored credential
 
@@ -1222,7 +1224,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
   cyclic objects cannot cross the bridge.
 - **Capabilities are enforced, not advisory.** A withheld op throws a refusal
   naming the capability; declare `files`, `net.search`, `net.browser`, `net.mail`, `shell.exec`, `net.ssh`,
-  `session.state`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
+  `session.state`, `scheduler`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
 - **Hooks.** The engine dispatches only `safety.script_filters`,
   `safety.ingress`, `safety.egress`, and `gateway.route` directly; everything
   else inside a session VM is a global convention called by the prelude or your
@@ -1252,7 +1254,7 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `agent.reply` / `agent.list` | — | yes | request ownership / contact-scoped |
 | `agent.request` | `agent.request` | yes | seconds |
 | `agent.spawn` | `agent.spawn` | yes | spawn template |
-| `scheduler.*` | — | yes | session timers |
+| `scheduler.*` | `scheduler` | yes | session timers |
 | `llm.chat` / `stream` / `forward` / `decide` / `embed` / `rerank` | `llm.chat` | yes | metered/budgeted |
 | `openai.request` | `llm.chat` | inline | raw OpenAI channel payload |
 | `memory.*` / `store.*` | `memory` | yes | scoped |

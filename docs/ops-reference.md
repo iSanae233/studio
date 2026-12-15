@@ -393,7 +393,7 @@ function delegateSubtask(prompt: string): string {
 ### `scheduler.every`
 
 - **Signature**: `scheduler.every(intervalSeconds: number, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **Capability**: none · **Execution**: blocking
+- **Capability**: `scheduler` · **Execution**: blocking
 
 Registers a repeating session-scoped timer (`>= 0.1` seconds) that delivers `{ type: "timer" }` messages to `session.inbox()`. `opts` is reserved/unused.
 
@@ -408,7 +408,7 @@ function startHeartbeat(): string {
 ### `scheduler.after`
 
 - **Signature**: `scheduler.after(delaySeconds: number, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **Capability**: none · **Execution**: blocking
+- **Capability**: `scheduler` · **Execution**: blocking
 
 Schedules a one-shot timer (`>= 0` seconds) that delivers a `{ type: "timer" }` message once. `opts` is reserved/unused.
 
@@ -423,7 +423,7 @@ function scheduleReminder(): string {
 ### `scheduler.cron`
 
 - **Signature**: `scheduler.cron(expr: string, opts?: Record<string, unknown>): SchedulerTimerRef` — [SchedulerTimerRef](types-reference.md#schedulertimerref)
-- **Capability**: none · **Execution**: blocking
+- **Capability**: `scheduler` · **Execution**: blocking
 
 Schedules a cron timer supporting `*/N * * * *` (every N minutes) or fixed `M H * * *`. `opts` is reserved/unused.
 
@@ -438,7 +438,7 @@ function scheduleDaily(): string {
 ### `scheduler.cancel`
 
 - **Signature**: `scheduler.cancel(timer_id: string): boolean`
-- **Capability**: none · **Execution**: blocking
+- **Capability**: `scheduler` · **Execution**: blocking
 
 Cancels a previously registered timer by ID. Timers survive hot reload, so cancel stale timer IDs stored in `session.state` before re-registering.
 
@@ -789,7 +789,7 @@ tool.def({
 
 ### `tool.use`
 
-Register an individual standard tool, a group or a preset at chunk scope. Skills and runtime capabilities still apply. Use a runtime with the standard tool library.
+Register one [standard tool, group or preset](standard-tools.md) at the top level. Use the dotted ID here and the model name in `skills` and `tools.run`. Requires a compatible runtime, `tools` and the underlying capability.
 
 ```ts
 tool.use("files", { only: ["list", "read", "grep"] });
@@ -797,7 +797,7 @@ tool.use("files", { only: ["list", "read", "grep"] });
 
 ### `tool.builtin`
 
-Create an independent editable definition. Registration is explicit. Fixed arguments are hidden from the model and enforced by the handler.
+Create a fresh definition for one tool. [Customize it](standard-tools.md#customize-a-definition), then register with `tool.def`. Fixed arguments are hidden from the model and enforced by the handler.
 
 ```ts
 const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
@@ -1473,7 +1473,7 @@ Read-only resolution of a ref or commit ID to a `FileManifest` (`{ commit, files
 
 ```ts
 // af-prelude-version: 2
-function restoreMain(project: string): FileEntry[] {
+function inspectMain(project: string): FileEntry[] {
   return files.checkout(project, "main").manifest.files;
 }
 ```

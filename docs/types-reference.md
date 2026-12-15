@@ -597,7 +597,7 @@ const group: StandardToolGroup = "preset.coding";
 
 ### `StandardToolOptions`
 
-Registration settings. Only and exclude apply to groups or presets. Use JSON values.
+Use JSON values. See [selection rules and examples](standard-tools.md#options).
 
 | Field | Meaning |
 |---|---|
@@ -2822,7 +2822,7 @@ Complete Prelude v2 global namespace surface injected into agent loop VMs.
 | `store` | `{ put, get, query, delete, scopes }` | Yes | Raw key-value/vector store ops (see [store](ops-reference.md#store)). |
 | `user` | `{ current, usage, has_credential, get, list }` | Yes | User profile, usage, and credential checks (see [user](ops-reference.md#user)). |
 | `memory` | `{ write, recall, turns }` | Yes | Routed `memory.write`, `memory.recall`, and `memory.turns` (see [memory](ops-reference.md#memory)). |
-| `tool` | `{ def }` | Yes | `tool.def` in-VM tool declaration (see [tools](ops-reference.md#tooldef)). |
+| `tool` | `{ use, builtin, def }` | Yes | Register [standard tools](standard-tools.md) or declare [custom handlers](ops-reference.md#tooldef). |
 | `tools` | `{ list, run }` | Yes | `tools.list` / `tools.run` (see [tools](ops-reference.md#toolslist)). |
 | `shell` | `{ run, start, status, cancel, packages }` | Yes | One-shot & background sandbox jobs and Nix packages (see [shell](ops-reference.md#shell)). |
 | `ssh` | `{ spawn, exec, read, write, close }` | Yes | Persistent remote SSH handles (see [ssh](ops-reference.md#ssh)). |

@@ -597,7 +597,7 @@ const group: StandardToolGroup = "preset.coding";
 
 ### `StandardToolOptions`
 
-注册选项。only 和 exclude 用于组或预设。请使用 JSON 值。
+请使用 JSON 值。参阅[筛选规则与示例](standard-tools.md#options)。
 
 | 字段 | 含义 |
 |---|---|
@@ -2822,7 +2822,7 @@ function useRouterGlobals(g: RouterGlobals): void {
 | `store` | `{ put, get, query, delete, scopes }` | 是 | 底层键值与向量存储操作（见 [store](ops-reference.md#store)）。 |
 | `user` | `{ current, usage, has_credential, get, list }` | 是 | 用户档案、用量与凭据检查（见 [user](ops-reference.md#user)）。 |
 | `memory` | `{ write, recall, turns }` | 是 | 路由式 `memory.write`、`memory.recall` 与 `memory.turns`（见 [memory](ops-reference.md#memory)）。 |
-| `tool` | `{ def }` | 是 | `tool.def` 虚拟机内工具声明（见 [tools](ops-reference.md#tooldef)）。 |
+| `tool` | `{ use, builtin, def }` | 是 | 注册[标准工具](standard-tools.md)或声明[自定义处理器](ops-reference.md#tooldef)。 |
 | `tools` | `{ list, run }` | 是 | `tools.list` / `tools.run`（见 [tools](ops-reference.md#toolslist)）。 |
 | `shell` | `{ run, start, status, cancel, packages }` | 是 | 一次性与后台沙箱作业及 Nix 软件包管理（见 [shell](ops-reference.md#shell)）。 |
 | `ssh` | `{ spawn, exec, read, write, close }` | 是 | 持久化远程 SSH 句柄（见 [ssh](ops-reference.md#ssh)）。 |

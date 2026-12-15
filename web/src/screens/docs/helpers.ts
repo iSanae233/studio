@@ -1,5 +1,5 @@
 // Helpers for the documentation viewer: where things are in a rendered page.
-import { headingID, type DocHeading } from '@/docs/library'
+import { docOutline, headingID, type DocHeading } from '@/docs/library'
 
 /** Where a page (and optionally a heading in it) lives in the hash router. */
 export function docPath(slug: string, anchor?: string): string {
@@ -38,14 +38,21 @@ export function offsetIn(el: HTMLElement, scroller: HTMLElement): number {
 }
 
 /**
- * The id of the section a search hit falls in: the last h2/h3/h4 at or before
- * the first line containing the query. Empty when the hit precedes every
- * heading (or is only in the page title).
+ * Prefer an exact API heading. Otherwise use the last h2/h3/h4 at or before
+ * the first matching line, or an empty string for a hit in the introduction.
  */
 export function sectionForMatch(source: string, query: string, ids?: string[]): string {
   const q = query.trim().toLowerCase()
   if (q === '') return ''
   const terms = q.split(/\s+/).filter(Boolean)
+  // API names often occur in a tutorial or preset before their own entry.
+  if (/^[a-z][a-z0-9_.]*$/.test(q)) {
+    const headings = docOutline(source, ids)
+    const exact = headings.find(h => h.text.toLowerCase() === q)
+    if (exact) return exact.id
+    const modelName = headings.find(h => h.text.toLowerCase().replaceAll('.', '_') === q)
+    if (modelName) return modelName.id
+  }
   const scan = (matcher: (lowerLine: string) => boolean): string | null => {
     let fenced = false
     let last = ''
@@ -59,7 +66,7 @@ export function sectionForMatch(source: string, query: string, ids?: string[]): 
         // The same heading rule as docOutline, so the id is one the page has.
         const m = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line)
         if (m) {
-          const id = ids?.[n] || headingID(m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`]/g, ''))
+          const id = ids?.[n] || headingID(m[2].replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, ''))
           n++
           if (m[1].length >= 2 && m[1].length <= 4) last = id
         }
