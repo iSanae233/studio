@@ -147,5 +147,6 @@
   "overview.metric.sandclave_files_scratch_swept": "过期临时文件清理",
   "overview.metric.sandclave_studio_chats": "Studio 演练场轮次",
   "overview.metric.sandclave_studio_chat_errors": "Studio 演练场错误",
-  "overview.metric.sandclave_studio_trace_events": "Studio 追踪事件"
+  "overview.metric.sandclave_studio_trace_events": "Studio 追踪事件",
+  "overview.onboardStandardAssistant": "新建文本助手草稿"
 }

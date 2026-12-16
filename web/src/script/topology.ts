@@ -142,6 +142,13 @@ export function extractLoopCalls(source: string): LoopHostCall[] {
   const { tokens } = lex(new RuneText(source))
   const out: LoopHostCall[] = []
   const seen = new Set<string>()
+  const loopsBindings = new Set<string>()
+  for (const imp of parseImports(source)) {
+    if (imp.spec !== 'sandclave:loops/v1') continue
+    for (const b of imp.bindings) {
+      if (!b.isType && b.kind === 'named' && b.orig === 'loops') loopsBindings.add(b.local)
+    }
+  }
 
   for (let i = 0; i < tokens.length; i++) {
     const t0 = tokens[i]
@@ -167,6 +174,22 @@ export function extractLoopCalls(source: string): LoopHostCall[] {
     }
     if (!path || parenIdx < 0) continue
 
+    const [lRoot, lMethod] = path.split('.')
+    if (loopsBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn')) {
+      const line = t0.line + 1
+      const key = `llm.chat:${lMethod}:${line}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        out.push({
+          op: 'llm.chat',
+          capability: 'llm.chat',
+          target: lMethod === 'chat' ? 'Chat' : 'Turn',
+          dynamicTarget: false,
+          line,
+        })
+      }
+      continue
+    }
     const entry = lookup(path)
     if (!entry || entry.kind !== 'function') continue
 

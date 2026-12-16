@@ -442,6 +442,30 @@ export function scriptExtension(ctx: AnalysisContext, semanticProvider?: Semanti
     theme,
   ]
 
+  if (semanticProvider?.signatureHelp) {
+    exts.push(
+      hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
+        const sig = await semanticProvider.signatureHelp!(
+          view.state.doc.toString(),
+          pos,
+          ctx.activeFile,
+          ctx.bundleFiles,
+          ctx.packageFiles,
+        )
+        if (!sig) return null
+        return {
+          pos,
+          create: () => {
+            const box = el('div', 'max-w-md px-2.5 py-1.5 font-mono text-xs text-text')
+            box.append(sig.label)
+            if (sig.units) box.append(el('div', 'mt-1 font-sans text-[11px] text-muted', sig.units))
+            return { dom: box }
+          },
+        }
+      }, { hideOnChange: true }),
+    )
+  }
+
   if (semanticProvider?.definition && semanticProvider?.onJumpToDefinition) {
     exts.push(
       keymap.of([

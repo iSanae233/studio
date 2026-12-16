@@ -1357,6 +1357,48 @@ different policy, but the engine-side validation is not optional.
 
 ---
 
+## 14. Composing loops with `sandclave:loops/v1`
+
+For standard stateless text and tool-calling agents, import `loops` from `"sandclave:loops/v1"` (see [ts/standard_loops.d.ts](ts/standard_loops.d.ts)).
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  loops.chat({ tools: ["files_read"], maxToolRounds: 3 });
+}
+```
+
+When you need custom routing, slash commands, or multi-turn branching, expand `loops.chat` into a normal `session.inbox()` loop and call `loops.turn(msg.text, opts)` per turn:
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type !== "user" || typeof msg.text !== "string" || !msg.text.trim()) {
+      session.skip("expected_user_text");
+      continue;
+    }
+    if (msg.text === "/help") {
+      session.send("Tell me which workspace and file to read.");
+      continue;
+    }
+    const result = loops.turn(msg.text, { tools: ["files_read"], maxToolRounds: 3 });
+    session.send(result.ok ? result.text : "I couldn't complete that request.");
+  }
+}
+```
+
+---
+
 ## Further reading
 
 - [Full config reference](configuration.md) —

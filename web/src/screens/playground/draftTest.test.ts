@@ -100,6 +100,64 @@ describe('draftTest adapter', () => {
     expect(buildSavedLoopTestRequest('helper', 'messages: []')).toEqual({ yaml: 'messages: []', agent: 'helper' })
     expect(buildSavedLoopTestRequest('helper', 'agent: other\nmessages: []')).toEqual({ yaml: 'agent: other\nmessages: []' })
     expect(supportsDraftLoopTest(null)).toBe(false)
-    expect(supportsDraftLoopTest({ version: '1.0' } as never)).toBe(true)
+  })
+
+  it('respects runtime model/instructions precedence and isolates unsaved new drafts', () => {
+    const newBuilt = buildDraftLoopTestRequest({
+      agent: 'assistant',
+      isNew: true,
+      yaml: 'messages:\n  - text: hi\n',
+      loop: '// af-prelude-version: 2\nfunction loop() {}\n',
+      model: 'gpt-4o-mini',
+      instructions: 'Draft prompt.',
+    })
+    expect(newBuilt.ok).toBe(true)
+    if (newBuilt.ok) {
+      expect(newBuilt.request.agent).toBeUndefined()
+      expect(newBuilt.info.modelSource).toBe('draft')
+      expect(newBuilt.info.instructionsSource).toBe('draft')
+    }
+
+    // Rejects conflicting agent: in YAML for a new unsaved draft.
+    expect(
+      buildDraftLoopTestRequest({
+        agent: 'assistant',
+        isNew: true,
+        yaml: 'agent: existing\nmessages:\n  - text: hi\n',
+        loop: '// af-prelude-version: 2\nfunction loop() {}\n',
+      }),
+    ).toEqual({ ok: false, blockedReason: 'projects.draftTest.blockedAgentMismatch' })
+
+    // Unedited saved draft lets scenario YAML model/instructions win instead of clobbering them.
+    const yamlWins = buildDraftLoopTestRequest({
+      agent: 'helper',
+      yaml: 'model: yaml-model\ninstructions: yaml-prompt\nmessages:\n  - text: hi\n',
+      loop: '// af-prelude-version: 2\nfunction loop() {}\n',
+      model: 'saved-model',
+      savedModel: 'saved-model',
+      instructions: 'saved-prompt',
+      savedInstructions: 'saved-prompt',
+    })
+    expect(yamlWins.ok).toBe(true)
+    if (yamlWins.ok) {
+      expect(yamlWins.request.model).toBeUndefined()
+      expect(yamlWins.request.instructions).toBeUndefined()
+      expect(yamlWins.info.modelSource).toBe('yaml')
+      expect(yamlWins.info.instructionsSource).toBe('yaml')
+    }
+
+    // Edited draft overrides YAML and attributes as 'draft'.
+    const draftWins = buildDraftLoopTestRequest({
+      agent: 'helper',
+      yaml: 'model: yaml-model\nmessages:\n  - text: hi\n',
+      loop: '// af-prelude-version: 2\nfunction loop() {}\n',
+      model: 'new-draft-model',
+      savedModel: 'saved-model',
+    })
+    expect(draftWins.ok).toBe(true)
+    if (draftWins.ok) {
+      expect(draftWins.request.model).toBe('new-draft-model')
+      expect(draftWins.info.modelSource).toBe('draft')
+    }
   })
 })

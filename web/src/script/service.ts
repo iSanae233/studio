@@ -82,6 +82,33 @@ export function completionScope(m: Model, line: number, col: number): Completion
   return { start, end: off, prefix: m.text.slice(start, off), path }
 }
 
+const STANDARD_LOOPS_ENTRIES: Record<string, ApiEntry> = {
+  chat: {
+    path: 'loops.chat',
+    kind: 'function',
+    signature: '(options?: LoopOptions) => void',
+    summary: 'Runs the standard inbox chat loop using sandclave:loops/v1.',
+    capability: 'llm.chat',
+    insert: 'chat($1)',
+  },
+  turn: {
+    path: 'loops.turn',
+    kind: 'function',
+    signature: '(input: string, options?: LoopOptions) => TurnResult',
+    summary: 'Runs one stateless model/tool turn for the given user input.',
+    capability: 'llm.chat',
+    insert: 'turn($1)',
+  },
+}
+
+function loopsBindingNames(m: Model): Set<string> {
+  const names = new Set<string>()
+  for (const sym of m.importedSymbols ?? []) {
+    if (sym.fromFile === 'package:sandclave:loops/v1') names.add(sym.name)
+  }
+  return names
+}
+
 /**
  * Returns suggestions at a line/column. The prefix is taken from the text
  * before the cursor; after a dot it lists the fields of the prelude
@@ -89,7 +116,7 @@ export function completionScope(m: Model, line: number, col: number): Completion
  */
 export function complete(m: Model | null | undefined, line: number, col: number): CompletionItem[] {
   if (!m) return []
-  if (m.bundleFiles || m.packageFiles) {
+  if (m.bundleFiles || m.packageFiles || /\b(?:from|import|af-import)\b/.test(m.source)) {
     const lineText = m.text.slice(m.text.starts[line] ?? 0, (m.text.starts[line] ?? 0) + col)
     const impMatch = /(?:\/\/\s*af-import:\s*|from\s+['"]|import\s+['"])([^'"\s]*)$/.exec(lineText)
     if (impMatch) {
@@ -105,14 +132,16 @@ export function complete(m: Model | null | undefined, line: number, col: number)
             insert: c.spec,
           }))
       }
-      if (!typed.startsWith('.') && m.packageFiles) {
-        return Object.keys(m.packageFiles)
+      if (!typed.startsWith('.')) {
+        const pkgNames = new Set<string>(Object.keys(m.packageFiles ?? {}))
+        if (!pkgNames.has('sandclave:loops/v1')) pkgNames.add('sandclave:loops/v1')
+        return [...pkgNames]
           .sort()
           .filter((pkg) => pkg.startsWith(typed))
           .map((pkg) => ({
             label: pkg,
             kind: 'module' as const,
-            detail: 'package',
+            detail: pkg === 'sandclave:loops/v1' ? 'sandclave:loops/v1' : 'package',
             documentation: '',
             insert: pkg,
           }))
@@ -137,6 +166,11 @@ export function complete(m: Model | null | undefined, line: number, col: number)
   const byLabel = (a: CompletionItem, b: CompletionItem) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0)
 
   if (path !== '') {
+    const loopsBindings = loopsBindingNames(m)
+    if (loopsBindings.has(path)) {
+      for (const e of Object.values(STANDARD_LOOPS_ENTRIES)) add(completionFromEntry(e))
+      return items.sort(byLabel)
+    }
     for (const e of children(path)) add(completionFromEntry(e))
     return items.sort(byLabel)
   }
@@ -285,6 +319,13 @@ export function hoverAtPosition(m: Model | null | undefined, line: number, col: 
   const rootEntry = lookup(root)
   if (rootEntry) return { ...range, markdown: `**${parts.join('.')}**\n\n${entrySummary(rootEntry)}` }
   if (m.globals.has(root)) {
+    const loopsBindings = loopsBindingNames(m)
+    if (parts.length === 2 && loopsBindings.has(root)) {
+      const loopEntry = STANDARD_LOOPS_ENTRIES[parts[1]]
+      if (loopEntry) {
+        return { ...range, markdown: entryMarkdown(loopEntry), entry: loopEntry }
+      }
+    }
     const imported =
       m.importedSymbols?.find((s) => s.name === root) ??
       m.siblingSymbols?.find((s) => s.name === root)

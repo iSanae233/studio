@@ -1,4 +1,4 @@
-// Strict-typechecks shipped starters, recipes, and example loops against docs/ts/af.d.ts.
+// Strict-typechecks shipped starters, recipes, and example loops against docs/ts/{af,standard_tools,standard_loops}.d.ts.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,16 +8,27 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const webRoot = path.resolve(scriptDir, '..')
 const studioRoot = path.resolve(webRoot, '..')
 const afDts = fs.readFileSync(path.join(studioRoot, 'docs/ts/af.d.ts'), 'utf8')
+const stdToolsDts = fs.readFileSync(path.join(studioRoot, 'docs/ts/standard_tools.d.ts'), 'utf8')
+const stdLoopsDts = fs.readFileSync(path.join(studioRoot, 'docs/ts/standard_loops.d.ts'), 'utf8')
 const tscBin = path.join(webRoot, 'node_modules/typescript/bin/tsc')
 
 const tmpDir = fs.mkdtempSync(path.join(webRoot, 'node_modules/.starters-'))
 
 try {
   fs.writeFileSync(path.join(tmpDir, 'af.d.ts'), afDts, 'utf8')
+  fs.writeFileSync(path.join(tmpDir, 'standard_tools.d.ts'), stdToolsDts, 'utf8')
+  fs.writeFileSync(path.join(tmpDir, 'standard_loops.d.ts'), stdLoopsDts, 'utf8')
+
   const exportedTypes = [...afDts.matchAll(/^export (?:type|interface) (\w+)/gm)].map((m) => m[1])
   const typeImport = exportedTypes.length > 0 ? `import type { ${exportedTypes.join(', ')} } from './af'\n` : ''
 
-  const checkFiles = [path.join(tmpDir, 'af.d.ts')]
+  const checkFiles = [
+    path.join(tmpDir, 'af.d.ts'),
+    path.join(tmpDir, 'standard_tools.d.ts'),
+    path.join(tmpDir, 'standard_loops.d.ts'),
+  ]
+
+  const isModuleSource = (src) => /^\s*(?:import|export)\s/m.test(src)
 
   // 1. Check all 4 group-bot examples.
   const exampleFiles = [
@@ -29,7 +40,11 @@ try {
   for (let i = 0; i < exampleFiles.length; i++) {
     const src = fs.readFileSync(path.join(studioRoot, exampleFiles[i]), 'utf8')
     const dst = path.join(tmpDir, `example_${i}.ts`)
-    fs.writeFileSync(dst, `${typeImport}namespace Example${i} {\n${src}\n}\n`, 'utf8')
+    fs.writeFileSync(
+      dst,
+      isModuleSource(src) ? `${typeImport}${src}\nexport {}\n` : `${typeImport}namespace Example${i} {\n${src}\n}\n`,
+      'utf8',
+    )
     checkFiles.push(dst)
   }
 
@@ -40,6 +55,7 @@ try {
     .replace(/: readonly LoopRecipe\[\]/g, '')
     .replace(/\(preludeVersion = 2\): string/g, '(preludeVersion = 2)')
     .replace(/\(\): string/g, '()')
+    .replace(/\(source: string, templateId\?: string\): \{ id: string; yaml: string \}/g, '(source, templateId)')
     .replace(/\(v = 2\) =>/g, '(v = 2) =>')
   const startersMod = path.join(tmpDir, 'starters.mjs')
   fs.writeFileSync(startersMod, jsSrc, 'utf8')
@@ -48,20 +64,51 @@ try {
   const snippets = [
     ['echoStarter', mod.defaultEchoStarter(2)],
     ['chatStarter', mod.defaultChatStarter(2)],
+    ['standardChatStarter', mod.standardChatStarter(2)],
+    ['standardFileReaderStarter', mod.standardFileReaderStarter(2)],
     ...mod.LOOP_RECIPES.map((r) => [`recipe_${r.id.replace(/[^a-z0-9]/gi, '_')}`, r.code(2)]),
   ]
   for (const [name, code] of snippets) {
     const dst = path.join(tmpDir, `${name}.ts`)
-    fs.writeFileSync(dst, `${typeImport}namespace Check_${name} {\n${code}\n}\n`, 'utf8')
+    fs.writeFileSync(
+      dst,
+      isModuleSource(code) ? `${typeImport}${code}\nexport {}\n` : `${typeImport}namespace Check_${name} {\n${code}\n}\n`,
+      'utf8',
+    )
     checkFiles.push(dst)
   }
 
   execFileSync(
     process.execPath,
-    [tscBin, '--ignoreConfig', '--strict', '--lib', 'es2020', '--skipLibCheck', '--noEmit', ...checkFiles],
+    [tscBin, '--ignoreConfig', '--strict', '--lib', 'es2023', '--moduleResolution', 'bundler', '--skipLibCheck', '--noEmit', ...checkFiles],
     { cwd: webRoot, stdio: 'inherit' },
   )
-  console.log(`check-starters: strict TypeScript passed for ${exampleFiles.length} examples and ${snippets.length} starters/recipes.`)
+
+  // 3. Negative strict TypeScript cases for sandclave:loops/v1.
+  const negativeCases = [
+    ['neg_wrong_option', 'import { loops } from "sandclave:loops/v1";\nloops.chat({ maxRounds: 3 });\n'],
+    ['neg_result_misuse', 'import { loops } from "sandclave:loops/v1";\nconst r = loops.turn("hi");\nconst t: string = r.text;\n'],
+    ['neg_missing_import', 'loops.chat();\n'],
+  ]
+  for (const [name, code] of negativeCases) {
+    const negFile = path.join(tmpDir, `${name}.ts`)
+    fs.writeFileSync(negFile, code, 'utf8')
+    let failed = false
+    try {
+      execFileSync(
+        process.execPath,
+        [tscBin, '--ignoreConfig', '--strict', '--lib', 'es2023', '--moduleResolution', 'bundler', '--skipLibCheck', '--noEmit', path.join(tmpDir, 'af.d.ts'), path.join(tmpDir, 'standard_loops.d.ts'), negFile],
+        { cwd: webRoot, stdio: 'pipe' },
+      )
+    } catch {
+      failed = true
+    }
+    if (!failed) {
+      throw new Error(`check-starters: expected negative case ${name} to fail strict TypeScript`)
+    }
+  }
+
+  console.log(`check-starters: strict TypeScript passed for ${exampleFiles.length} examples, ${snippets.length} starters/recipes, and ${negativeCases.length} negative cases.`)
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true })
 }

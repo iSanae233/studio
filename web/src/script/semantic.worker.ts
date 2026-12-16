@@ -6,10 +6,10 @@ import {
 } from './semanticEngine'
 
 export type SemanticWorkerRequest =
-  | { id: number; generation: number; op: 'diagnostics'; source: string }
-  | { id: number; generation: number; op: 'completions'; source: string; pos: number }
-  | { id: number; generation: number; op: 'signatureHelp'; source: string; pos: number }
-  | { id: number; generation: number; op: 'definition'; source: string; pos: number; activeFile?: string; bundleFiles?: Record<string, string> }
+  | { id: number; generation: number; op: 'diagnostics'; source: string; activeFile?: string; bundleFiles?: Record<string, string>; packageFiles?: Record<string, Record<string, string>> }
+  | { id: number; generation: number; op: 'completions'; source: string; pos: number; activeFile?: string; bundleFiles?: Record<string, string>; packageFiles?: Record<string, Record<string, string>> }
+  | { id: number; generation: number; op: 'signatureHelp'; source: string; pos: number; activeFile?: string; bundleFiles?: Record<string, string>; packageFiles?: Record<string, Record<string, string>> }
+  | { id: number; generation: number; op: 'definition'; source: string; pos: number; activeFile?: string; bundleFiles?: Record<string, string>; packageFiles?: Record<string, Record<string, string>> }
 
 export type SemanticWorkerResponse = {
   id: number

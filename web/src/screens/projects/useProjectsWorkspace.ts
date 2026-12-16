@@ -3,7 +3,8 @@ import type { Client } from '@/api/client'
 import { errorMessage } from '@/api/client'
 import type { State } from '@/api/types'
 import { t } from '@/i18n'
-import { defaultEchoScenarioYaml } from '@/script/starters'
+import { defaultEchoScenarioYaml, defaultScenarioForSource } from '@/script/starters'
+import { lf } from '../builder/model'
 import {
   buildDraftLoopTestRequest,
   computeDraftDigest,
@@ -36,6 +37,7 @@ export function useProjectsWorkspace({
   const [selectedRunIdByAgent, setSelectedRunIdByAgent] = useState<Record<string, string>>({})
   const [testingAgent, setTestingAgent] = useState<string>('')
   const identityRef = useRef(`${client.displayURL}|${runtime?.cell?.id ?? ''}`)
+  const runSeqRef = useRef(0)
 
   // Clear in-memory scenario & test runs cleanly when connection or cell identity changes.
   useEffect(() => {
@@ -50,13 +52,23 @@ export function useProjectsWorkspace({
     }
   }, [client.displayURL, runtime?.cell?.id])
 
+  const defaultScenarioForAgent = useCallback(
+    (agent: string): ScenarioDraft => {
+      const d = drafts[agentDraftKey(agent, false)]
+      const src = d ? (d.loopFiles?.[d.loopEntry] ?? d.loop) : ''
+      const seeded = defaultScenarioForSource(src)
+      return { id: seeded.id, name: `${seeded.id}.yaml`, yaml: seeded.yaml }
+    },
+    [drafts],
+  )
+
   const getScenarios = useCallback(
     (agent: string): ScenarioDraft[] => {
       const list = scenariosByAgent[agent]
       if (list && list.length > 0) return list
-      return [{ id: DEFAULT_SCENARIO_ID, name: `${DEFAULT_SCENARIO_ID}.yaml`, yaml: defaultEchoScenarioYaml() }]
+      return [defaultScenarioForAgent(agent)]
     },
-    [scenariosByAgent],
+    [defaultScenarioForAgent, scenariosByAgent],
   )
 
   const getActiveScenario = useCallback(
@@ -74,9 +86,7 @@ export function useProjectsWorkspace({
 
   const upsertScenario = useCallback((agent: string, scenario: ScenarioDraft) => {
     setScenariosByAgent((prev) => {
-      const cur = prev[agent]?.length
-        ? prev[agent]
-        : [{ id: DEFAULT_SCENARIO_ID, name: `${DEFAULT_SCENARIO_ID}.yaml`, yaml: defaultEchoScenarioYaml() }]
+      const cur = prev[agent]?.length ? prev[agent] : [defaultScenarioForAgent(agent)]
       const idx = cur.findIndex((s) => s.id === scenario.id)
       const next = idx >= 0 ? cur.map((s, i) => (i === idx ? scenario : s)) : [...cur, scenario]
       return { ...prev, [agent]: next }
@@ -115,9 +125,11 @@ export function useProjectsWorkspace({
     .map((p) => p.pkg)
 
   const digestForAgent = useCallback(
-    (agent: string): string => {
+    (agent: string, scenarioId?: string): string => {
       const d = drafts[agentDraftKey(agent, false)]
-      const sc = getActiveScenario(agent)
+      const sc = scenarioId
+        ? getScenarios(agent).find((s) => s.id === scenarioId) ?? getActiveScenario(agent)
+        : getActiveScenario(agent)
       if (!d) return ''
       return computeDraftDigest({
         yaml: sc.yaml,
@@ -128,7 +140,7 @@ export function useProjectsWorkspace({
         model: d.form.model,
       })
     },
-    [drafts, getActiveScenario],
+    [drafts, getActiveScenario, getScenarios],
   )
 
   const runDraftTest = useCallback(
@@ -141,6 +153,22 @@ export function useProjectsWorkspace({
         return { blockedReason: t('projects.draftTest.noDraft') }
       }
       const sc = scenarioId ? getScenarios(agent).find((s) => s.id === scenarioId) ?? getActiveScenario(agent) : getActiveScenario(agent)
+      const hasOtherConfigEdits = (() => {
+        if (d.rawDirty) return true
+        if (!d.dirty || !d.detail) return false
+        const base = d.detail
+        return (
+          JSON.stringify(d.form.capabilities) !== JSON.stringify(base.capabilities ?? []) ||
+          JSON.stringify(d.form.skills) !== JSON.stringify(base.skills ?? []) ||
+          d.form.safety !== (base.agent?.safety ?? '') ||
+          d.form.memory !== (base.agent?.memory ?? '') ||
+          d.form.shell !== (base.agent?.shell ?? '') ||
+          d.form.ssh !== (base.agent?.ssh ?? '') ||
+          d.form.net !== (base.agent?.net ?? '') ||
+          d.form.project !== (base.project ?? '') ||
+          d.form.history !== String(base.agent?.history_budget ?? '')
+        )
+      })()
 
       const built = buildDraftLoopTestRequest({
         agent: d.name,
@@ -151,18 +179,28 @@ export function useProjectsWorkspace({
         loopEntry: d.loopEntry,
         instructions: d.instructions,
         model: d.form.model,
+        savedInstructions: lf(d.detail?.instructions ?? ''),
+        savedModel: d.detail?.model ?? '',
         dirtyPackages,
-        hasUnsavedConfig: d.rawDirty || (d.dirty && d.form.model !== (d.detail?.model ?? d.form.model)),
+        hasUnsavedConfig: hasOtherConfigEdits,
       })
 
       if (!built.ok) {
         return { blockedReason: t(built.blockedReason) }
       }
 
+      const startIdentity = `${client.displayURL}|${runtime?.cell?.id ?? ''}`
+      const seq = ++runSeqRef.current
       setTestingAgent(agent)
-      upsertScenario(agent, { ...sc, lastStatus: 'running' })
+      setScenariosByAgent((prev) => {
+        const cur = prev[agent]?.length ? prev[agent] : [sc]
+        return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: 'running' } : item)) }
+      })
       try {
         const result = await client.runLoopTest(built.request)
+        if (identityRef.current !== startIdentity || runSeqRef.current !== seq) {
+          return { blockedReason: t('projects.draftTest.stale') }
+        }
         const run: DraftTestRun = {
           id: `draft-${Date.now()}`,
           agent,
@@ -173,7 +211,10 @@ export function useProjectsWorkspace({
           result,
           createdAt: new Date().toISOString(),
         }
-        upsertScenario(agent, { ...sc, lastStatus: result.ok ? 'pass' : 'fail' })
+        setScenariosByAgent((prev) => {
+          const cur = prev[agent]?.length ? prev[agent] : [sc]
+          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: result.ok ? 'pass' : 'fail' } : item)) }
+        })
         setDraftRunsByAgent((prev) => ({
           ...prev,
           [agent]: [run, ...(prev[agent] ?? [])].slice(0, 10),
@@ -181,6 +222,9 @@ export function useProjectsWorkspace({
         setSelectedRunIdByAgent((prev) => ({ ...prev, [agent]: run.id }))
         return run
       } catch (err) {
+        if (identityRef.current !== startIdentity || runSeqRef.current !== seq) {
+          return { blockedReason: t('projects.draftTest.stale') }
+        }
         const run: DraftTestRun = {
           id: `draft-${Date.now()}`,
           agent,
@@ -192,7 +236,10 @@ export function useProjectsWorkspace({
           error: errorMessage(err),
           createdAt: new Date().toISOString(),
         }
-        upsertScenario(agent, { ...sc, lastStatus: 'fail' })
+        setScenariosByAgent((prev) => {
+          const cur = prev[agent]?.length ? prev[agent] : [sc]
+          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: 'fail' } : item)) }
+        })
         setDraftRunsByAgent((prev) => ({
           ...prev,
           [agent]: [run, ...(prev[agent] ?? [])].slice(0, 10),
@@ -200,10 +247,10 @@ export function useProjectsWorkspace({
         setSelectedRunIdByAgent((prev) => ({ ...prev, [agent]: run.id }))
         return run
       } finally {
-        setTestingAgent('')
+        if (runSeqRef.current === seq) setTestingAgent('')
       }
     },
-    [client, dirtyPackages, drafts, getActiveScenario, getScenarios, runtime, upsertScenario],
+    [client, dirtyPackages, drafts, getActiveScenario, getScenarios, runtime],
   )
 
   return {

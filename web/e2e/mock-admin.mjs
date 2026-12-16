@@ -3,6 +3,7 @@
 import http from 'node:http'
 import { readFileSync } from 'node:fs'
 const digest = readFileSync(new URL('../src/script/standardTools.generated.ts', import.meta.url), 'utf8').match(/standardToolsDigest = "([a-f0-9]+)"/)[1]
+const loopsDigest = readFileSync(new URL('../src/script/standardLoops.generated.ts', import.meta.url), 'utf8').match(/standardLoopsDigest = "([a-f0-9]+)"/)[1]
 import { parse } from 'yaml'
 
 const host = '127.0.0.1'
@@ -251,14 +252,33 @@ const server = http.createServer(async (req, res) => {
       catalog: {
         models: ['gpt-4o-mini', 'claude-3-5-sonnet'],
         tools: ['web_search'],
-        capabilities: ['llm.chat', 'memory', 'tools', 'shell.exec', 'session.state'],
+        capabilities: ['llm.chat', 'memory', 'tools', 'files', 'shell.exec', 'session.state'],
         default_capabilities: ['llm.chat', 'memory'],
         safety_profiles: ['default', 'strict', 'none'],
         memory_profiles: ['conversational'],
         prompt_keys: ['system'],
         prelude_version: 2,
         standard_tools_digest: digest,
-        templates: [],
+        standard_loops_digest: loopsDigest,
+        templates: [
+          {
+            name: 'standard-chat-v1',
+            title: 'Text assistant',
+            description: 'Stateless text assistant powered by sandclave:loops/v1.',
+            capabilities: ['llm.chat'],
+            instructions: 'You are a helpful, concise assistant.',
+            loop: '// af-prelude-version: 2\nimport { loops } from "sandclave:loops/v1"\n\nfunction loop() {\n  loops.chat()\n}\n',
+          },
+          {
+            name: 'standard-file-reader-v1',
+            title: 'File reader assistant',
+            description: 'Text assistant with bounded read-only workspace file access.',
+            capabilities: ['llm.chat', 'tools', 'files'],
+            skills: ['files_read'],
+            instructions: 'Use files_read when asked about workspace files.',
+            loop: '// af-prelude-version: 2\nimport { loops } from "sandclave:loops/v1"\n\ntool.use("files.read")\n\nfunction loop() {\n  loops.chat({ tools: ["files_read"], maxToolRounds: 3 })\n}\n',
+          },
+        ],
       },
     })
     return

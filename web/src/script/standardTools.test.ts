@@ -51,9 +51,14 @@ describe('standard tools', () => {
 
   it('recognizes selected groups and missing grants without changing the agent', () => {
     expect(declaredStandardNames(['tool.use("files", {"only":["read","meta"],"exclude":["meta"]});'])).toEqual(['files_read'])
+    expect(declaredStandardNames([`tool.use('files', { only: ['read', 'meta'], exclude: ['meta'], /* keep */ })`])).toEqual(['files_read'])
+    expect(declaredStandardNames(['tool.def(tool.builtin("files.read", { fixed: { workspace: "app" } }))'])).toEqual(['files_read'])
+    expect(declaredStandardNames(['tool.use("files", dynamicOpts)'])).toEqual([])
     const source = '// af-prelude-version: 2\ntool.use("files.read");'
     const { diagnostics } = analyzeSource(source, { preludeVersion: 2, capabilities: ['tools'], requireLoop: false })
     expect(diagnostics.map(d => d.capability)).toEqual(['files'])
+    const groupNarrowed = '// af-prelude-version: 2\ntool.use("files", { only: ["read"] });'
+    expect(analyzeSource(groupNarrowed, { preludeVersion: 2, capabilities: ['tools'], requireLoop: false }).diagnostics.map(d => d.capability)).toEqual(['files'])
     const copy = analyzeSource('// af-prelude-version: 2\n' + detached('files.read'), {preludeVersion:2,capabilities:['tools','files'],requireLoop:false})
     expect(copy.diagnostics).toEqual([])
   })

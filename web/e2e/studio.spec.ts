@@ -427,3 +427,106 @@ test('standard tools guide resolves model names, presets and operation links', a
   await expect(page).toHaveURL(/docs\/ops-reference\?h=filespatch/)
   await expect(page.locator('article #filespatch')).toBeInViewport()
 })
+
+test('Standard loops 5-action compose flow, draft test with zero writes, apply, and expand in Projects', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await connectToMock(page)
+
+  const putCalls: string[] = []
+  const loopTestPayloads: Array<{ agent?: string; loop_source?: string }> = []
+  let savedAgent: Record<string, unknown> | null = null
+
+  await page.route('**/*admin/api/studio/agents/*', async (route) => {
+    const req = route.request()
+    const url = req.url()
+    if (req.method() === 'PUT') {
+      putCalls.push(url)
+      const body = req.postDataJSON() as Record<string, unknown>
+      const name = url.split('/').pop() || 'standard-chat-v1'
+      savedAgent = {
+        ok: true,
+        name,
+        source: 'file',
+        agent_yaml: body.agent_yaml,
+        agent: {
+          loop: `./loops/${name}.ts`,
+          model: 'gpt-4o-mini',
+          history_budget: 6000,
+          safety: 'default',
+          memory: '',
+          skills: [],
+          capabilities: ['llm.chat', 'tools', 'files'],
+          can_contact: [],
+          persistent: false,
+          credentials: [],
+        },
+        loop: body.loop,
+        instructions: body.instructions || '',
+        files: {
+          revision: 'rev-1234567',
+          mode: 'configdir',
+          profile_path: `/mock/${name}.yaml`,
+          loop_path: `/mock/loops/${name}.ts`,
+          instructions_path: '',
+          managed: true,
+          mtime: 2,
+        },
+        persisted: true,
+        spawn: false,
+        persistent: false,
+        project: '',
+        model: 'gpt-4o-mini',
+        capabilities: ['llm.chat', 'tools', 'files'],
+        skills: [],
+        sessions: 0,
+      }
+      return route.fulfill({ json: { ok: true, applied: true, persisted: true, files: savedAgent.files } })
+    }
+    if (req.method() === 'GET' && savedAgent && url.includes('standard-chat-v1')) {
+      return route.fulfill({ json: savedAgent })
+    }
+    return route.continue()
+  })
+
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/admin/api/studio/loop/test')) {
+      try {
+        loopTestPayloads.push(req.postDataJSON() as { agent?: string; loop_source?: string })
+      } catch {
+        loopTestPayloads.push({})
+      }
+    }
+  })
+
+  // 1. Choose Text assistant in New agent -> Builder opens with Compose + 5-line preview
+  await page.goto('/#/new-agent?template=standard-chat-v1')
+  await expect(page.getByText('loops.chat()').first()).toBeVisible()
+
+  // 2. Add files.read -> Review changes -> Update draft (ZERO PUTs)
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Review changes', exact: true }).click()
+  await expect(page.getByText('tool.use("files.read");')).toBeVisible()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.getByText('loops.chat({ tools: ["files_read"] })')).toBeVisible()
+  expect(putCalls).toEqual([])
+
+  // 3. Test draft -> Mocked + Draft source, zero PUTs, agent omitted for unsaved draft
+  await page.getByRole('button', { name: 'Test draft', exact: true }).first().click()
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  await expect(page.getByText('Mocked', { exact: true })).toBeVisible()
+  expect(putCalls).toEqual([])
+  expect(loopTestPayloads).toHaveLength(1)
+  expect(loopTestPayloads[0].agent).toBeUndefined()
+  expect(loopTestPayloads[0].loop_source).toContain('tool.use("files.read")')
+
+  // 4. Explicit Apply -> Edit loop in Projects -> Compose -> Expand chat
+  await page.getByRole('button', { name: /Apply/ }).first().click()
+  expect(putCalls).toHaveLength(1)
+  await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
+  await expect(page).toHaveURL(/#\/projects/)
+  await page.getByRole('button', { name: 'Compose', exact: true }).click()
+  await page.getByRole('button', { name: 'Expand chat into editable TypeScript' }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.locator('.cm-content').first()).toContainText('loops.turn(msg.text')
+})

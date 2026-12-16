@@ -603,6 +603,35 @@ export function analyzeBundleImports(
     if (pkgStack.includes(pkgName)) return true
     if (visitedPkgs.has(pkgName)) return false
     const pkgMap = packageFiles?.[pkgName]
+    if (pkgName === 'sandclave:loops/v1') {
+      if (pkgMap) {
+        diagnostics.push({
+          line: 0,
+          col: 0,
+          endLine: 0,
+          endCol: 1,
+          severity: SeverityError,
+          code: 'import.conflict',
+          message: `Configured package "${pkgName}" conflicts with built-in standard loops package`,
+        })
+        return false
+      }
+      visitedPkgs.add(pkgName)
+      pushImported({ name: 'loops', kind: 'variable', detail: 'sandclave:loops/v1 standard loops', fromFile: 'package:sandclave:loops/v1' })
+      return false
+    }
+    if (pkgName.startsWith('sandclave:loops/') && !pkgMap) {
+      diagnostics.push({
+        line: 0,
+        col: 0,
+        endLine: 0,
+        endCol: 1,
+        severity: SeverityError,
+        code: 'import.unsupported',
+        message: `Unsupported standard loops package "${pkgName}" (supported: sandclave:loops/v1)`,
+      })
+      return false
+    }
     if (!pkgMap && pkgName === 'standard_tools') {
       pushImported({ name: 'standardTools', kind: 'variable', detail: 'Standard tool factories', fromFile: 'package:standard_tools' })
       return false
@@ -697,6 +726,47 @@ export function analyzeBundleImports(
       }
     } else {
       visitPackage(imp.spec, [])
+    }
+
+    if (imp.spec === 'sandclave:loops/v1') {
+      const hasUnsupportedBinding = imp.bindings.length === 0 || imp.bindings.some((b) => b.kind !== 'named')
+      if (hasUnsupportedBinding) {
+        diagnostics.push({
+          line: imp.line,
+          col: imp.col,
+          endLine: imp.line,
+          endCol: imp.endCol,
+          severity: SeverityError,
+          code: 'import.syntax',
+          message: 'Use named import: import { loops } from "sandclave:loops/v1"',
+        })
+        continue
+      }
+      for (const b of imp.bindings) {
+        if (b.isType) continue
+        if (b.orig !== 'loops') {
+          diagnostics.push({
+            line: imp.line,
+            col: imp.col,
+            endLine: imp.line,
+            endCol: imp.endCol,
+            severity: SeverityError,
+            code: 'import.unknownExport',
+            message: `"sandclave:loops/v1" does not export "${b.orig}"`,
+          })
+          continue
+        }
+        pushImported({
+          name: b.local,
+          kind: 'variable',
+          detail: 'sandclave:loops/v1 standard loops',
+          fromFile: 'package:sandclave:loops/v1',
+        })
+      }
+      continue
+    }
+    if (imp.spec.startsWith('sandclave:loops/')) {
+      continue
     }
 
     for (const b of imp.bindings) {

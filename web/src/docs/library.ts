@@ -92,6 +92,7 @@ export const DOC_ASSETS: DocAsset[] = [
   { path: 'openapi/users.yaml', titleKey: 'docs.assetUserApi', language: 'yaml' },
   { path: 'ts/af.d.ts', titleKey: 'docs.assetScriptTypes', language: 'typescript' },
   { path: 'ts/standard_tools.d.ts', titleKey: 'docs.assetStandardTools', language: 'typescript' },
+  { path: 'ts/standard_loops.d.ts', titleKey: 'docs.assetStandardLoops', language: 'typescript' },
 ]
 
 const available = MANIFEST.filter((p) => typeof pages[ROOT + p.file] === 'string' && pages[ROOT + p.file] !== '')

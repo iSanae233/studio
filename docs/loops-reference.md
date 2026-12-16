@@ -671,3 +671,19 @@ function loop() {
   }
 }
 ```
+
+### Standard loops (`sandclave:loops/v1`)
+
+Import `{ loops }` using ES named import syntax (`import { loops } from "sandclave:loops/v1"`). See [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for the exact TypeScript contract.
+
+- `loops.chat(options?)`: validates `options`, parks on `session.inbox()`, skips non-user or blank messages with `"expected_user_text"`, calls `loops.turn(msg.text, options)`, and sends the reply (or generic failure message) once.
+- `loops.turn(input, options?)`: validates `input` and `options`, reads `agent.info()` once, calls `tools.list()` once when `options.tools` is non-empty (requiring exact `1` match per requested name), runs up to `maxToolRounds` (default `3`, bounds `1..8`) and `maxToolCalls` (default `8`, bounds `1..32`) with sequential `tools.run` dispatch, bounds serialized UTF-8 tool results (`16 KiB` per result, `64 KiB` cumulative), and returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }`.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.chat();
+}
+```

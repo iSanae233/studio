@@ -58,12 +58,42 @@ const CALL_RETURN_TYPES: Record<string, string> = {
   'user.usage': 'UserUsage',
 }
 
-function cleanTypeName(raw: string): string {
-  const base = raw.replace(/\s*\|\s*(?:null|undefined)\b/g, '').trim()
-  return base in GENERATED_INTERFACES ? base : ''
+const LOOP_INTERFACES: Record<string, readonly { name: string; type: string; doc: string }[]> = {
+  LoopOptions: [
+    { name: 'tools', type: 'readonly string[]', doc: 'Model-visible tool names to offer in this loop/turn.' },
+    { name: 'maxToolRounds', type: 'number', doc: 'Maximum tool-calling rounds (1-8, default 3).' },
+    { name: 'maxToolCalls', type: 'number', doc: 'Maximum total tool dispatches (1-32, default 8).' },
+  ],
+  TurnResult: [
+    { name: 'ok', type: 'boolean', doc: 'True when the turn produced a final assistant reply.' },
+    { name: 'text', type: 'string', doc: 'Final assistant reply when ok is true.' },
+    { name: 'reason', type: 'TurnFailure', doc: 'Failure reason when ok is false.' },
+    { name: 'rounds', type: 'number', doc: 'Completed tool rounds.' },
+    { name: 'calls', type: 'number', doc: 'Attempted tool calls.' },
+  ],
 }
 
-function inferVarTypes(tokens: Token[]): Map<string, string> {
+function resolveInterfaceFields(name: string) {
+  return GENERATED_INTERFACES[name] ?? LOOP_INTERFACES[name]
+}
+
+function cleanTypeName(raw: string): string {
+  const base = raw.replace(/\s*\|\s*(?:null|undefined)\b/g, '').trim()
+  return resolveInterfaceFields(base) ? base : ''
+}
+
+function loopBindingsFromSource(source: string): Set<string> {
+  const bindings = new Set<string>()
+  for (const imp of parseImports(source)) {
+    if (imp.spec !== 'sandclave:loops/v1') continue
+    for (const b of imp.bindings) {
+      if (!b.isType && b.orig === 'loops') bindings.add(b.local)
+    }
+  }
+  return bindings
+}
+
+function inferVarTypes(tokens: Token[], source: string): Map<string, string> {
   const types = new Map<string, string>()
 
   for (let i = 0; i < tokens.length; i++) {
@@ -106,7 +136,10 @@ function inferVarTypes(tokens: Token[]): Map<string, string> {
         }
         if (tokens[k + 1]?.lit === '(') {
           const callPath = parts.join('.')
-          const ret = CALL_RETURN_TYPES[callPath]
+          let ret = CALL_RETURN_TYPES[callPath]
+          if (!ret && parts.length === 2 && parts[1] === 'turn' && loopBindingsFromSource(source).has(parts[0])) {
+            ret = 'TurnResult'
+          }
           if (ret) types.set(nameTok.lit, ret)
         }
       }
@@ -118,7 +151,7 @@ function inferVarTypes(tokens: Token[]): Map<string, string> {
 function resolveMemberChainType(rootType: string, chain: string[]): string {
   let cur = rootType
   for (const prop of chain) {
-    const fields = GENERATED_INTERFACES[cur]
+    const fields = resolveInterfaceFields(cur)
     if (!fields) return ''
     const hit = fields.find((f) => f.name === prop)
     if (!hit) return ''
@@ -173,7 +206,7 @@ export function semanticCompletions(source: string, utf16Pos: number): { from: n
   const rt = new RuneText(source)
   const cpPos = rt.fromUtf16(utf16Pos)
   const { tokens } = lex(source)
-  const varTypes = inferVarTypes(tokens)
+  const varTypes = inferVarTypes(tokens, source)
 
   // 1. Check member chain before cursor: e.g. `res.` or `info.shell.`
   const before = source.slice(0, utf16Pos)
@@ -184,7 +217,7 @@ export function semanticCompletions(source: string, utf16Pos: number): { from: n
     const rootType = varTypes.get(chain[0])
     if (rootType) {
       const iface = resolveMemberChainType(rootType, chain.slice(1))
-      const fields = GENERATED_INTERFACES[iface]
+      const fields = resolveInterfaceFields(iface)
       if (fields && fields.length > 0) {
         const items: SemanticCompletionItem[] = fields
           .filter((f) => !prefix || f.name.toLowerCase().startsWith(prefix.toLowerCase()))
@@ -201,12 +234,18 @@ export function semanticCompletions(source: string, utf16Pos: number): { from: n
     }
   }
 
-  // 2. Check option-object key completion inside known Prelude call
+  // 2. Check option-object key completion inside known Prelude or sandclave:loops/v1 call
   const call = findEnclosingCall(tokens, cpPos)
   if (call && call.inObjectLiteral) {
-    const spec = CALL_OPT_TYPES[call.path]
+    let spec = CALL_OPT_TYPES[call.path]
+    if (!spec) {
+      const [root, method] = call.path.split('.')
+      if ((method === 'chat' || method === 'turn') && loopBindingsFromSource(source).has(root)) {
+        spec = { paramIndex: method === 'chat' ? 0 : 1, iface: 'LoopOptions' }
+      }
+    }
     if (spec && call.paramIndex === spec.paramIndex) {
-      const fields = GENERATED_INTERFACES[spec.iface]
+      const fields = resolveInterfaceFields(spec.iface)
       const keyMatch = before.match(/(?:^|[{,\s])([A-Za-z0-9_$]*)$/)
       const prefix = keyMatch?.[1] ?? ''
       if (fields && fields.length > 0) {
@@ -235,6 +274,13 @@ export function semanticSignatureHelp(source: string, utf16Pos: number): Semanti
   const { tokens } = lex(source)
   const call = findEnclosingCall(tokens, cpPos)
   if (!call) return null
+  const [root, method] = call.path.split('.')
+  if ((method === 'chat' || method === 'turn') && loopBindingsFromSource(source).has(root)) {
+    return {
+      label: method === 'chat' ? '(options?: LoopOptions) => void' : '(input: string, options?: LoopOptions) => TurnResult',
+      activeParam: call.paramIndex,
+    }
+  }
   const entry = GENERATED_API[call.path]
   if (!entry || entry.kind !== 'function') return null
   return {
@@ -259,9 +305,12 @@ export function semanticDiagnostics(source: string): ScriptDiagnostic[] {
       k -= 2
     }
     const callPath = parts.join('.')
-    const spec = CALL_OPT_TYPES[callPath]
+    let spec = CALL_OPT_TYPES[callPath]
+    if (!spec && parts.length === 2 && (parts[1] === 'chat' || parts[1] === 'turn') && loopBindingsFromSource(source).has(parts[0])) {
+      spec = { paramIndex: parts[1] === 'chat' ? 0 : 1, iface: 'LoopOptions' }
+    }
     if (!spec) continue
-    const fields = GENERATED_INTERFACES[spec.iface]
+    const fields = resolveInterfaceFields(spec.iface)
     if (!fields || fields.length === 0) continue
     const known = new Set(fields.map((f) => f.name))
 

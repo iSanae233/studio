@@ -8,7 +8,7 @@ import { BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, Fo
 import { errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
-import { CodeEditor } from '@/components/ui/CodeEditor'
+import { CodeEditor, applyEditorEdits } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard } from '@/lib/hooks'
@@ -26,7 +26,7 @@ import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
 import { addBundleFile, convertSingleToBundle, deleteBundleFile, inferLoopEntry, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
-import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopStatus, type BuilderForm } from './builder/model'
+import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopHasToolDefs, loopStatus, type BuilderForm } from './builder/model'
 import { AgentsListView } from './projects/AgentsListView'
 import {
   NewProjectDialog,
@@ -37,6 +37,17 @@ import {
 import { Explorer } from './projects/Explorer'
 import { ExtractHelperDialog } from './projects/ExtractHelperDialog'
 import { InspectorPane } from './projects/InspectorPane'
+import {
+  analyzeComposition,
+  applyCompositionEdit,
+  computeCompositionSnapshotDigest,
+  planCompositionEdit,
+  type CompositionIntent,
+  type CompositionPlan,
+  type CompositionSnapshot,
+} from '@/script/composition'
+import { ComposeDiffDialog } from './projects/ComposeDiffDialog'
+import { ComposePanel } from './projects/ComposePanel'
 import { QuickOpenDialog, type QuickOpenItem } from './projects/QuickOpenDialog'
 import { StandardToolsDialog } from './projects/StandardToolsDialog'
 import { RecipesDialog } from './projects/RecipesDialog'
@@ -61,7 +72,7 @@ import {
   type ProjectTabInput,
 } from './projects/model'
 
-type Dock = '' | 'run' | 'docs' | 'inspector'
+type Dock = '' | 'run' | 'docs' | 'inspector' | 'compose'
 
 const SEVERITY_TONE: Record<Severity, Tone> = { error: 'danger', warning: 'warning', info: 'accent', hint: 'neutral' }
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2, hint: 3 }
@@ -836,6 +847,134 @@ export default function Projects() {
     [activeTab, catalog.prelude_version, drafts],
   )
 
+  const [composePlan, setComposePlan] = useState<Extract<CompositionPlan, { ok: true }> | null>(null)
+  const [lastComposeIntent, setLastComposeIntent] = useState<CompositionIntent | null>(null)
+  const [composeUndo, setComposeUndo] = useState<{ akey: string; snapshot: string; inverseFiles: Record<string, string>; prevCaps: string[]; prevSkills: string[] } | null>(null)
+  const [composeReturnFocus, setComposeReturnFocus] = useState<HTMLElement | null>(null)
+
+  const composeTargetKey = activeTab && activeTab.kind !== 'package-file' ? agentDraftKey(activeTab.name, !!activeTab.spawn) : ''
+  const composeDraft = composeTargetKey ? drafts[composeTargetKey] : undefined
+  const composeFiles = useMemo(() => {
+    if (!composeDraft) return {}
+    return composeDraft.loopFiles && Object.keys(composeDraft.loopFiles).length > 0
+      ? composeDraft.loopFiles
+      : { [composeDraft.loopEntry || 'loop.ts']: composeDraft.loop }
+  }, [composeDraft])
+  const composeEntry = composeDraft?.loopEntry || 'loop.ts'
+  const composeSnapshot = useMemo<CompositionSnapshot | null>(() => {
+    if (!composeDraft) return null
+    return {
+      endpoint: client.displayURL,
+      cellId: runtime?.cell?.id ?? '',
+      agent: composeDraft.name,
+      spawn: composeDraft.spawn,
+      entry: composeEntry,
+      files: composeFiles,
+      rawDirty: composeDraft.rawDirty,
+      capabilities: composeDraft.form.capabilities,
+      skills: composeDraft.form.skills,
+      defaultCapabilities: catalog.default_capabilities ?? [],
+      catalogLoopsDigest: catalog.standard_loops_digest,
+      catalogToolsDigest: catalog.standard_tools_digest,
+      preludeVersion: catalog.prelude_version > 0 ? catalog.prelude_version : 2,
+      configuredPackages: (pluginsData?.packages ?? []).map((p) => p.name),
+      catalogTools: catalog.tools ?? [],
+      catalogCapabilities: catalog.capabilities ?? [],
+    }
+  }, [catalog, client.displayURL, composeDraft, composeEntry, composeFiles, pluginsData?.packages, runtime?.cell?.id])
+  const composeAnalysis = useMemo(() => {
+    if (!composeDraft) return null
+    return analyzeComposition(
+      composeFiles,
+      composeEntry,
+      { capabilities: composeDraft.form.capabilities, skills: composeDraft.form.skills, rawDirty: composeDraft.rawDirty },
+      catalog,
+      (pluginsData?.packages ?? []).map((p) => p.name),
+    )
+  }, [catalog, composeDraft, composeEntry, composeFiles, pluginsData?.packages])
+
+  const handlePlanCompose = (intent: CompositionIntent) => {
+    if (!composeSnapshot) return
+    const plan = planCompositionEdit(composeSnapshot, intent)
+    if (!plan.ok) {
+      setNotice({ tone: 'warning', text: plan.reason })
+      return
+    }
+    setLastComposeIntent(intent)
+    setComposePlan(plan)
+  }
+
+  const handleAcceptCompose = (applyConfig: boolean) => {
+    if (!composeSnapshot || !composePlan || !composeTargetKey || !composeDraft) return
+    const applied = applyCompositionEdit(composeSnapshot, composePlan, applyConfig)
+    if (!applied.ok) {
+      setNotice({ tone: 'warning', text: t('projects.compose.stalePreview') })
+      return
+    }
+    const mountedEntry = activeTab?.kind === 'agent-loop' && activeTab.file === composeEntry
+    if (mountedEntry && editorViewRef.current) {
+      const curText = editorViewRef.current.state.doc.toString()
+      const nextText = applied.files[composeEntry] ?? curText
+      if (nextText !== curText) {
+        applyEditorEdits(editorViewRef.current, { from: 0, to: curText.length, insert: nextText })
+      }
+    }
+    const prevCaps = [...composeDraft.form.capabilities]
+    const prevSkills = [...composeDraft.form.skills]
+    patchAgentDraft(composeTargetKey, (cur) => {
+      const nextForm = {
+        ...cur.form,
+        ...(applied.capabilities ? { capabilities: applied.capabilities } : {}),
+        ...(applied.skills ? { skills: applied.skills } : {}),
+      }
+      let nextYaml = cur.yaml
+      if (!cur.rawDirty) {
+        try {
+          nextYaml = buildYAML(nextForm, cur.detail)
+        } catch {
+          /* keep prior yaml */
+        }
+      }
+      return {
+        ...cur,
+        form: nextForm,
+        yaml: nextYaml,
+        ...(cur.loopFiles && Object.keys(cur.loopFiles).length > 0
+          ? { loopFiles: applied.files, loop: applied.files[composeEntry] ?? cur.loop }
+          : { loop: applied.files[composeEntry] ?? cur.loop }),
+      }
+    })
+    const afterSnap = computeCompositionSnapshotDigest({
+      ...composeSnapshot,
+      files: applied.files,
+      capabilities: applied.capabilities ?? prevCaps,
+      skills: applied.skills ?? prevSkills,
+    })
+    setComposeUndo({ akey: composeTargetKey, snapshot: afterSnap, inverseFiles: applied.inverseFiles, prevCaps, prevSkills })
+    setComposePlan(null)
+  }
+
+  const handleUndoCompose = () => {
+    if (!composeUndo || !composeSnapshot) return
+    if (computeCompositionSnapshotDigest(composeSnapshot) !== composeUndo.snapshot) {
+      setNotice({ tone: 'warning', text: t('projects.compose.stalePreview') })
+      setComposeUndo(null)
+      return
+    }
+    patchAgentDraft(composeUndo.akey, (cur) => {
+      const nextFiles = { ...(cur.loopFiles ?? {}), ...composeUndo.inverseFiles }
+      const nextForm = { ...cur.form, capabilities: composeUndo.prevCaps, skills: composeUndo.prevSkills }
+      return {
+        ...cur,
+        form: nextForm,
+        ...(cur.loopFiles && Object.keys(cur.loopFiles).length > 0
+          ? { loopFiles: nextFiles, loop: nextFiles[composeEntry] ?? cur.loop }
+          : { loop: composeUndo.inverseFiles[composeEntry] ?? cur.loop }),
+      }
+    })
+    setComposeUndo(null)
+  }
+
   const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
     const items: QuickOpenItem[] = []
     if (activeStaticAgent) {
@@ -848,12 +987,16 @@ export default function Projects() {
           onSelect: () => void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file }),
         })
         for (const sym of extractTopLevelSymbols(file, activeAgentLoopFiles[file] ?? '')) {
+          const fileLines = (activeAgentLoopFiles[file] ?? '').split('\n')
+          const symIdx = fileLines.findIndex((l) => new RegExp(`\\b${sym.name}\\b`).test(l))
+          const symLine = symIdx >= 0 ? symIdx + 1 : 1
           items.push({
             id: `sym:${file}:${sym.name}`,
             kind: 'symbol',
             label: sym.name,
-            detail: file,
+            detail: `${file}:${symLine}`,
             onSelect: () => {
+              pendingJumpLineRef.current = symLine
               void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file })
             },
           })
@@ -874,6 +1017,13 @@ export default function Projects() {
         label: t('projects.testDraft'),
         detail: activeStaticAgent,
         onSelect: () => void handleTestDraft(activeStaticAgent),
+      })
+      items.push({
+        id: 'cmd:compose',
+        kind: 'command',
+        label: t('projects.compose.button'),
+        detail: activeStaticAgent,
+        onSelect: () => setDock((d) => (d === 'compose' ? '' : 'compose')),
       })
     }
     return items
@@ -1069,11 +1219,34 @@ export default function Projects() {
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           <ConfigTab
             form={draft.form}
-            patch={(p) => patchAgentDraft(akey, (cur) => ({ ...cur, form: { ...cur.form, ...p } }))}
+            patch={(p) =>
+              patchAgentDraft(akey, (cur) => {
+                const nextForm = { ...cur.form, ...p }
+                let nextYaml = cur.yaml
+                if (!cur.rawDirty) {
+                  try {
+                    nextYaml = buildYAML(nextForm, cur.detail)
+                  } catch {
+                    /* keep prior yaml */
+                  }
+                }
+                return { ...cur, form: nextForm, yaml: nextYaml }
+              })
+            }
             catalog={catalog}
             isNew={false}
             isVirtualCell={isVirtualCell}
             rawDirty={draft.rawDirty}
+            onRebuild={() =>
+              patchAgentDraft(akey, (cur) => {
+                try {
+                  return { ...cur, yaml: buildYAML(cur.form, cur.detail), rawDirty: false }
+                } catch {
+                  return cur
+                }
+              })
+            }
+            hasToolDefs={loopHasToolDefs(draft.loop)}
             capLabels={capLabels}
             skillLabels={skillLabels}
             onConfigureModel={() => navigate('/configuration/models')}
@@ -1167,6 +1340,16 @@ export default function Projects() {
               />
             )}
             <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
+            <Button
+              size="sm"
+              aria-pressed={dock === 'compose'}
+              onClick={() => {
+                setComposeReturnFocus(document.activeElement as HTMLElement | null)
+                setDock((d) => (d === 'compose' ? '' : 'compose'))
+              }}
+            >
+              {t('projects.compose.button')}
+            </Button>
             <Button size="sm" onClick={() => setStandardOpen(true)}>{t('projects.standard.title')}</Button>
             <Button size="sm" icon={Sparkles} onClick={() => setRecipesOpen(true)}>
               {t('projects.recipesButton')}
@@ -1316,7 +1499,7 @@ export default function Projects() {
         runs={activeAgentRuns}
         selectedRunId={activeSelectedRunId}
         onSelectRun={(id) => activeStaticAgent && workspace.setSelectedRunIdByAgent((prev) => ({ ...prev, [activeStaticAgent]: id }))}
-        currentDigest={activeStaticAgent ? workspace.digestForAgent(activeStaticAgent) : ''}
+        currentDigest={activeStaticAgent ? workspace.digestForAgent(activeStaticAgent, activeSelectedRun?.scenarioId) : ''}
         loopFiles={activeAgentLoopFiles}
         testing={workspace.testingAgent === activeStaticAgent && !!activeStaticAgent}
         onRerunDraft={() => activeStaticAgent && void handleTestDraft(activeStaticAgent)}
@@ -1388,6 +1571,33 @@ export default function Projects() {
       </div>
       <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <DocsPane onOpenDocs={(path) => navigate(path)} />
+      </div>
+      <div
+        className={dock === 'compose' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setDock('')
+            composeReturnFocus?.focus()
+          }
+        }}
+      >
+        {composeDraft && composeAnalysis ? (
+          <ComposePanel
+            analysis={composeAnalysis}
+            entry={composeEntry}
+            activeFile={activeTab?.kind === 'agent-loop' ? activeTab.file : undefined}
+            onOpenEntry={() =>
+              void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file: composeEntry })
+            }
+            onAddTools={() => setStandardOpen(true)}
+            onPlanIntent={handlePlanCompose}
+            onJumpToConfig={() =>
+              void handleSelectTab({ kind: 'agent-config', name: composeDraft.name, spawn: composeDraft.spawn })
+            }
+          />
+        ) : (
+          <p className="p-3 text-muted">{t('projects.pickRun')}</p>
+        )}
       </div>
       <div className={dock === 'inspector' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <InspectorPane
@@ -1497,7 +1707,14 @@ export default function Projects() {
       </header>
       {notice && (
         <Banner tone={notice.tone} onClose={() => setNotice(null)} className="mx-3 mt-2">
-          <span className="whitespace-pre-wrap">{notice.text}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap">{notice.text}</span>
+            {composeUndo && (
+              <Button size="sm" onClick={handleUndoCompose}>
+                {t('projects.compose.undo')}
+              </Button>
+            )}
+          </div>
         </Banner>
       )}
       {([['projects.packagesLoad', plugins], ['projects.credentialsLoad', credentials]] as const).map(([label, state]) =>
@@ -1573,7 +1790,25 @@ export default function Projects() {
           source={activeScriptCtx.source}
           files={activeScriptCtx.options.bundleFiles ?? {}}
           onClose={() => setStandardOpen(false)}
+          onSelectForCompose={
+            dock === 'compose'
+              ? (sel) => {
+                  setStandardOpen(false)
+                  handlePlanCompose(
+                    sel.kind === 'tool'
+                      ? { kind: 'add-tool', id: sel.id, options: sel.options }
+                      : { kind: 'add-preset', preset: sel.preset, only: sel.only, exclude: sel.exclude },
+                  )
+                }
+              : undefined
+          }
           onEdit={(source, file) => {
+            if (!file && editorViewRef.current) {
+              const curText = editorViewRef.current.state.doc.toString()
+              if (source !== curText) {
+                applyEditorEdits(editorViewRef.current, { from: 0, to: curText.length, insert: source })
+              }
+            }
             const key = agentDraftKey(activeTab.name, activeTab.spawn)
             patchAgentDraft(key, cur => {
               if (!cur.loopFiles && !file) return { ...cur, loop: source }
@@ -1590,16 +1825,19 @@ export default function Projects() {
       <RecipesDialog
         open={recipesOpen}
         preludeVersion={catalog.prelude_version > 0 ? catalog.prelude_version : 2}
+        currentCode={composeDraft ? (composeFiles[composeEntry] ?? composeDraft.loop) : undefined}
+        targetLabel={composeDraft ? composeEntry : undefined}
         onClose={() => setRecipesOpen(false)}
         onInsert={(recipe, code) => {
           if (!activeTab || activeTab.kind !== 'agent-loop') return
           const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
           patchAgentDraft(akey, (cur) => {
+            const targetFile = cur.loopEntry || activeTab.file
             if (cur.loopFiles && Object.keys(cur.loopFiles).length > 0) {
               return {
                 ...cur,
-                loopFiles: { ...cur.loopFiles, [activeTab.file]: code },
-                loop: activeTab.file === cur.loopEntry ? code : cur.loop,
+                loopFiles: { ...cur.loopFiles, [targetFile]: code },
+                loop: code,
               }
             }
             return { ...cur, loop: code }
@@ -1608,6 +1846,19 @@ export default function Projects() {
             workspace.addScenario(activeTab.name, recipe.id, recipe.scenarioYaml)
           }
         }}
+      />
+      <ComposeDiffDialog
+        open={Boolean(composePlan)}
+        entry={composeEntry}
+        beforeSource={composeFiles[composeEntry] ?? ''}
+        plan={composePlan}
+        stale={Boolean(composePlan && composeSnapshot && computeCompositionSnapshotDigest(composeSnapshot) !== composePlan.snapshotDigest)}
+        onRecompute={() => {
+          if (lastComposeIntent) handlePlanCompose(lastComposeIntent)
+          else setComposePlan(null)
+        }}
+        onCancel={() => setComposePlan(null)}
+        onAccept={handleAcceptCompose}
       />
       <ExtractHelperDialog
         open={extractOpen}

@@ -215,6 +215,9 @@ export default function Overview() {
                         <Button size="sm" variant="primary" icon={Sparkles} loading={creatingStarter} onClick={() => void createStarterAgent()}>
                           {t('overview.onboardCreateStarter')}
                         </Button>
+                        <Button size="sm" onClick={() => navigate('/new-agent?template=standard-chat-v1')}>
+                          {t('overview.onboardStandardAssistant')}
+                        </Button>
                         <Button size="sm" icon={Circle} onClick={() => useUI.getState().setNewAgent(true)}>
                           {t('overview.onboardStepAgent')}
                         </Button>

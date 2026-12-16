@@ -131,5 +131,6 @@
   "playground.inspect": "检查",
   "playground.chat": "聊天",
   "playground.threads": "会话",
-  "playground.acting": "当前身份 {user}"
+  "playground.acting": "当前身份 {user}",
+  "playground.payloadNotCaptured": "未捕获载荷数据。"
 }

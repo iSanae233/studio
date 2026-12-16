@@ -1,7 +1,7 @@
 import type { AgentDetail, Catalog, LoopTestResult, Mtime } from '@/api/types'
 import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
-import { buildYAML, initialForm, type BuilderForm } from '../builder/model'
+import { buildYAML, initialForm, lf, type BuilderForm } from '../builder/model'
 
 export type ProjectTab =
   | { id: string; kind: 'agent-config'; name: string; spawn: boolean }
@@ -144,9 +144,11 @@ export function orderDirtyDrafts(agents: AgentDraft[], pkgFiles: PackageFileDraf
 
 export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDraft {
   const form = initialForm(detail.name, detail, null, catalog)
-  const loopFiles = detail.loop_files && Object.keys(detail.loop_files).length > 0 ? { ...detail.loop_files } : null
+  const loopFiles = detail.loop_files && Object.keys(detail.loop_files).length > 0
+    ? Object.fromEntries(Object.entries(detail.loop_files).map(([k, v]) => [k, lf(v)]))
+    : null
   const loopEntry = loopFiles ? inferLoopEntry(loopFiles, detail.loop_entry) : (detail.loop_entry || 'loop.ts')
-  let yaml = detail.agent_yaml ?? ''
+  let yaml = lf(detail.agent_yaml ?? '')
   if (!yaml) {
     try {
       yaml = buildYAML(form, detail)
@@ -159,10 +161,10 @@ export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDra
     spawn: detail.spawn,
     detail,
     form,
-    loop: detail.loop ?? '',
+    loop: lf(detail.loop ?? ''),
     loopFiles,
     loopEntry,
-    instructions: detail.instructions ?? '',
+    instructions: lf(detail.instructions ?? ''),
     yaml,
     rawDirty: false,
     dirty: false,

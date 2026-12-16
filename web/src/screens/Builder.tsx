@@ -6,9 +6,9 @@
 // live definition. Ctrl+Enter applies pending edits and runs a turn.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, BookOpen, Braces, Check, FileCode2, FileText, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, BookOpen, Braces, Check, FileCode2, FileText, FlaskConical, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
 import { errorMessage, ApiError } from '@/api/client'
-import type { AgentDetail, ApplyResult, PluginsList, StudioProject, Template } from '@/api/types'
+import type { AgentDetail, ApplyResult, LoopTestResult, PluginsList, StudioProject, Template } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, IconButton, Spinner, SplitButton, Tabs, cx, toneText, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
@@ -16,10 +16,25 @@ import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAlive, useAsync, useDebounced, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
 import { analyze, type ScriptDiagnostic, type ScriptOptions } from '@/script'
 import { MOD, isPathVisible, projectLoopPath } from '@/nav'
+import {
+  analyzeComposition,
+  applyCompositionEdit,
+  computeCompositionSnapshotDigest,
+  planCompositionEdit,
+  type CompositionIntent,
+  type CompositionPlan,
+  type CompositionSnapshot,
+} from '@/script/composition'
 import { declaredStandardNames } from '@/script/standardTools'
+import { defaultScenarioForSource } from '@/script/starters'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
+import { visibleTemplates } from './NewAgentDialog'
+import { ComposeDiffDialog } from './projects/ComposeDiffDialog'
+import { ComposePanel } from './projects/ComposePanel'
+import { StandardToolsDialog } from './projects/StandardToolsDialog'
+import { buildDraftLoopTestRequest, supportsDraftLoopTest } from './playground/draftTest'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { EditorFrame } from './builder/EditorFrame'
@@ -114,7 +129,7 @@ function NewAgent({
 }: Handoff & { template: string; initialSpawn: boolean; initialProject: string }) {
   const catalog = useCatalog()
   // Resolved once: a later catalog reload must not reseed a form in progress.
-  const [seed] = useState<Template | null>(() => (catalog.templates ?? []).find((tpl) => tpl.name === template) ?? null)
+  const [seed] = useState<Template | null>(() => visibleTemplates(catalog.templates).find((tpl) => tpl.name === template) ?? null)
   const missing = template !== '' && !seed ? template : ''
   return (
     <BuilderView
@@ -212,11 +227,11 @@ function BuilderView({
     }
     return f
   })
-  const [loop] = useState(() => lf(initialDetail ? initialDetail.loop : template?.loop))
-  const [loopFiles] = useState<Record<string, string> | null>(() =>
+  const [loop, setLoop] = useState(() => lf(initialDetail ? initialDetail.loop : template?.loop))
+  const [loopFiles, setLoopFiles] = useState<Record<string, string> | null>(() =>
     initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0 ? initialDetail.loop_files : null,
   )
-  const [loopEntry] = useState<string>(() =>
+  const [loopEntry, setLoopEntry] = useState<string>(() =>
     initialDetail?.loop_files && Object.keys(initialDetail.loop_files).length > 0
       ? inferLoopEntry(initialDetail.loop_files, initialDetail.loop_entry)
       : (initialDetail?.loop_entry || 'loop.ts'),
@@ -616,6 +631,113 @@ function BuilderView({
     setVisited((v) => (v[next] ? v : { ...v, [next]: true }))
   }
 
+  const [toolsDialogOpen, setToolsDialogOpen] = useState(false)
+  const [composePlan, setComposePlan] = useState<Extract<CompositionPlan, { ok: true }> | null>(null)
+  const [lastComposeIntent, setLastComposeIntent] = useState<CompositionIntent | null>(null)
+  const [draftTesting, setDraftTesting] = useState(false)
+  const [draftTestResult, setDraftTestResult] = useState<{ ok: boolean; error?: string; result?: LoopTestResult | null } | null>(null)
+
+  const composeFiles = useMemo(() => loopFiles ?? { [loopEntry]: loop }, [loop, loopEntry, loopFiles])
+  const composeSnapshot = useMemo<CompositionSnapshot>(
+    () => ({
+      endpoint: client.displayURL,
+      cellId: runtime?.cell?.id ?? '',
+      agent: form.name,
+      spawn: form.spawn,
+      entry: loopEntry,
+      files: composeFiles,
+      rawDirty,
+      capabilities: form.capabilities,
+      skills: form.skills,
+      defaultCapabilities: catalog.default_capabilities ?? [],
+      catalogLoopsDigest: catalog.standard_loops_digest,
+      catalogToolsDigest: catalog.standard_tools_digest,
+      preludeVersion,
+      configuredPackages: Object.keys(packageFiles),
+      catalogTools: catalog.tools ?? [],
+      catalogCapabilities: catalog.capabilities ?? [],
+    }),
+    [catalog, client.displayURL, composeFiles, form.capabilities, form.name, form.skills, form.spawn, loopEntry, packageFiles, preludeVersion, rawDirty, runtime?.cell?.id],
+  )
+  const composeAnalysis = useMemo(
+    () =>
+      analyzeComposition(
+        composeFiles,
+        loopEntry,
+        { capabilities: form.capabilities, skills: form.skills, rawDirty },
+        catalog,
+        Object.keys(packageFiles),
+      ),
+    [catalog, composeFiles, form.capabilities, form.skills, loopEntry, packageFiles, rawDirty],
+  )
+
+  const handlePlanCompose = (intent: CompositionIntent) => {
+    const plan = planCompositionEdit(composeSnapshot, intent)
+    if (!plan.ok) {
+      setNotice({ tone: 'warning', text: plan.reason })
+      return
+    }
+    setLastComposeIntent(intent)
+    setComposePlan(plan)
+  }
+
+  const handleAcceptCompose = (applyConfig: boolean) => {
+    if (!composePlan) return
+    const applied = applyCompositionEdit(composeSnapshot, composePlan, applyConfig)
+    if (!applied.ok) {
+      setNotice({ tone: 'warning', text: t('projects.compose.stalePreview') })
+      return
+    }
+    if (loopFiles) {
+      setLoopFiles(applied.files)
+      setLoop(applied.files[loopEntry] ?? loop)
+    } else {
+      setLoop(applied.files[loopEntry] ?? loop)
+    }
+    if (applied.capabilities || applied.skills) {
+      patch({
+        ...(applied.capabilities ? { capabilities: applied.capabilities } : {}),
+        ...(applied.skills ? { skills: applied.skills } : {}),
+      })
+    } else {
+      markDirty()
+    }
+    setDraftTestResult(null)
+    setComposePlan(null)
+  }
+
+  const runBuilderDraftTest = async () => {
+    if (!supportsDraftLoopTest(runtime)) {
+      setNotice({ tone: 'warning', text: t('projects.draftTest.unsupportedRuntime') })
+      return
+    }
+    const seeded = defaultScenarioForSource(loop, template?.name)
+    const built = buildDraftLoopTestRequest({
+      agent: form.name,
+      isNew: true,
+      spawn: form.spawn,
+      yaml: seeded.yaml,
+      loop: loopFiles ? undefined : loop,
+      loopFiles: loopFiles ?? undefined,
+      loopEntry,
+      instructions,
+      model: form.model,
+    })
+    if (!built.ok) {
+      setNotice({ tone: 'warning', text: t(built.blockedReason) })
+      return
+    }
+    setDraftTesting(true)
+    try {
+      const result = await client.runLoopTest(built.request)
+      setDraftTestResult({ ok: result.ok, result })
+    } catch (err) {
+      setDraftTestResult({ ok: false, error: errorMessage(err), result: null })
+    } finally {
+      setDraftTesting(false)
+    }
+  }
+
   const openLoopInProjects = () => {
     if (isNew || inFlight.current || deleting) return
     navigate(projectLoopPath(form.project || detail?.project, name, form.spawn, 'loop'))
@@ -697,6 +819,11 @@ function BuilderView({
             ]}
           />
         )}
+        {isNew && !form.spawn && (
+          <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
+            {t('projects.testDraft')}
+          </Button>
+        )}
         <Button
           icon={Play}
           onClick={() => toggleDock('run')}
@@ -747,6 +874,41 @@ function BuilderView({
 
       {/* The scrollbar sits in the gutter to the right of the cards (-mr/pr), not over their edge. */}
       <div className={cx('-mr-2 min-h-0 flex-1 overflow-y-auto pr-2', tab !== 'config' && 'hidden')}>
+        {isNew && !form.spawn && (
+          <div className="mb-3 rounded-card border border-line bg-surface/60">
+            <ComposePanel
+              analysis={composeAnalysis}
+              entry={loopEntry}
+              onAddTools={() => setToolsDialogOpen(true)}
+              onPlanIntent={handlePlanCompose}
+              onJumpToConfig={() => selectTab('yaml')}
+            />
+            <div className="border-t border-line px-3 py-2">
+              <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                <span>{loopEntry}</span>
+                <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
+                  {t('projects.testDraft')}
+                </Button>
+              </div>
+              <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">
+                {loop}
+              </pre>
+              {draftTestResult && (
+                <div role="status" className="mt-2 flex flex-wrap items-center gap-1.5 rounded border border-line bg-bg px-2.5 py-1.5 text-xs">
+                  <Chip tone={draftTestResult.ok ? 'success' : 'danger'}>
+                    {draftTestResult.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
+                  </Chip>
+                  <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
+                  <Chip tone="accent">{t('projects.draftTest.source.draft')}</Chip>
+                  {draftTestResult.result?.sends?.[0] && (
+                    <span className="truncate text-text">{draftTestResult.result.sends[0]}</span>
+                  )}
+                  {draftTestResult.error && <span className="text-danger">{draftTestResult.error}</span>}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         <ConfigTab
           form={form}
           patch={patch}
@@ -837,6 +999,37 @@ function BuilderView({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {toolbar}
       <Split storageKey="builder.dock" fixed="right" initial={420} min={320} max={760} minOther={480} collapsed={dock === ''} left={main} right={docked} />
+      {toolsDialogOpen && (
+        <StandardToolsDialog
+          digest={catalog.standard_tools_digest}
+          source={loop}
+          files={composeFiles}
+          capabilities={effectiveCapabilities(form.capabilities, catalog)}
+          onClose={() => setToolsDialogOpen(false)}
+          onEdit={(nextSource) => {
+            setLoop(nextSource)
+            markDirty()
+            setToolsDialogOpen(false)
+          }}
+          onSelectForCompose={(sel) => {
+            setToolsDialogOpen(false)
+            handlePlanCompose(sel.kind === 'tool' ? { kind: 'add-tool', id: sel.id, options: sel.options } : { kind: 'add-preset', preset: sel.preset, only: sel.only, exclude: sel.exclude })
+          }}
+        />
+      )}
+      <ComposeDiffDialog
+        open={Boolean(composePlan)}
+        entry={loopEntry}
+        beforeSource={loop}
+        plan={composePlan}
+        stale={Boolean(composePlan && computeCompositionSnapshotDigest(composeSnapshot) !== composePlan.snapshotDigest)}
+        onRecompute={() => {
+          if (lastComposeIntent) handlePlanCompose(lastComposeIntent)
+          else setComposePlan(null)
+        }}
+        onCancel={() => setComposePlan(null)}
+        onAccept={handleAcceptCompose}
+      />
     </div>
   )
 }

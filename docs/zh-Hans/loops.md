@@ -1120,6 +1120,48 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 
 ---
 
+## 14. 使用 `sandclave:loops/v1` 组合循环
+
+对于标准的无状态文本与工具调用智能体，可从 `"sandclave:loops/v1"` 导入 `loops`（参见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)）。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  loops.chat({ tools: ["files_read"], maxToolRounds: 3 });
+}
+```
+
+当你需要自定义路由、斜杠命令或多轮分支时，可以把 `loops.chat` 展开为普通的 `session.inbox()` 循环，并在每轮调用 `loops.turn(msg.text, opts)`：
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type !== "user" || typeof msg.text !== "string" || !msg.text.trim()) {
+      session.skip("expected_user_text");
+      continue;
+    }
+    if (msg.text === "/help") {
+      session.send("Tell me which workspace and file to read.");
+      continue;
+    }
+    const result = loops.turn(msg.text, { tools: ["files_read"], maxToolRounds: 3 });
+    session.send(result.ok ? result.text : "I couldn't complete that request.");
+  }
+}
+```
+
+---
+
 ## 延伸阅读
 
 - [完整配置参考](configuration.md) —— 智能体、记忆、能力、触发器、MCP、渠道。

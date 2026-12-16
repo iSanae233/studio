@@ -18,6 +18,7 @@ interface Props {
   capabilities: readonly string[] | null
   onClose(): void
   onEdit(source: string, file?: { path: string; code: string }): void
+  onSelectForCompose?(selection: { kind: 'tool'; id: ToolId; options: Record<string, unknown> } | { kind: 'preset'; preset: string; only?: ToolId[]; exclude?: ToolId[] }): void
 }
 
 export function StandardToolsDialog(props: Props) {
@@ -36,6 +37,7 @@ export function StandardToolsDialog(props: Props) {
   const [result, setResult] = useState('')
   const [testing, setTesting] = useState(false)
   const [review, setReview] = useState<'reset' | 'remove' | null>(null)
+  const [presetExcludes, setPresetExcludes] = useState<Record<string, ToolId[]>>({})
   const old = existing.find(entry => entry.id === id)
   const spec = standardCatalog.tools[id]
   const raw = edits[id] ?? JSON.stringify(old?.options ?? {}, null, 2)
@@ -161,7 +163,20 @@ export function StandardToolsDialog(props: Props) {
           {problem && <p role="alert" className="text-danger">{problem}</p>}
           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
             {!old?.detached && <>
-              <Button size="sm" variant="primary" disabled={blocked || !!problem} onClick={() => insert(short)}>{label(old ? 'update' : 'add')}</Button>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={blocked || !!problem}
+                onClick={() => {
+                  if (props.onSelectForCompose && !old) {
+                    props.onSelectForCompose({ kind: 'tool', id, options })
+                    return
+                  }
+                  insert(short)
+                }}
+              >
+                {props.onSelectForCompose && !old ? t('projects.compose.reviewChanges') : label(old ? 'update' : 'add')}
+              </Button>
               <Button size="sm" disabled={blocked || !!problem} onClick={() => insert(definition)}>{label('detach')}</Button>
               <Button size="sm" disabled={blocked || !!problem || target in files} onClick={() => onEdit(old ? editRegistration(source, old, '') : source, { path: target, code: '// af-prelude-version: 2\n' + definition + '\n' })}>{label('file')}</Button>
             </>}
@@ -170,13 +185,59 @@ export function StandardToolsDialog(props: Props) {
               else { setTab('compare'); setReview(action) }
             }}>{label(review === action ? (action === 'reset' ? 'confirmReset' : 'confirmRemove') : action)}</Button>)}
           </div>
-          <details>
-            <summary className="cursor-pointer text-muted">{label('presets')}</summary>
-            {presets.map(([key, values]) => <div className="mt-2 flex items-center gap-2" key={key}>
-              <Button size="sm" disabled={!compatible || values.some(name => registered.has(standardCatalog.tools[name as ToolId].name))}
-                onClick={() => onEdit(editRegistration(source, undefined, 'tool.use("preset.' + key + '");'))}>+ {key}</Button>
-              <span>{values.join(', ')}</span>
-            </div>)}
+          <details open>
+            <summary className="cursor-pointer font-medium text-text">{label('presets')}</summary>
+            <div className="mt-2 space-y-2">
+              {presets.map(([key, values]) => {
+                const excluded = new Set(presetExcludes[key] ?? [])
+                const activeMembers = (values as ToolId[]).filter((v) => !excluded.has(v))
+                const hasRegistered = activeMembers.some((name) => registered.has(standardCatalog.tools[name].name))
+                return (
+                  <div key={key} className="rounded border border-line bg-bg p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-text">preset.{key}</span>
+                      <Button
+                        size="sm"
+                        disabled={!compatible || activeMembers.length === 0 || hasRegistered}
+                        onClick={() => {
+                          const exc = presetExcludes[key] ?? []
+                          if (props.onSelectForCompose) {
+                            props.onSelectForCompose({ kind: 'preset', preset: key, exclude: exc.length ? exc : undefined })
+                            return
+                          }
+                          const opts = exc.length ? `, ${JSON.stringify({ exclude: exc })}` : ''
+                          onEdit(editRegistration(source, undefined, `tool.use("preset.${key}"${opts});`))
+                        }}
+                      >
+                        + {key}
+                      </Button>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {(values as ToolId[]).map((member) => {
+                        const checked = !excluded.has(member)
+                        const mSpec = standardCatalog.tools[member]
+                        return (
+                          <label key={member} className="inline-flex items-center gap-1 text-[11px] text-muted">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? (presetExcludes[key] ?? []).filter((x) => x !== member)
+                                  : [...(presetExcludes[key] ?? []), member]
+                                setPresetExcludes({ ...presetExcludes, [key]: next })
+                              }}
+                            />
+                            <span>{member}</span>
+                            <Chip tone={mSpec.effect === 'read' ? 'neutral' : 'warning'}>{mSpec.effect}</Chip>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </details>
         </section>
       </div>

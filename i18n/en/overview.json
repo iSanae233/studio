@@ -147,5 +147,6 @@
   "overview.metric.sandclave_files_scratch_swept": "Expired scratch swept",
   "overview.metric.sandclave_studio_chats": "Studio playground turns",
   "overview.metric.sandclave_studio_chat_errors": "Studio playground errors",
-  "overview.metric.sandclave_studio_trace_events": "Studio trace events"
+  "overview.metric.sandclave_studio_trace_events": "Studio trace events",
+  "overview.onboardStandardAssistant": "New text assistant draft"
 }

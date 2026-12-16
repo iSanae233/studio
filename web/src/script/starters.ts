@@ -50,6 +50,74 @@ function loop(): void {
 `
 }
 
+export function standardChatStarter(preludeVersion = 2): string {
+  return `// af-prelude-version: ${preludeVersion}
+import { loops } from "sandclave:loops/v1";
+
+function loop(): void {
+  loops.chat();
+}
+`
+}
+
+export function standardChatScenarioYaml(): string {
+  return `timeout: 3s
+messages:
+  - text: FIRST_SENTINEL
+  - text: SECOND_SENTINEL
+llm:
+  - match: FIRST_SENTINEL
+    text: Hello from assistant one.
+  - match: SECOND_SENTINEL
+    text: Hello from assistant two.
+expect:
+  - Hello from assistant one.
+  - Hello from assistant two.
+expect_ops: [llm.chat, llm.chat]
+`
+}
+
+export function standardFileReaderStarter(preludeVersion = 2): string {
+  return `// af-prelude-version: ${preludeVersion}
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop(): void {
+  loops.chat({ tools: ["files_read"], maxToolRounds: 3 });
+}
+`
+}
+
+export function standardFileReaderScenarioYaml(): string {
+  return `timeout: 5s
+messages:
+  - text: What is in README.md?
+llm:
+  - match: ONLY_IN_TOOL_7F3
+    text: Project overview.
+  - tool_calls:
+      - id: read1
+        name: files_read
+        args: { workspace: app, path: README.md }
+ops:
+  files.read: '{"ok":true,"content":"ONLY_IN_TOOL_7F3","truncated":false,"entry":{"revision":1}}'
+expect:
+  - Project overview.
+expect_ops: [tools.list, llm.chat, files.read, llm.chat]
+`
+}
+
+export function defaultScenarioForSource(source: string, templateId?: string): { id: string; yaml: string } {
+  if (templateId === 'standard-file-reader-v1' || /\bfiles\.(?:read|meta)\b|\bfiles_read\b/.test(source)) {
+    return { id: 'read', yaml: standardFileReaderScenarioYaml() }
+  }
+  if (templateId === 'standard-chat-v1' || /\bsandclave:loops\/v1\b/.test(source)) {
+    return { id: 'chat', yaml: standardChatScenarioYaml() }
+  }
+  return { id: 'echo', yaml: defaultEchoScenarioYaml() }
+}
+
 export const LOOP_RECIPES: readonly LoopRecipe[] = [
   {
     id: 'text-attachments',
@@ -281,13 +349,13 @@ function loop(): void {
         content: res.text,
         tool_calls: res.tool_calls ?? undefined,
       });
-      if (res.finish_reason !== "tool_calls" || !res.tool_calls?.length) {
+      if (!res.tool_calls?.length) {
         session.send(res.text);
         break;
       }
       for (const call of res.tool_calls) {
         const result = tools.run(call.name, call.args ?? {});
-        messages.push({ role: "tool", tool_call_id: call.id, tool_result: result });
+        messages.push({ role: "tool", tool_call_id: call.id, content: json.encode(result) });
       }
     }
   }
@@ -302,10 +370,17 @@ shell:
 messages:
   - text: list files
 llm:
-  - match: list files
+  - match: ONLY_IN_TOOL_7F3
     text: "Done."
+  - tool_calls:
+      - id: sh1
+        name: shell_exec
+        args: { command: "ls" }
+ops:
+  shell.run: '{"ok":true,"exit_code":0,"stdout":"ONLY_IN_TOOL_7F3","stderr":""}'
 expect:
   - Done.
+expect_ops: [tools.list, llm.chat, shell.run, llm.chat]
 `,
   },
 ]

@@ -231,10 +231,24 @@ export function ResultsDrawer({
                         ))}
                       </select>
                     )}
-                    <Chip tone={selectedRun.result?.ok ? 'success' : 'danger'}>
-                      {selectedRun.result?.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
+                    <Chip
+                      tone={
+                        selectedRun.result?.ok
+                          ? selectedRun.result.assertions.length === 0
+                            ? 'neutral'
+                            : 'success'
+                          : 'danger'
+                      }
+                    >
+                      {selectedRun.result?.ok
+                        ? selectedRun.result.assertions.length === 0
+                          ? t('projects.draftTest.unasserted')
+                          : t('projects.draftTest.passed')
+                        : t('projects.draftTest.failed')}
                     </Chip>
                     <Chip tone="accent">{t(`projects.draftTest.source.${selectedRun.sourceInfo.loopSource}`)}</Chip>
+                    <Chip tone="neutral">{t('projects.draftTest.modelSource', { src: selectedRun.sourceInfo.modelSource })}</Chip>
+                    <Chip tone="neutral">{t('projects.draftTest.instructionsSource', { src: selectedRun.sourceInfo.instructionsSource })}</Chip>
                     <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
                     {selectedRun.sourceInfo.warnings.map((w) => (
                       <Chip key={w} tone="warning">

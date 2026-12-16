@@ -1,4 +1,5 @@
 import { standardCatalog } from './standardTools.generated'
+import { expandRegistrationIds, registrations } from './standardTools'
 import { t as i18n } from '@/i18n'
 import {
   GENERATED_EXPORTED_TYPES,
@@ -12,7 +13,7 @@ import {
   unavailableGlobals,
 } from './api'
 import { lex, type Span } from './lexer'
-import { analyzeBundleImports, type ImportedSymbol } from './project'
+import { analyzeBundleImports, parseImports, type ImportedSymbol } from './project'
 import {
   RuneText,
   SeverityError,
@@ -479,7 +480,7 @@ export function analyzeSource(src: string, ctx: AnalysisContext): AnalysisResult
   let allowUnknownGlobals = header.hasImport && !ctx.bundleFiles && !ctx.packageFiles
   const importedTypes = new Set<string>()
   let importedLoop = false
-  if (ctx.bundleFiles || ctx.packageFiles || header.hasImport) {
+  if (ctx.bundleFiles || ctx.packageFiles || header.hasImport || parseImports(src).length > 0) {
     const bundleInfo = analyzeBundleImports(src, ctx.activeFile ?? '', ctx.bundleFiles, ctx.packageFiles)
     importDiags = bundleInfo.diagnostics
     model.importedSymbols = bundleInfo.importedSymbols
@@ -1852,11 +1853,14 @@ class Analyzer {
           const arg = toks[callCheckIdx + 1]
           const name = arg?.kind === 'string' && /^["'][a-z_.]+["']$/.test(arg.lit) ? arg.lit.slice(1, -1) : ''
           if (name) {
-            const preset = Object.entries(standardCatalog.presets).find(([key]) => 'preset.' + key === name)
-            const fullGroup = parts[1].lit === 'use' && toks[callCheckIdx + 2]?.lit === ')'
-            const entries = Object.entries(standardCatalog.tools).filter(([id, spec]) =>
-              id === name || (fullGroup && (spec.group === name || preset?.[1].includes(id))))
-            for (const cap of new Set(entries.map(([, spec]) => spec.capability))) {
+            const matchingReg = registrations(this.model.source).find((r) => r.id === name && r.from <= arg.start && r.to >= arg.end)
+            const expanded = matchingReg ? expandRegistrationIds(matchingReg.id, matchingReg.options) : null
+            const entries = expanded
+              ? expanded.map((id) => standardCatalog.tools[id])
+              : name in standardCatalog.tools
+                ? [standardCatalog.tools[name as keyof typeof standardCatalog.tools]]
+                : []
+            for (const cap of new Set(entries.map((spec) => spec.capability))) {
               if (cap !== 'tools' && this.missingCapability(cap)) {
                 this.diag(arg, SeverityWarning, 'capability.missing',
                   i18n('script.diag.capabilityMissing', { path: name, capability: quote(cap) }), cap)
@@ -1869,6 +1873,39 @@ class Analyzer {
         }
         i = endIdx
         continue
+      }
+
+      if (
+        isCall &&
+        parts.length === 2 &&
+        (parts[1].lit === 'chat' || parts[1].lit === 'turn') &&
+        this.model.importedSymbols?.some((s) => s.name === rootName && s.fromFile === 'package:sandclave:loops/v1')
+      ) {
+        if (this.missingCapability('llm.chat')) {
+          this.diag(parts[1], SeverityWarning, 'capability.missing',
+            i18n('script.diag.capabilityMissing', { path: `${rootName}.${parts[1].lit}`, capability: quote('llm.chat') }), 'llm.chat')
+        }
+        // Check if options object includes non-empty tools array: tools: ["..."]
+        let depth = 1
+        for (let k = callCheckIdx + 1; k < toks.length && depth > 0; k++) {
+          const tk = toks[k]
+          if (tk.lit === '(') depth++
+          else if (tk.lit === ')') depth--
+          else if (
+            depth === 1 &&
+            tk.kind === 'name' &&
+            tk.lit === 'tools' &&
+            toks[k + 1]?.lit === ':' &&
+            toks[k + 2]?.lit === '[' &&
+            toks[k + 3]?.lit !== ']'
+          ) {
+            if (this.missingCapability('tools')) {
+              this.diag(tk, SeverityWarning, 'capability.missing',
+                i18n('script.diag.capabilityMissing', { path: `${rootName}.${parts[1].lit}`, capability: quote('tools') }), 'tools')
+            }
+            break
+          }
+        }
       }
 
       if (!isKnownGlobal(rootName) && !this.model.globals.has(rootName) && !this.typeNames.has(rootName)) {

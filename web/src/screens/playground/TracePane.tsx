@@ -194,7 +194,15 @@ export function TracePane({
     <>
       <header className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line py-2 pl-3 pr-2">
         {!embedded && <h2 className="shrink-0 text-md font-semibold leading-tight">{t('playground.trace')}</h2>}
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">{events !== null && t('playground.traceTokens', { n: traceTokens(events) })}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+          {events !== null && t('playground.traceTokens', { n: traceTokens(events) })}
+        </span>
+        {events !== null && events.length > 0 && (
+          <span className="font-mono text-[11px] text-faint">
+            {`${new Set(events.map((e) => e.turn || e.session)).size}t`}
+            {events.some((e) => e.kind === 'op.end' && !e.text) && ` · ${t('playground.payloadNotCaptured')}`}
+          </span>
+        )}
         {showMap && total > 0 && (
           <Segmented
             value={view}

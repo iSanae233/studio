@@ -523,6 +523,22 @@ export interface CodeEditorProps {
   className?: string
 }
 
+export function applyEditorEdits(
+  view: EditorView | null | undefined,
+  changes: { from: number; to: number; insert: string },
+): boolean {
+  if (!view) return false
+  const sel = view.state.selection.main
+  const docLen = view.state.doc.length
+  const anchor = Math.min(sel.anchor, changes.from + changes.insert.length + Math.max(0, docLen - changes.to))
+  view.dispatch({
+    changes,
+    selection: { anchor: Math.max(0, anchor) },
+    annotations: Transaction.addToHistory.of(true),
+  })
+  return true
+}
+
 export function CodeEditor({
   value,
   onChange,

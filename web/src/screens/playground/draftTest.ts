@@ -3,6 +3,7 @@ import type { LoopTestRequest, State } from '@/api/types'
 
 export interface DraftTestInput {
   agent: string
+  isNew?: boolean
   spawn?: boolean
   yaml: string
   loop?: string
@@ -10,6 +11,8 @@ export interface DraftTestInput {
   loopEntry?: string
   instructions?: string
   model?: string
+  savedInstructions?: string
+  savedModel?: string
   dirtyPackages?: string[]
   /** Whether the agent has unsaved config edits outside loop/instructions/model. */
   hasUnsavedConfig?: boolean
@@ -19,8 +22,8 @@ export interface DraftTestSourceInfo {
   mode: 'single' | 'bundle' | 'saved'
   digest: string
   loopSource: 'draft' | 'saved'
-  modelSource: 'draft' | 'saved' | 'yaml'
-  instructionsSource: 'draft' | 'saved' | 'yaml'
+  modelSource: 'draft' | 'yaml' | 'saved' | 'default'
+  instructionsSource: 'draft' | 'yaml' | 'saved' | 'default'
   mocked: boolean
   warnings: string[]
 }
@@ -90,6 +93,9 @@ export function buildDraftLoopTestRequest(input: DraftTestInput): DraftTestBuild
   }
 
   const yamlAgent = typeof parsed.agent === 'string' ? parsed.agent.trim() : ''
+  if (input.isNew && yamlAgent) {
+    return { ok: false, blockedReason: 'projects.draftTest.blockedAgentMismatch' }
+  }
   if (yamlAgent && input.agent && yamlAgent !== input.agent) {
     return { ok: false, blockedReason: 'projects.draftTest.blockedAgentMismatch' }
   }
@@ -111,7 +117,7 @@ export function buildDraftLoopTestRequest(input: DraftTestInput): DraftTestBuild
 
   const req: LoopTestRequest = {
     yaml: input.yaml,
-    agent: input.agent || yamlAgent || undefined,
+    agent: input.isNew ? undefined : (input.agent || yamlAgent || undefined),
   }
 
   if (isBundle) {
@@ -133,13 +139,36 @@ export function buildDraftLoopTestRequest(input: DraftTestInput): DraftTestBuild
     req.loop_source = src
   }
 
+  // Match Runtime precedence: nonblank request field > scenario YAML > saved agent > default.
   const yamlInstructions = typeof parsed.instructions === 'string' ? parsed.instructions.trim() : ''
   const yamlModel = typeof parsed.model === 'string' ? parsed.model.trim() : ''
-  if (input.instructions?.trim()) {
-    req.instructions = input.instructions
-  }
-  if (input.model?.trim()) {
+  const draftInstructions = input.instructions?.trim() ?? ''
+  const draftModel = input.model?.trim() ?? ''
+  const savedInstructions = input.savedInstructions?.trim() ?? ''
+  const savedModel = input.savedModel?.trim() ?? ''
+
+  const modelEdited = input.savedModel !== undefined ? draftModel !== savedModel : draftModel !== ''
+  const instructionsEdited =
+    input.savedInstructions !== undefined ? draftInstructions !== savedInstructions : draftInstructions !== ''
+
+  let modelSource: DraftTestSourceInfo['modelSource'] = 'default'
+  if (draftModel && (!yamlModel || modelEdited)) {
     req.model = input.model
+    modelSource = input.savedModel !== undefined && !modelEdited ? 'saved' : 'draft'
+  } else if (yamlModel) {
+    modelSource = 'yaml'
+  } else if (!input.isNew && savedModel) {
+    modelSource = 'saved'
+  }
+
+  let instructionsSource: DraftTestSourceInfo['instructionsSource'] = 'default'
+  if (draftInstructions && (!yamlInstructions || instructionsEdited)) {
+    req.instructions = input.instructions
+    instructionsSource = input.savedInstructions !== undefined && !instructionsEdited ? 'saved' : 'draft'
+  } else if (yamlInstructions) {
+    instructionsSource = 'yaml'
+  } else if (!input.isNew && savedInstructions) {
+    instructionsSource = 'saved'
   }
 
   const digest = computeDraftDigest(input)
@@ -150,8 +179,8 @@ export function buildDraftLoopTestRequest(input: DraftTestInput): DraftTestBuild
       mode: isBundle ? 'bundle' : 'single',
       digest,
       loopSource: 'draft',
-      modelSource: yamlModel ? 'yaml' : input.model?.trim() ? 'draft' : 'saved',
-      instructionsSource: yamlInstructions ? 'yaml' : input.instructions?.trim() ? 'draft' : 'saved',
+      modelSource,
+      instructionsSource,
       mocked: true,
       warnings,
     },

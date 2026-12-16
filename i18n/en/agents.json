@@ -57,5 +57,9 @@
   "agents.template.qq-group-bot.description": "QQ group assistant: retains recent group context, answers @-mentions, quote-replies, bot names/aliases, or contextually relevant group messages ([NO_REPLY] otherwise), and enforces cooldowns.",
   "agents.template.telegram-group-bot.title": "Telegram Group Chatbot",
   "agents.template.telegram-group-bot.description": "Telegram group assistant: answers @-mentions, replies, or an optional trigger phrase, enforces cooldowns, keeps each group's context separate with explicit retention, and stays quiet otherwise.",
+  "agents.template.standard-chat-v1.title": "Text assistant",
+  "agents.template.standard-chat-v1.description": "Stateless text assistant powered by sandclave:loops/v1 with no tools, memory, or background jobs enabled by default.",
+  "agents.template.standard-file-reader-v1.title": "File reader assistant",
+  "agents.template.standard-file-reader-v1.description": "Text assistant with bounded read-only workspace file access via tool.use(\"files.read\") and loops.chat().",
   "agents.editLoop": "Edit loop for {name}"
 }

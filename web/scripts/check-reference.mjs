@@ -8,29 +8,49 @@ const docs = fileURLToPath(new URL('../../docs/', import.meta.url))
 const temp = mkdtempSync(join(process.cwd(), 'node_modules/.reference-'))
 try {
   const types = readFileSync(join(docs, 'ts/af.d.ts'), 'utf8')
+  const stdToolsTypes = readFileSync(join(docs, 'ts/standard_tools.d.ts'), 'utf8')
+  const stdLoopsTypes = readFileSync(join(docs, 'ts/standard_loops.d.ts'), 'utf8')
   const exports = Array.from(types.matchAll(/export (?:type|interface) (\w+)/g), (m) => m[1])
   writeFileSync(join(temp, 'af.d.ts'), types)
-  const files = []
+  writeFileSync(join(temp, 'standard_tools.d.ts'), stdToolsTypes)
+  writeFileSync(join(temp, 'standard_loops.d.ts'), stdLoopsTypes)
+  const files = [join(temp, 'af.d.ts'), join(temp, 'standard_tools.d.ts'), join(temp, 'standard_loops.d.ts')]
   for (const lang of ['', 'zh-Hans']) {
-    for (const guide of ['ops-reference', 'types-reference', 'standard-tools']) {
+    for (const guide of ['ops-reference', 'types-reference', 'standard-tools', 'loops', 'loops-reference']) {
       const text = readFileSync(join(docs, lang, guide + '.md'), 'utf8')
       const lines = ["import type { " + exports.join(',') + " } from './af'"]
+      const onlyModules = guide === 'loops' || guide === 'loops-reference'
+      let fenceCount = 0
+      let modIndex = 0
       for (const match of text.matchAll(/^```(?:ts|typescript)\r?\n([\s\S]*?)^```/gm)) {
+        const code = match[1]
+        if (onlyModules && !/^\s*import\s+\{[^}]*\}\s+from\s+["']sandclave:loops\/v1["']/m.test(code)) {
+          continue
+        }
+        fenceCount++
         const line = text.slice(0, match.index).split('\n').length
+        if (/^\s*(?:import|export)\s/m.test(code)) {
+          const modFile = join(temp, (lang || 'en') + '-' + guide + '-mod-' + (++modIndex) + '.ts')
+          writeFileSync(modFile, lines[0] + '\n' + code + '\nexport {}\n')
+          files.push(modFile)
+          continue
+        }
         lines.push('namespace FenceAtLine' + line + ' {')
-        if (/router\.state\.|function routeLoop\(/.test(match[1])) {
+        if (/router\.state\.|function routeLoop\(/.test(code)) {
           lines.push('declare const router: RouterGlobals["router"], session: RouterGlobals["session"]')
         }
-        lines.push(match[1], '}')
+        lines.push(code, '}')
       }
-      if (lines.length === 1) throw new Error('No examples found in ' + guide)
-      const file = join(temp, (lang || 'en') + '-' + guide + '.ts')
-      writeFileSync(file, lines.join('\n'))
-      files.push(file)
+      if (fenceCount === 0) throw new Error('No examples found in ' + guide)
+      if (lines.length > 1) {
+        const file = join(temp, (lang || 'en') + '-' + guide + '.ts')
+        writeFileSync(file, lines.join('\n'))
+        files.push(file)
+      }
     }
   }
   execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--ignoreConfig', '--strict',
-    '--lib', 'es2023', '--skipLibCheck', '--noEmit', ...files], { stdio: 'inherit' })
+    '--lib', 'es2023', '--moduleResolution', 'bundler', '--skipLibCheck', '--noEmit', ...files], { stdio: 'inherit' })
 } finally {
   rmSync(temp, { recursive: true, force: true })
 }

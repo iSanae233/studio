@@ -1,6 +1,7 @@
 import { typescriptLanguage } from '@codemirror/lang-javascript'
 import type { SyntaxNode } from '@lezer/common'
 import { lookup } from './api'
+import { parseImports } from './project'
 
 export type FlowNodeKind = 'entry' | 'decision' | 'op' | 'helper' | 'catch' | 'exit'
 export type FlowEdgeKind = 'next' | 'true' | 'false' | 'case' | 'loop' | 'catch'
@@ -468,6 +469,25 @@ export function extractLoopFlow(
       if (callee.name === 'MemberExpression') {
         const path = memberPath(callee, pf.src)
         if (!path) return
+        const loopsBindings = new Set<string>()
+        for (const imp of parseImports(pf.src)) {
+          if (imp.spec !== 'sandclave:loops/v1') continue
+          for (const b of imp.bindings) {
+            if (!b.isType && b.kind === 'named' && b.orig === 'loops') loopsBindings.add(b.local)
+          }
+        }
+        const [lRoot, lMethod] = path.split('.')
+        if (loopsBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn')) {
+          out.push({
+            kind: 'op',
+            op: lMethod === 'chat' ? 'session.inbox' : 'llm.chat',
+            capability: 'llm.chat',
+            target: lMethod === 'chat' ? 'Chat' : 'Turn',
+            callText: pf.src.slice(cur.from, cur.to),
+            line,
+          })
+          return
+        }
         const entry = lookup(path)
         if (!entry || entry.kind !== 'function') return
         if (!inCatch && NOISE_OPS.has(path)) return

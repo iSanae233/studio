@@ -50,6 +50,7 @@ export interface Catalog {
   packages?: string[] | null
   prompt_keys: string[] | null
   standard_tools_digest?: string
+  standard_loops_digest?: string
   prelude_version: number
   templates: Template[] | null
 }
