@@ -56,7 +56,7 @@ import {
   type Notice,
 } from './builder/model'
 
-type TabID = 'config' | 'instructions' | 'yaml'
+type TabID = 'compose' | 'config' | 'instructions' | 'yaml'
 /** What the dock beside the editor shows; '' is closed. */
 type Dock = '' | 'run' | 'docs'
 
@@ -269,8 +269,8 @@ function BuilderView({
   // The verb shown on the Apply button while a request is in flight.
   const [busy, setBusy] = useState('')
   const [deleting, setDeleting] = useState(false)
-  const [tab, setTab] = useState<TabID>('config')
-  const [visited, setVisited] = useState<Record<TabID, boolean>>(() => ({ config: true, instructions: false, yaml: false }))
+  const [tab, setTab] = useState<TabID>(form.spawn ? 'config' : 'compose')
+  const [visited, setVisited] = useState<Record<TabID, boolean>>(() => ({ compose: !form.spawn, config: true, instructions: false, yaml: false }))
 
   const alive = useAlive()
   const inFlight = useRef(false)
@@ -396,6 +396,7 @@ function BuilderView({
   const prepare = (): { name: string; yaml: string } | null => {
     const bad = nameError(form.name)
     if (bad) {
+      selectTab('config')
       setError(t(bad))
       return null
     }
@@ -693,16 +694,18 @@ function BuilderView({
   )
 
   const scenarios = useMemo(() => {
-    const defaults: Record<string, string> = { starter: defaultScenarioForSource(loop, template?.name).yaml }
+    const defaults: Record<string, string> = { starter: defaultScenarioForSource(entryLoopSrc).yaml }
     for (const { commands } of composeAnalysis.targets) {
       for (const { command, reply } of commands ?? []) defaults[command] ??= commandScenarioYaml(command, reply)
     }
     return { ...defaults, ...scenarioDrafts }
-  }, [composeAnalysis.targets, loop, template?.name, scenarioDrafts])
+  }, [composeAnalysis.targets, entryLoopSrc, scenarioDrafts])
   const selectedScenario = Object.hasOwn(scenarios, activeScenario) ? activeScenario : 'starter'
   const scenarioYaml = scenarios[selectedScenario]
-  const draftTestSnapshot = { yaml: scenarioYaml, loop, loopFiles: loopFiles ?? undefined, loopEntry, instructions, model: form.model }
-  const draftTestDigest = computeDraftDigest(draftTestSnapshot)
+  const draftTestSnapshot = { yaml: scenarioYaml, loop: entryLoopSrc, loopFiles: loopFiles ?? undefined, loopEntry, instructions, model: form.model }
+  const testKey = `${name}:${computeDraftDigest(draftTestSnapshot)}`
+  const staleTest = draftTestResult?.digest !== testKey
+  const unasserted = draftTestResult?.ok && !draftTestResult.result?.assertions?.length
   const editingFile = sourceFile && Object.hasOwn(composeFiles, sourceFile) ? sourceFile : loopEntry
   const sourceExtensions = useMemo(() => [scriptSupport({
     ...scriptOptions,
@@ -795,8 +798,10 @@ function BuilderView({
     }
     const built = buildDraftLoopTestRequest({
       ...draftTestSnapshot,
-      agent: form.name,
-      isNew: true,
+      agent: isNew ? form.name : name,
+      isNew,
+      savedModel: detail?.model ?? detail?.agent?.model,
+      savedInstructions: detail ? lf(detail.instructions) : undefined,
       spawn: form.spawn,
     })
     if (!built.ok) {
@@ -806,9 +811,9 @@ function BuilderView({
     setDraftTesting(true)
     try {
       const result = await client.runLoopTest(built.request)
-      setDraftTestResult({ digest: built.info.digest, ok: result.ok, error: result.error, result })
+      setDraftTestResult({ digest: testKey, ok: result.ok, error: result.error, result })
     } catch (err) {
-      setDraftTestResult({ digest: built.info.digest, ok: false, error: errorMessage(err), result: null })
+      setDraftTestResult({ digest: testKey, ok: false, error: errorMessage(err), result: null })
     } finally {
       setDraftTesting(false)
     }
@@ -822,7 +827,7 @@ function BuilderView({
   // ---- render -----------------------------------------------------------------
 
   const locked = busy !== '' || deleting
-  const hasToolDefs = useMemo(() => loopHasToolDefs(loop), [loop])
+  const hasToolDefs = useMemo(() => Object.values(composeFiles).some((src) => loopHasToolDefs(src)), [composeFiles])
   const status = headerStatus(dirty, detail, unpersisted)
   const applyLabel = busy || (isVirtualCell ? t('common.save') : persist ? t('builder.applySave') : t('common.apply'))
   const dockToggle = (on: boolean) => cx(on && 'border-accent/50 bg-surface2 text-text')
@@ -835,6 +840,8 @@ function BuilderView({
     { id: 'instructions', label: t('builder.tabInstructions'), icon: FileText },
     { id: 'yaml', label: 'YAML', icon: Braces },
   ]
+
+  if (!form.spawn) tabs.unshift({ id: 'compose', label: t('projects.compose.button'), icon: FileCode2 })
 
   // The toolbar spans the editor and the dock, so its actions keep their room
   // however wide the dock is dragged.
@@ -895,8 +902,8 @@ function BuilderView({
             ]}
           />
         )}
-        {isNew && !form.spawn && tab !== 'config' && (
-          <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
+        {!form.spawn && tab !== 'compose' && (
+          <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => { selectTab('compose'); void runBuilderDraftTest() }}>
             {t('projects.testDraft')}
           </Button>
         )}
@@ -949,13 +956,20 @@ function BuilderView({
       <Tabs tabs={tabs} value={tab} onChange={selectTab} />
 
       {/* The scrollbar sits in the gutter to the right of the cards (-mr/pr), not over their edge. */}
-      <div className={cx('-mr-2 min-h-0 flex-1 overflow-y-auto pr-2', tab !== 'config' && 'hidden')}>
-        {isNew && !form.spawn && (
-          <div className="mb-3 rounded-card border border-line bg-surface/60">
+      <div className={cx('-mr-2 min-h-0 flex-1 overflow-y-auto pr-2', tab !== 'compose' && 'hidden')}>
+        {!form.spawn && (
+          <div className="my-3 rounded-card border border-line bg-surface/60">
             <div className="border-b border-line bg-surface px-4 py-3">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="min-w-0 flex-1 basis-60">
-                  <h2 className="font-semibold">{t('builder.tryTitle')}</h2>
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <h2 className="font-semibold">{t('builder.tryTitle')}</h2>
+                    <button type="button" className="break-all text-xs text-muted hover:text-accent hover:underline"
+                      onClick={() => selectTab(rawDirty ? 'yaml' : 'config')}>
+                      {isNew && `${form.name || t('builder.newAgent')} · `}
+                      {rawDirty ? 'YAML' : `${t('builder.model')} · ${form.model || t('builder.defaultModel')}`}
+                    </button>
+                  </div>
                   <p className="mt-1 text-sm text-muted">{t('builder.tryHint')}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -977,13 +991,14 @@ function BuilderView({
                   </select>
                 </label>
               )}
+              {rawDirty && <p className="mt-2 text-xs text-warning">{t('projects.draftTest.warnUnsavedConfig')}</p>}
               {testSourceOpen && <CodeEditor key={selectedScenario} language="yaml" value={scenarioYaml} onChange={(next) => {
                 if (next !== scenarioYaml) setScenarioDrafts((current) => ({ ...current, [selectedScenario]: next }))
               }} className="mt-2 h-48 rounded border border-line" />}
               {draftTestResult && (
                 <div role="status" className="mt-2 flex flex-wrap items-center gap-1.5 rounded border border-line bg-bg px-2.5 py-1.5 text-xs">
-                  <Chip tone={draftTestResult.digest !== draftTestDigest ? 'warning' : draftTestResult.ok ? 'success' : 'danger'}>
-                    {draftTestResult.digest !== draftTestDigest ? t('projects.draftTest.stale') : draftTestResult.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
+                  <Chip tone={staleTest || unasserted ? 'warning' : draftTestResult.ok ? 'success' : 'danger'}>
+                    {staleTest ? t('projects.draftTest.stale') : unasserted ? t('projects.draftTest.unasserted') : draftTestResult.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
                   </Chip>
                   <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
                   <Chip tone="accent">{t('projects.draftTest.source.draft')}</Chip>
@@ -995,14 +1010,14 @@ function BuilderView({
               )}
             </div>
             <ComposePanel
-              guided={!!template && template.name === 'standard-chat-v1' && !sourceOpen}
+              guided={!sourceOpen}
               analysis={composeAnalysis}
               entry={loopEntry}
               targetId={composeCallId}
               onSelectTarget={setComposeCallId}
               onAddTools={(id) => { setToolTargetId(id); setToolsDialogOpen(true) }}
               onPlanIntent={handlePlanCompose}
-              onJumpToConfig={() => selectTab('yaml')}
+              onJumpToConfig={() => selectTab(rawDirty ? 'yaml' : 'config')}
               onJumpToSource={openSource}
             />
             <div className="border-t border-line px-3 py-2">
@@ -1031,11 +1046,14 @@ function BuilderView({
                     }} className="h-56 rounded border border-line" />
                 </div>
               ) : (
-                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{loop}</pre>
+                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{entryLoopSrc}</pre>
               )}
             </div>
           </div>
         )}
+      </div>
+
+      <div className={cx('-mr-2 min-h-0 flex-1 overflow-y-auto pr-2', tab !== 'config' && 'hidden')}>
         <ConfigTab
           form={form}
           patch={patch}
@@ -1055,7 +1073,6 @@ function BuilderView({
             fileCount: loopFileCount,
             errors: loopErrors,
             warnings: loopWarnings,
-            onOpenLoop: openLoopInProjects,
             isNew,
           }}
           projects={projects ?? []}
@@ -1123,13 +1140,13 @@ function BuilderView({
   )
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className={cx('flex h-full min-h-0 min-w-0 flex-1 flex-col', dock === '' && 'mx-auto w-full max-w-7xl')}>
       {toolbar}
       <Split storageKey="builder.dock" fixed="right" initial={420} min={320} max={760} minOther={480} collapsed={dock === ''} left={main} right={docked} />
       {toolsDialogOpen && (
         <StandardToolsDialog
           digest={catalog.standard_tools_digest}
-          source={loop}
+          source={entryLoopSrc}
           files={composeFiles}
           capabilities={effectiveCapabilities(form.capabilities, catalog)}
           onClose={() => setToolsDialogOpen(false)}

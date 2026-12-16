@@ -11,6 +11,8 @@ A loop tells your assistant what to do when a message arrives. Start with the bu
 
 You now have two paths. An exact `/help` gets your fixed reply without asking the model. Other messages still go to chat. Use **Edit reply** to change the answer. You can stop here or [connect a live model](build-an-assistant.md).
 
+**Pick up where you left off.** In **Config**, choose an unused name and a model, then click **Apply & save**. To reopen the assistant, choose **Edit** beside its name in **Overview**. You’ll return to **Compose**, where you can change a reply or choose **Edit source**. **Test draft** checks your changes without replacing the saved agent.
+
 **Missing Start a draft?** Connect Studio to a compatible runtime. If you see **Browse templates**, check which assistants that runtime offers. [Setup and connections](getting-started.md) covers connecting Studio.
 
 ## What changed in the code?

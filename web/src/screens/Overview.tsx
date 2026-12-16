@@ -2,7 +2,7 @@
 // seconds while open.
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Activity, BookOpen, ChevronDown, FileCode2, MessageSquare, Pencil, RotateCcw, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowRight, Activity, BookOpen, ChevronDown, MessageSquare, Pencil, RotateCcw, RotateCw, Sparkles } from 'lucide-react'
 import type { Metrics, State, StateAgent, StateChannel } from '@/api/types'
 import { errorMessage } from '@/api/client'
 import { AsyncView, Banner, Button, Chip, IconButton, Meter, Page, Section, StatTile, StatusChip, Table } from '@/components/ui'
@@ -10,7 +10,6 @@ import { useAlive, useAsync, useScreenActions, useStored } from '@/lib/hooks'
 import { humanBytes, humanCount, humanDuration, orDash, shortID } from '@/lib/format'
 import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { t, useLang } from '@/i18n'
-import { projectLoopPath } from '@/nav'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { toastError, useUI } from '@/state/ui'
 import { defaultChatStarter } from '@/script/starters'
@@ -229,9 +228,8 @@ export default function Overview() {
                     <div className="flex flex-wrap items-center gap-2">
                       <Button size="sm" icon={MessageSquare} aria-label={t('overview.chatWith', {name: ag.name})}
                         onClick={() => navigate('/playground?agent=' + encodeURIComponent(ag.name))}>{t('overview.chat')}</Button>
-                      <Button size="sm" icon={FileCode2} aria-label={t('overview.editLoop', {name: ag.name})}
-                        onClick={() => navigate(projectLoopPath(undefined, ag.name))}>{t('overview.openLoop')}</Button>
-                      <IconButton icon={Pencil} label={t('overview.editAgent', {name: ag.name})} onClick={() => navigate('/agents/' + encodeURIComponent(ag.name))} />
+                      <Button size="sm" icon={Pencil} aria-label={t('overview.editAgent', {name: ag.name})}
+                        onClick={() => navigate('/agents/' + encodeURIComponent(ag.name))}>{t('common.edit')}</Button>
                     </div>
                   </div>
                 ))}

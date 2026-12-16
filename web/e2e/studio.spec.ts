@@ -38,7 +38,7 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     page.on('pageerror', (err) => errors.push(err.message))
 
     await connectToMock(page)
-    await page.goto('/#/agents/helper')
+    await page.getByRole('button', { name: 'Edit helper', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'helper' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Loop' })).toHaveCount(0)
 
@@ -522,6 +522,17 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
 
   // 4. Explicit Apply -> Edit loop in Projects -> Compose -> Expand chat
   await page.getByRole('button', { name: /Apply/ }).first().click()
+  await expect(page).toHaveURL(/#\/agents\/standard-chat-v1/)
+  const compose = page.getByRole('tab', { name: 'Compose', selected: true })
+  await expect(compose).toBeVisible()
+  await page.goto('/#/overview')
+  await expect(page.getByText('helper').first()).toBeVisible()
+  await page.goto('/#/agents/standard-chat-v1')
+  await expect(compose).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add a command' })).toBeVisible()
+  await page.getByRole('button', { name: 'Test draft', exact: true }).click()
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  expect(loopTestPayloads[1]).toMatchObject({ agent: 'standard-chat-v1', loop_source: loopTestPayloads[0].loop_source })
   expect(putCalls).toHaveLength(1)
   await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
   await expect(page).toHaveURL(/#\/projects/)
@@ -640,4 +651,44 @@ test('Overview leads to a mock draft with no agents, model or channel', async ({
   await page.getByRole('button', { name: 'Test draft', exact: true }).click()
   await expect(page.getByText('Passed', { exact: true })).toBeInViewport()
   expect(writes).toEqual([])
+})
+
+test('saved Builder keeps bundle edits across tabs and only writes on Apply', async ({ page }) => {
+  await connectToMock(page)
+  const writes: unknown[] = []
+  const entry = '// af-prelude-version: 2\nimport { loops } from "sandclave:loops/v1"\nfunction loop() { loops.chat() }'
+  const helper = 'export const greeting = "Hello"'
+  await page.route('**/admin/api/studio/agents/helper*', async route => {
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({ json: { ok: true, applied: true, persisted: true } })
+    }
+    const detail = await (await route.fetch()).json()
+    await route.fulfill({ json: {
+      ...detail, files: { ...detail.files, revision: 'bundle-1' },
+      loop_files: { 'main.ts': entry, 'lib.ts': helper }, loop_entry: 'main.ts',
+    } })
+  })
+  await page.goto('/#/agents/helper')
+  await expect(page.getByRole('tab', { name: 'Compose', selected: true })).toBeVisible()
+  await expect(page.getByText('loops.chat()').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await page.getByLabel('Source file').selectOption('lib.ts')
+  const editor = page.locator('.cm-content:visible')
+  await expect(editor).toContainText('greeting')
+  await editor.press('Control+End')
+  await page.keyboard.insertText(' // changed')
+  await page.getByRole('tab', { name: 'Config' }).click()
+  await expect(page.getByText('Identity', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Instructions' }).click()
+  const bundle = { loop_entry: 'main.ts', loop_files: { 'main.ts': entry, 'lib.ts': helper + ' // changed' } }
+  const request = page.waitForRequest(req => req.url().endsWith('/admin/api/studio/loop/test'))
+  await page.getByRole('button', { name: 'Test draft' }).click()
+  expect((await request).postDataJSON()).toMatchObject({ agent: 'helper', ...bundle })
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  await expect(editor).toContainText('// changed')
+  expect(writes).toHaveLength(0)
+  await page.getByRole('button', { name: /Apply/ }).first().click()
+  await expect.poll(() => writes.length).toBe(1)
+  expect(writes[0]).toMatchObject({ expect_revision: 'bundle-1', loop: entry, ...bundle })
 })

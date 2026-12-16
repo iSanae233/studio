@@ -112,7 +112,7 @@ export function defaultScenarioForSource(source: string, templateId?: string): {
   if (templateId === 'standard-file-reader-v1' || /\bfiles\.(?:read|meta)\b|\bfiles_read\b/.test(source)) {
     return { id: 'read', yaml: standardFileReaderScenarioYaml() }
   }
-  if (templateId === 'standard-chat-v1' || /\bsandclave:loops\/v1\b/.test(source)) {
+  if (templateId === 'standard-chat-v1' || /\bsandclave:loops\/v1\b|\bllm\.chat\s*\(/.test(source)) {
     return { id: 'chat', yaml: standardChatScenarioYaml() }
   }
   return { id: 'echo', yaml: defaultEchoScenarioYaml() }

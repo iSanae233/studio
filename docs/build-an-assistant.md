@@ -17,7 +17,7 @@ A live test contacts the provider and may incur charges. Check the result before
 ## Create a separate agent
 
 1. In **Projects → Agents**, choose **New agent** (or **Create your first agent**) and select **Text assistant**.
-2. Use an unused name such as `editor-demo`. Select your chat model and check that the agent can use `llm.chat`.
+2. Open **Config** and enter an unused name such as `editor-demo`. Select your chat model and check that the agent can use `llm.chat`.
 3. Choose **Test draft**. Look for **Mocked** and inspect the assertions. This runs the draft without applying it. A passing mock checks the loop's behavior with scripted responses. Your provider credentials still need a live test.
 
 The starter delegates the conversation loop to the bundled [standard loops package](loops-reference.md#standard-loops-sandclaveloopsv1).

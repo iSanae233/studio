@@ -72,7 +72,6 @@ export interface LoopSummary {
   fileCount: number
   errors: number
   warnings: number
-  onOpenLoop?: () => void
   isNew?: boolean
 }
 
@@ -196,11 +195,6 @@ export function ConfigTab({
               <p className="mt-1 text-xs text-muted">{t('builder.loopSourceNewHint')}</p>
             )}
           </div>
-          {!loopSummary.isNew && loopSummary.onOpenLoop && (
-            <Button variant="primary" size="sm" icon={FileCode2} onClick={loopSummary.onOpenLoop}>
-              {t('builder.editLoopInProjects')}
-            </Button>
-          )}
         </Panel>
       )}
 
