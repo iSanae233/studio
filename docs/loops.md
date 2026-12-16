@@ -544,6 +544,7 @@ enumerates user scopes without reading one user's turn.
 
 ```ts
 tool.use(name, opts?)
+tool.set(items) -> readonly string[]
 tool.builtin(name, opts?) -> StandardToolDefinition
 tool.def(spec | factory)
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
@@ -1288,6 +1289,12 @@ different policy, but the engine-side validation is not optional.
 
 ## 14. Composing loops with `sandclave:loops/v1`
 
+| What you control | Start with | Who sends the reply |
+| --- | --- | --- |
+| Instructions, tools and limits | `loops.chat(options)` | Built-in loop |
+| How each text message is handled | `loops.onText(handler)` | Built-in loop sends the returned value |
+| Event handling, retries and delivery | `loops.turn(input, options)` inside your inbox loop | Your code |
+
 For standard stateless text and tool-calling agents, import `loops` from `"sandclave:loops/v1"` (see [ts/standard_loops.d.ts](ts/standard_loops.d.ts)).
 
 ```ts
@@ -1303,6 +1310,7 @@ function loop() {
 
 - **Options (`LoopOptions`)**: `tools?: readonly string[]` (each entry requires an exact `1` match in `tools.list()`), `maxToolRounds?: number` (default `3`, bounds `1..8`), and `maxToolCalls?: number` (default `8`, bounds `1..32`). Serialized tool results are bounded to `16 KiB` UTF-8 per result and `64 KiB` cumulative per turn.
 - **Return value (`TurnResult`)**: `loops.turn(input, opts?)` returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }` where `reason` is one of `"tool_unavailable"`, `"invalid_call"`, `"tool_failed"`, `"limit_reached"`, `"model_failed"`, or `"empty_response"`.
+
 Use **Compose → Add a command** to give a built-in chat a custom reply. The generated handler stays editable before Apply. Studio lets you select and configure each recognizable model turn by file and line. You can review source and configuration changes separately, then run the command scenario with **Test draft**.
 
 ```ts
@@ -1319,7 +1327,7 @@ function loop() {
 }
 ```
 
-`loops.onText` receives nonblank user messages and delivers the returned text or turn result. `tool.set` registers tools at chunk top level and returns their model names for reuse. The agent still needs the relevant capabilities, skills and policy. A `tools` expression that Studio cannot resolve stays under source control.
+`loops.onText` receives nonblank user messages and delivers the returned text or turn result. `tool.set` registers tools at chunk top level and returns their model names for reuse. The agent still needs the relevant capabilities, skills and policy. A shared `tools` expression stays editable in source. See [how to mix built-in and custom tools](standard-tools.md).
 
 Use a custom inbox when you need other event types or control over delivery. Call `loops.turn` inside that code to reuse the bounded model and tool cycle. Pass a string for the agent's effective instructions, or a `ChatMessage[]` to supply the complete transcript yourself.
 

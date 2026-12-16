@@ -1,6 +1,6 @@
 # Standard tools
 
-Use `tool.use` to expose selected operations to the model. Your loop decides when to offer them, which calls to run and what to send back. Calling a host operation directly from TypeScript needs no registration.
+Register standard tools at the top level with `tool.use`, or use `tool.set` to register a batch and keep its names. Your loop chooses which tools to offer on each model turn. Direct host calls require the relevant capability even when no tool is registered.
 
 ## Start with one tool
 
@@ -32,9 +32,36 @@ Choose [a preset](#presets) for a task or [a group](#groups) for one API family.
 
 **Detach inline** or **Detach into file** gives you the handler inside `tool.def`. **Compare** shows changes against the library. Mock tests still exercise the built-in version. Use zero-write **Test draft** in **Projects** or **Builder** (or **Replay & Eval**) to test your edited loop without saving. **Reset to built-in** replaces custom code.
 
-You can also browse groups or expand presets with individual member checkboxes inside **Standard tools**, and pair them with the **Compose** dock (see [Composing loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) to update `tool.use(...)` and `loops.chat({ tools })` through a diff preview with capability/skill proposals and **Undo compose edit**.
+When adding tools from **Compose**, select the target `loops.chat` or `loops.turn` call first. Browse groups or choose individual members of a preset. Review the registration, the selected call’s tool list and any proposed permissions. Removing a tool from one call preserves its registration for other turns.
 
 If editing or tests are disabled, check for a Studio/runtime catalog mismatch or a registration elsewhere in the bundle. If a tool is missing from `tools.list()`, check capabilities, skills and policy. Registration grants no permissions. `files_delete` requires host approval. A policy requiring confirmation hides other standard tools without an approval path.
+
+## Mix built-in and custom tools in one branch
+
+Only messages starting with `/docs ` offer the two tools below. Other messages still reach the model and skip tool discovery.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app" } }),
+  { name: "project_index", handler() { return { guide: "README.md" }; } },
+]);
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text.startsWith("/docs ")) {
+      return loops.turn(msg.text, { tools: reader, maxToolCalls: 2 });
+    }
+    return loops.turn(msg.text);
+  });
+}
+```
+
+`reader` is the frozen list `["files_read", "project_index"]`. This example needs `llm.chat`, `tools`, `files` and access to the `app` workspace. Include both names if you configure an explicit `skills` list.
+
+[`tool.set`](ops-reference.md#toolset) also accepts standard IDs, groups and presets. Duplicate static names reject the entire batch. Reuse the list across calls to avoid registering the same tool twice. Use `tool.def` for dynamic factories. Edit shared lists in source to change every call that uses them. Compose can still edit literal limits such as `maxToolCalls` independently.
 
 ## Options
 
@@ -68,7 +95,7 @@ tool.def({
 });
 ```
 
-Direct `tool.use` and `tool.builtin` calls load the library automatically. For `standardTools.files.read()`, add `// af-import: standard_tools` below the version directive and register with `tool.def(standardTools.files.read())`. A configured package of the same name takes precedence. External editors can include [package types](ts/standard_tools.d.ts) alongside [Prelude types](ts/af.d.ts).
+Direct `tool.use`, `tool.set` and `tool.builtin` calls load the library automatically. For `standardTools.files.read()`, add `// af-import: standard_tools` below the version directive and register with `tool.def(standardTools.files.read())`. A configured package of the same name takes precedence. External editors can include [package types](ts/standard_tools.d.ts) alongside [Prelude types](ts/af.d.ts).
 
 ## Presets
 

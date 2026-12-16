@@ -2,6 +2,24 @@
 
 Give the [starter agent](quick-start.md) a `/help` command. Check both branches before changing the live agent, then use a trace to diagnose a real turn.
 
+## Test both paths of a text assistant
+
+If you added `/help` in [Build a text assistant](build-an-assistant.md), open **Mock scenario** to inspect the generated check. To exercise the fallback too, replace the scenario with this one. Once you edit the YAML, your expected replies take precedence over generated defaults. Review them when you change a command.
+
+```yaml
+messages:
+  - text: /help
+  - text: Rewrite this sentence.
+llm:
+  - text: A shorter sentence.
+expect:
+  - "Send a sentence to rewrite."
+  - "A shorter sentence."
+expect_ops: [llm.chat]
+```
+
+Choose **Test draft**. The command supplies the first reply and the mocked model supplies the second. Rerun after changing the source. The separate `echo` exercise below shows how to handle the inbox and delivery yourself.
+
 ## Edit the draft
 
 In **Projects → Agents**, open the loop file for `echo`. In the editor, replace the starter loop with this draft. Leave it unsaved.

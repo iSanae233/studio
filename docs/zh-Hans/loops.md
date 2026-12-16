@@ -431,6 +431,7 @@ store.scopes(table) -> [ "user:<uuid>", ... ]   // 仅限维护来源
 
 ```ts
 tool.use(name, opts?)
+tool.set(items) -> readonly string[]
 tool.builtin(name, opts?) -> StandardToolDefinition
 tool.def(spec | factory)
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
@@ -1064,6 +1065,12 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 
 ## 14. 使用 `sandclave:loops/v1` 组合循环
 
+| 你要控制的部分 | 入口 | 谁负责发送 |
+| --- | --- | --- |
+| 模型指令、工具和限制 | `loops.chat(options)` | 内置循环 |
+| 每条文本消息的处理逻辑 | `loops.onText(handler)` | 内置循环发送返回值 |
+| 事件、重试和回复方式 | 自定义收件循环内调用 `loops.turn(input, options)` | 你的代码 |
+
 对于标准的无状态文本与工具调用智能体，可从 `"sandclave:loops/v1"` 导入 `loops`（参见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)）。
 
 ```ts
@@ -1079,6 +1086,7 @@ function loop() {
 
 - **选项（`LoopOptions`）**：`tools?: readonly string[]`（每项要求在 `tools.list()` 中精确匹配 `1` 个工具）、`maxToolRounds?: number`（默认 `3`，范围 `1..8`）、`maxToolCalls?: number`（默认 `8`，范围 `1..32`）。序列化后的工具结果限制为单条 `16 KiB` UTF-8、单轮累计 `64 KiB` UTF-8。
 - **返回值（`TurnResult`）**：`loops.turn(input, opts?)` 返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`，其中 `reason` 为 `"tool_unavailable"`、`"invalid_call"`、`"tool_failed"`、`"limit_reached"`、`"model_failed"` 或 `"empty_response"`。
+
 在 **组合 → 添加命令** 中为内置聊天配置自定义回复。应用前即可编辑生成的处理函数。Studio 按文件和行号显示可识别的模型轮次，可单独配置每个轮次。分别预览代码与配置变更，再通过 **测试草稿** 运行命令场景。
 
 ```ts
@@ -1095,7 +1103,7 @@ function loop() {
 }
 ```
 
-`loops.onText` 接收非空用户消息，并发送处理函数返回的文本或轮次结果。`tool.set` 在脚本顶层注册工具并返回可复用的模型工具名称。智能体仍需满足能力、技能列表及运行时策略的要求。Studio 无法解析的 `tools` 表达式继续由代码控制。
+`loops.onText` 接收非空用户消息，并发送处理函数返回的文本或轮次结果。`tool.set` 在脚本顶层注册工具并返回可复用的模型工具名称。智能体仍需满足能力、技能列表及运行时策略的要求。共享的 `tools` 表达式在源码中编辑。参见[组合内置与自定义工具](standard-tools.md)。
 
 需要处理其他事件或自行发送回复时，可以编写自己的收件循环，并通过 `loops.turn` 复用有限制的模型与工具调用流程。传入字符串会使用智能体的有效指令，传入 `ChatMessage[]` 则完全由调用方提供消息上下文。
 

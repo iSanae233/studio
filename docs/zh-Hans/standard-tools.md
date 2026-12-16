@@ -1,6 +1,6 @@
 # 标准工具
 
-用 `tool.use` 向模型提供选定的操作。循环决定何时提供工具、执行哪些调用以及如何回复。直接在 TypeScript 中调用宿主操作无需注册。
+在脚本顶层用 `tool.use` 注册标准工具，或用 `tool.set` 注册一组工具并获取可复用的名称列表。循环决定每个模型轮次可以使用哪些工具。直接调用宿主操作无需注册，但仍需对应的能力。
 
 ## 从一个工具开始
 
@@ -32,9 +32,36 @@ function loop() {
 
 选择**展开到当前文件**或**展开到独立文件**，即可在 `tool.def` 中修改处理器。通过**对比**查看与标准库的差异。模拟测试仍运行内置版本。无需保存即可直接在**项目**或**构建器**中使用零写入**测试草稿**（或使用**回放与评估**）测试修改后的循环。**重置为内置版本**会替换自定义代码。
 
-你也可以在**标准工具**中按组浏览或展开预设并单独勾选成员工具，并与**组合**（Compose）面板配合使用（参见[组合循环](loops.md#14-composing-loops-with-sandclaveloopsv1)），通过差异预览（含能力与技能建议以及**撤销组合修改**）同步更新 `tool.use(...)` 与 `loops.chat({ tools })`。
+从**组合**面板添加工具时，请先选择目标 `loops.chat` 或 `loops.turn` 调用。可按组浏览，也可选择预设中的部分工具。预览注册语句、所选调用的工具列表和权限建议。移除某个调用中的工具会保留注册，其他轮次仍可使用它。
 
 若无法编辑或测试，请检查 Studio 与运行时的工具目录是否一致，并查看其他文件是否已注册该工具。若 `tools.list()` 中缺少工具，请检查能力、技能和策略。注册不会授予权限。`files_delete` 需要宿主审批。策略要求确认时，缺少审批路径的其他标准工具将被隐藏。
+
+## 在自定义分支中组合工具
+
+这个助手仅在消息以 `/docs ` 开头时提供两个工具。其他消息仍然由模型回答，但不会查询工具列表。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app" } }),
+  { name: "project_index", handler() { return { guide: "README.md" }; } },
+]);
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text.startsWith("/docs ")) {
+      return loops.turn(msg.text, { tools: reader, maxToolCalls: 2 });
+    }
+    return loops.turn(msg.text);
+  });
+}
+```
+
+`reader` 是冻结的名称列表 `["files_read", "project_index"]`。需要 `llm.chat`、`tools` 和 `files` 能力，以及可访问的 `app` 工作区。如果显式配置 `skills`，请加入这两个名称。
+
+[`tool.set`](ops-reference.md#toolset) 也接受标准 ID、组和预设。重复的静态名称会使整批注册失败。请复用已有列表，避免再次注册相同工具。动态工厂使用 `tool.def`。在源码中编辑共享列表即可影响所有引用它的调用。组合面板仍可单独编辑 `maxToolCalls` 等字面量。
 
 ## 注册选项
 
@@ -68,7 +95,7 @@ tool.def({
 });
 ```
 
-直接调用 `tool.use` 或 `tool.builtin` 会自动加载标准库。如需使用 `standardTools.files.read()`，请在版本指令下方加入 `// af-import: standard_tools`，并用 `tool.def(standardTools.files.read())` 注册。已配置的同名包优先。外部编辑器可同时引入[包类型](../ts/standard_tools.d.ts)和 [Prelude 类型](../ts/af.d.ts)。
+直接调用 `tool.use`、`tool.set` 或 `tool.builtin` 会自动加载标准库。如需使用 `standardTools.files.read()`，请在版本指令下方加入 `// af-import: standard_tools`，并用 `tool.def(standardTools.files.read())` 注册。已配置的同名包优先。外部编辑器可同时引入[包类型](../ts/standard_tools.d.ts)和 [Prelude 类型](../ts/af.d.ts)。
 
 ## 预设
 

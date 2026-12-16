@@ -31,14 +31,22 @@ function loop(): void {
 
 Each message gets a fresh model request. The thread can display earlier messages even when the model receives only the latest one. For a follow-up like “make it shorter”, [include prior turns](loops.md#72-conversational-agent-with-memory) explicitly.
 
+## Add a command before going live
+
+1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
+2. Choose **Review changes → Update draft**. Run **Test draft** to check the selected `/help` scenario. Switch to **Starter scenario** and test again to exercise the model path.
+3. Use **Edit reply** to change the text or remove the command. **Undo compose edit** is available while the draft still matches the last change.
+
+Choose **Edit source** to see the generated `loops.onText` handler. The command returns text directly. Other messages go to `loops.turn`. The wrapper sends the returned reply, so leave `session.send` out of the handler.
+
+## Customize one part at a time
+
+- Add a [standard tool](standard-tools.md) in **Compose**. Review the capabilities and skills it needs. **Update code only** keeps your current grants.
+- In **Projects**, open the loop. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
+- For timers or custom delivery, see [how to take over the inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). If composition actions are unavailable, check that Studio and the connected Runtime have matching standard libraries.
+
 ## Try a live turn
 
 On a local runtime, **Apply** updates the running definition. **Apply & save** also writes the deployment configuration. Check the target and persistence choice before applying.
 
 In **Playground**, select `editor-demo` and send “Rewrite this in five words or fewer: The nightly build completed successfully.” Look for `llm.chat` in **Trace**. If the turn fails, check the model name, capability and provider test first.
-
-## Decide how much code to own
-
-- **Offer a tool.** In **Compose**, select a [standard tool](standard-tools.md), inspect its arguments and review the proposed capabilities and skills. **Review changes → Update draft** lets you inspect the code before applying. Grant only what the task needs.
-- **Handle a command yourself.** Choose **Add a command**, enter a reply for `/help`, review the change and click **Test draft**. Edit the reply in Compose or open the generated [`loops.onText` handler](loops.md#14-composing-loops-with-sandclaveloopsv1) to write custom routing. Other messages still go to `loops.turn`.
-- **Check a change.** [Test a draft](testing.md) before applying. If Compose is unavailable, check the connected runtime's standard loop catalogue against your Studio build.

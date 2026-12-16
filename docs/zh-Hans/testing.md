@@ -2,6 +2,24 @@
 
 给[入门智能体](quick-start.md)添加 `/help` 命令。在修改运行中的智能体之前先验证两个分支，再用追踪诊断真实对话。
 
+## 测试文本助手的两个分支
+
+如果已按[创建文本助手](build-an-assistant.md)添加 `/help`，选择**模拟场景**即可查看自动生成的检查。若要同时测试普通消息，可将场景改为以下内容。手动编辑后，场景会保留你写的预期值。修改命令回复时请一并检查断言。
+
+```yaml
+messages:
+  - text: /help
+  - text: Rewrite this sentence.
+llm:
+  - text: A shorter sentence.
+expect:
+  - "Send a sentence to rewrite."
+  - "A shorter sentence."
+expect_ops: [llm.chat]
+```
+
+选择**测试草稿**。第一条回复来自命令，第二条来自模拟模型。修改源码后请重新测试。以下练习使用独立的 `echo` 智能体，演示如何自行处理收件与发送。
+
 ## 编辑草稿
 
 在**项目工作台 → 智能体**中打开 `echo` 的循环文件。在编辑器中用以下草稿替换初始循环，暂时不要保存。

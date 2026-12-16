@@ -107,7 +107,7 @@ QuickJS-NG VM state and capability set. `package:<name>` is also accepted
 directly as an agent's `loop:` reference. Editing a package or any file in a
 multi-file bundle restarts the sessions that use it.
 
-The runtime also ships two built-in embedded packages: `sandclave:loops/v1` (ES-imported via `import { loops } from "sandclave:loops/v1"`, see [Script loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) and `standard_tools` (loaded by `tool.use(...)` / `tool.builtin(...)`, or `// af-import: standard_tools`, see [Standard tools](standard-tools.md)).
+The runtime also ships two built-in embedded packages: `sandclave:loops/v1` (ES-imported via `import { loops } from "sandclave:loops/v1"`, see [Script loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) and `standard_tools` (loaded by `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)`, or `// af-import: standard_tools`, see [Standard tools](standard-tools.md)).
 
 ## 4. What still needs Go
 

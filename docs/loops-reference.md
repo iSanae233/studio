@@ -291,6 +291,7 @@ Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range
 
 ```ts
 tool.use(name, opts?)
+tool.set(items) -> readonly string[]
 tool.builtin(name, opts?) -> StandardToolDefinition
 tool.def(spec | factory)
 tools.list() -> [ToolSpec]
@@ -687,6 +688,10 @@ Import `{ loops }` using ES named import syntax (`import { loops } from "sandcla
 - `loops.onText(handler)` parks on `session.inbox()`, calls the handler for each nonblank user-text message and attempts to send its string or turn result once. The handler can use its own TypeScript and call `loops.turn` as needed.
 - `loops.turn(input, options?)`: validates `input` and `options`, uses effective agent instructions for string input or uses the complete caller-supplied `ChatMessage[]`, calls `tools.list()` once when `options.tools` is non-empty (requiring exact `1` match per requested name), runs up to `maxToolRounds` (default `3`, bounds `1..8`) and `maxToolCalls` (default `8`, bounds `1..32`) with sequential `tools.run` dispatch, bounds serialized UTF-8 tool results (`16 KiB` per result, `64 KiB` cumulative), and returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }`.
 
+Return nonblank text or a `TurnResult` from the handler. A failed result produces a generic reply. Handler exceptions propagate. The wrapper does not retry failed delivery. To customize the failure reply, check `result.ok` and return your own text.
+
+A message array supplies the entire context. Include instructions, any history and the current input yourself. Pair historical tool calls and results by ID. `loops.turn` leaves the input unchanged, never executes historical calls and does not automatically read or write memory. Invalid arguments throw. A final model call without tools may follow the last allowed tool round.
+
 | `LoopOptions` field | Type | Default | Bounds / Notes |
 | --- | --- | --- | --- |
 | `tools` | `readonly string[]` | `[]` | Exact `1` match per name in `tools.list()` |
@@ -711,7 +716,7 @@ function loop() {
 }
 ```
 
-For custom routing or commands, call `loops.turn` inside your own `session.inbox()` loop:
+Use `loops.onText` for [text commands](build-an-assistant.md). To handle other events or control delivery, call `loops.turn` inside your own `session.inbox()` loop.
 
 ```ts
 // af-prelude-version: 2

@@ -16,9 +16,11 @@ Studio checks the connected Runtime’s catalog digest before editing or testing
 
 ## Loop composition (`sandclave:loops/v1`)
 
-In **Projects** and **Builder**, open **Compose** to configure stateless `loops.chat(...)` agents backed by the embedded `sandclave:loops/v1` package without writing boilerplate: toggle offered tools, adjust `maxToolRounds` (`1–8`) and `maxToolCalls` (`1–32`), inspect **View loops.turn implementation**, or **Expand chat into editable TypeScript** into a `session.inbox()` loop. **Review changes** previews code diffs alongside capability and skill proposals before updating the draft, and **Undo compose edit** reverts the last edit.
+Start with a [Text assistant](docs/build-an-assistant.md) or File reader assistant. In Builder, choose **Add a command** to give `/help` a fixed reply. Review the change, update the draft and run **Test draft**. **Edit source** opens the same TypeScript before you apply it.
 
-New agents can start from `standard-chat-v1` (**Text assistant**) or `standard-file-reader-v1` (**File reader assistant**) in addition to the four group chatbot templates, and **Test draft** runs zero-write mocked checks (`Unasserted` when 0 assertions are present). Studio checks `standard_loops_digest` against the connected Runtime catalog before enabling standard loop composition.
+In Projects, **Compose** follows individual `loops.chat` and `loops.turn` calls across files. Choose a call to change its tools or limits. Review the source diff and any proposed permissions separately. **Undo compose edit** restores the last change while the draft still matches it.
+
+Use [`loops.onText`](docs/loops.md#14-composing-loops-with-sandclaveloopsv1) to handle messages yourself, [`tool.set`](docs/standard-tools.md) to reuse built-in and custom tools, and `loops.turn` inside your own inbox for complete control over delivery. Studio checks the connected Runtime's library digests before enabling edits.
 
 ## Repository Layout
 

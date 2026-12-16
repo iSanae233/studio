@@ -289,6 +289,7 @@ store.scopes(table?) -> string[]                        // 仅限维护
 
 ```ts
 tool.use(name, opts?)
+tool.set(items) -> readonly string[]
 tool.builtin(name, opts?) -> StandardToolDefinition
 tool.def(spec | factory)
 tools.list() -> [ToolSpec]
@@ -685,6 +686,10 @@ function loop() {
 - `loops.onText(handler)` 通过 `session.inbox()` 等待消息，对每条非空用户文本调用处理函数，并尝试发送一次返回的文本或轮次结果。处理函数可以运行自定义 TypeScript，也可以调用 `loops.turn`。
 - `loops.turn(input, options?)`：校验 `input` 与 `options`，对字符串输入使用智能体的有效指令，或直接使用调用方提供的完整 `ChatMessage[]`，在 `options.tools` 非空时调用一次 `tools.list()`（每个请求名称必须精确匹配 1 个可见工具），在 `maxToolRounds`（默认 `3`，范围 `1..8`）和 `maxToolCalls`（默认 `8`，范围 `1..32`）限制内顺序执行 `tools.run`，限制序列化后的 UTF-8 工具结果大小（单条 `16 KiB`、累计 `64 KiB`），并返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`。
 
+处理函数应返回非空文本或 `TurnResult`。失败结果会触发通用回复，处理函数抛出的异常会向外传播。发送失败时包装器不会再次发送。若需自行决定失败时的回复，可检查 `result.ok` 后返回文本。
+
+消息数组是完整上下文。请自行加入指令、所需历史和当前输入。历史工具调用与结果必须通过 ID 配对。`loops.turn` 不会执行历史调用、修改输入数组或自动读写记忆。参数无效时会抛出异常。工具轮次用尽后，仍可能再调用一次模型，此时不提供工具。
+
 | `LoopOptions` 字段 | 类型 | 默认值 | 范围 / 说明 |
 | --- | --- | --- | --- |
 | `tools` | `readonly string[]` | `[]` | 在 `tools.list()` 中每项须精确匹配 `1` 个工具 |
@@ -709,7 +714,7 @@ function loop() {
 }
 ```
 
-需要自定义路由或命令时，可在自己的 `session.inbox()` 循环内调用 `loops.turn`：
+[文本命令](build-an-assistant.md)可用 `loops.onText` 处理。需要处理其他事件或自行发送回复时，可在自己的 `session.inbox()` 循环内调用 `loops.turn`。
 
 ```ts
 // af-prelude-version: 2

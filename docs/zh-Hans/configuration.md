@@ -287,8 +287,8 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 - **概览** —— 落地页：实例、区域、版本、运行时长和配置世代，活跃会话、智能体、渠道、**新建文本助手草稿**快速入门入口，以及采样计数器的迷你图（`/admin/api/state`、`/admin/api/metrics`）。
 - **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
-- **构建器** —— 聚焦智能体配置的三个标签页（**配置**、**指令**、**原始 YAML**），并在新建静态草稿上提供**组合**与**测试草稿**，编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（完整多文件包编辑在**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
-- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
+- **构建器** —— 聚焦智能体配置的三个标签页（**配置**、**指令**、**原始 YAML**），并在新建静态草稿上提供**组合**、**编辑源码**与**测试草稿**，编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（完整多文件包编辑在**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
+- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety`、`safety.classifiers` 与 `safety.script_filters`）、**凭据**（全局与按用户）、**限额与预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始 YAML**（`/admin/api/config*`）。
 - **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
@@ -999,7 +999,7 @@ packages:
   my_agent: ./loops/my-agent   # 智能体通过 loop: package:my_agent 引用
 ```
 
-运行时还内置了两个标准包：`standard_tools`（由 `tool.use(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入）与 `sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入）。
+运行时还内置了两个标准包：`standard_tools`（由 `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入）与 `sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入）。
 
 ### `tools.policy` 与 `tools.http`
 
@@ -1029,7 +1029,7 @@ tools:
 
 覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`tools.http` 声明的 REST 端点会以 `http:<name>` 注册，由运行时负责凭据注入与 `net` ACL 校验。
 
-**触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def`（静态定义或工厂函数）、`tool.use` 或 `tool.builtin` 声明的工具 —— 见下文。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
+**触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def`（静态定义或工厂函数）、`tool.use` 或 `tool.set` 注册的工具。`tool.builtin` 返回的定义需要先注册。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
 
 ### `agents`
 
@@ -1065,7 +1065,7 @@ agents:
 
 **清晰区分循环、工具与记忆命名。** 各类对象使用互不混淆的写法：
 
-- **工具**需显式注册。可用 `tool.use` 选择[标准工具](standard-tools.md)，用 `tool.def` 定义自定义处理器，或配置 `tools.http` 和 `mcp:<server>/<tool>`。在 `skills` 中使用 `files_read` 等模型名称。
+- **工具**需显式注册。可用 `tool.use` 或 `tool.set` 选择[标准工具](standard-tools.md)，用 `tool.def` 定义自定义处理器，或配置 `tools.http` 和 `mcp:<server>/<tool>`。在 `skills` 中使用 `files_read` 等模型名称。
 - **循环与插件**是 `plugin:<name>` 或 `package:<name>`：`plugin:per_chat`、`plugin:recency`、`plugin:semantic`（路径绝不以 `plugin:` 开头）；
 - **记忆提供商**是裸名：`sqlite`、`qdrant`、`redisvector` —— `provider:` 键本身已经说明类型；
 - **内置记忆方案**是 `conversational`，该名字为保留字：`profiles.memory` 中同名条目是启动错误。
