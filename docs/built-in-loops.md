@@ -17,6 +17,17 @@ You now have two paths. An exact `/help` gets your fixed reply without asking th
 
 **Missing Start a draft?** Connect Studio to a compatible runtime. If you see **Browse templates**, check which assistants that runtime offers. [Setup and connections](getting-started.md) covers connecting Studio.
 
+## Write your first custom reply
+
+Already added `/help`? Choose **Edit source**. You already have a `loops.onText` handler. Insert `if (msg.text === "/ping") return "pong";` just before `return loops.turn(...)` and skip to step 3.
+
+1. On an unchanged Text assistant, choose **Customize replies in code**. Review the diff and choose **Update draft**. Studio opens the reply handler and keeps the existing tools and limits.
+2. Remove the leading `//` from the highlighted `/ping` example. You can test the change immediately.
+3. Click **Test** beside `/ping` and check for `pong`. Then choose **Starter scenario → Test draft** to check that ordinary messages still reach the model.
+4. Try **Edit reply** on a fixed command. You can keep editing consecutive fixed replies at the start of the handler after adding custom logic below them. Add further branches in the source once the handler mixes both.
+
+`loops.onText` receives messages and sends the reply you return. If you also want to control the inbox and delivery, start from built-in chat and choose **More code options → Expand chat into editable TypeScript**.
+
 ## What changed in the code?
 
 Choose **Edit source** to explore the draft. Each example below is a complete alternative for the loop file. Keep one `loop()` per entry file.

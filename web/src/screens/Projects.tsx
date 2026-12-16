@@ -1050,6 +1050,15 @@ export default function Projects() {
     if ((lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') && !composeDraft.form.spawn) {
       workspace.selectScenario(composeDraft.name, commandScenarioId(lastComposeIntent.command))
     }
+    if (lastComposeIntent?.kind === 'customize-reply' || lastComposeIntent?.kind === 'expand-chat') {
+      const edit = composePlan.edits[0]
+      pendingJumpLineRef.current = applied.files[edit.file].slice(0, edit.from).split('\n').length +
+        (lastComposeIntent.kind === 'customize-reply' ? 1 : 0)
+      if (focused) setSourceOpen(true)
+      if (activeTab?.kind !== 'agent-loop' || activeTab.file !== edit.file) {
+        void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file: edit.file })
+      }
+    }
     setComposePlan(null)
   }
 
@@ -1538,7 +1547,7 @@ export default function Projects() {
     if (viewMode === 'editor' && pendingJumpLineRef.current !== null && editorViewRef.current) {
       applyPendingLineJump(editorViewRef.current)
     }
-  }, [viewMode, activeTabId, applyPendingLineJump])
+  }, [viewMode, activeTabId, activeScriptCtx?.source, applyPendingLineJump])
 
   const handleTopologyJump = useCallback(
     (target: TopologyJumpTarget) => {
@@ -1576,6 +1585,12 @@ export default function Projects() {
         setStandardOpen(true)
       }}
       onPlanIntent={handlePlanCompose}
+      testing={workspace.testingAgent === composeDraft.name}
+      onTestCommand={composeDraft.form.spawn ? undefined : command => {
+        const id = commandScenarioId(command)
+        workspace.selectScenario(composeDraft.name, id)
+        void handleTestDraft(composeDraft.name, id)
+      }}
       onJumpToSource={(file, line) => {
         pendingJumpLineRef.current = line
         if (focused) setSourceOpen(true)
@@ -2082,6 +2097,7 @@ export default function Projects() {
         open={Boolean(composePlan)}
         files={composeFiles}
         plan={composePlan}
+        intent={lastComposeIntent?.kind}
         stale={Boolean(composePlan && composeSnapshot && computeCompositionSnapshotDigest(composeSnapshot) !== composePlan.snapshotDigest)}
         onRecompute={() => {
           if (lastComposeIntent && !lastComposeIntent.targetId) handlePlanCompose(lastComposeIntent)

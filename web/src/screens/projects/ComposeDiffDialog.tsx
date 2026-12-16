@@ -1,6 +1,6 @@
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
-import type { CompositionPlan } from '@/script/composition'
+import type { CompositionIntent, CompositionPlan } from '@/script/composition'
 
 function changedLines(before: string, after: string) {
   const left = before.split('\n')
@@ -18,6 +18,7 @@ export function ComposeDiffDialog({
   open,
   files,
   plan,
+  intent,
   stale,
   onRecompute,
   onCancel,
@@ -26,6 +27,7 @@ export function ComposeDiffDialog({
   open: boolean
   files: Record<string, string>
   plan: Extract<CompositionPlan, { ok: true }> | null
+  intent?: CompositionIntent['kind']
   stale: boolean
   onRecompute: () => void
   onCancel: () => void
@@ -70,6 +72,9 @@ export function ComposeDiffDialog({
       }
     >
       <div className="space-y-3 text-xs">
+        {!stale && (intent === 'customize-reply' || intent === 'expand-chat') && (
+          <p className="text-sm leading-relaxed">{t(intent === 'customize-reply' ? 'projects.compose.handlerReview' : 'projects.compose.inboxReview')}</p>
+        )}
         {stale && (
           <div role="status" className="rounded border border-warning/40 bg-tone-warning/10 px-3 py-2 text-text">
             {t('projects.compose.stalePreview')}

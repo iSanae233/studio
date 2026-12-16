@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, Code2, Eye, Plus, Terminal, Trash2 } from 'lucide-react'
+import { AlertTriangle, Code2, Eye, FlaskConical, Plus, Terminal, Trash2 } from 'lucide-react'
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
 import type { CompositionAnalysis, CompositionIntent, LoopTarget } from '@/script/composition'
@@ -18,6 +18,8 @@ interface ComposePanelProps {
   onOpenEntry?: () => void
   onAddTools: (targetId?: string) => void
   onPlanIntent: (intent: CompositionIntent) => void
+  onTestCommand?: (command: string) => void
+  testing?: boolean
   onJumpToConfig?: () => void
   onJumpToSource?: (file: string, line: number) => void
 }
@@ -126,7 +128,7 @@ function CommandForm({ current, commands, onCancel, onSubmit }: {
 }
 
 export function ComposePanel({
-  guided, analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onJumpToConfig, onJumpToSource,
+  guided, analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onTestCommand, testing, onJumpToConfig, onJumpToSource,
 }: ComposePanelProps) {
   const [implOpen, setImplOpen] = useState(false)
   const [commandForm, setCommandForm] = useState<'new' | Command | null>(null)
@@ -141,6 +143,7 @@ export function ComposePanel({
   const issues = analysis.issues.filter((issue) => issue.code !== 'dynamic-option' && issue.code !== 'registered-not-in-chat')
 
   const simple = guided && target?.canAddCommand && !showTargetChoice
+  const canCustomize = target?.canExpand && target.canAddCommand
   const codeActions = target && (
     <div className="flex flex-wrap gap-1.5">
       <Button size="sm" icon={Code2} onClick={jump} disabled={!onJumpToSource}>
@@ -155,7 +158,7 @@ export function ComposePanel({
     </div>
   )
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-xs">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4 text-sm">
       {activeFile && activeFile !== entry && onOpenEntry && (
         <div className="mb-3 flex items-center justify-between gap-2 rounded border border-line bg-surface2 px-2.5 py-2">
           <span className="truncate font-mono text-muted">{entry}</span>
@@ -166,11 +169,15 @@ export function ComposePanel({
       <section className="space-y-2 border-b border-line pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">{t('projects.compose.behavior')}</h3>
-          <Chip tone={target ? 'accent' : 'neutral'}>
+          {(!showTargetChoice || target) && <Chip tone={target ? 'accent' : 'neutral'}>
             {t(target?.method === 'chat' ? 'projects.compose.modeChat' : target ? 'projects.compose.modeTurn' : 'projects.compose.modeCustom')}
-          </Chip>
+          </Chip>}
         </div>
-        {simple && <p className="text-muted">{t('projects.compose.guidedHint')}</p>}
+        {target && <p className="leading-relaxed text-muted">{t(
+          target.method === 'chat' ? 'projects.compose.chatHelp' :
+          target.commands?.length ? (target.canAddCommand ? 'projects.compose.commandHelp' : 'projects.compose.mixedHelp') :
+          target.canAddCommand ? 'projects.compose.handlerHelp' : 'projects.compose.turnHelp',
+        )}</p>}
         {showTargetChoice && (
           <label className="block space-y-1">
             <span className="block text-muted">{t('projects.compose.selectTarget')}</span>
@@ -192,6 +199,11 @@ export function ComposePanel({
                 {t('projects.compose.addCommand')}
               </Button>
             )}
+            {canCustomize && (
+              <Button size="sm" icon={Code2} onClick={() => onPlanIntent({ kind: 'customize-reply', targetId: target.id })}>
+                {t('projects.compose.customizeReply')}
+              </Button>
+            )}
             {simple ? (
               <details className="self-center text-muted">
                 <summary className="cursor-pointer px-2 py-1 hover:text-text">{t('projects.compose.codeActions')}</summary>
@@ -201,14 +213,20 @@ export function ComposePanel({
           </div>
         )}
         {target?.commands?.map((item) => (
-          <div key={item.command} className="flex items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
+          <div key={item.command} className="flex flex-wrap items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
             <code className="max-w-[35%] truncate">{item.command}</code>
-            <span className="flex-1 truncate text-muted" title={item.reply}>{item.reply}</span>
-            {target.canAddCommand && <>
-              <Button size="sm" onClick={() => setCommandForm(item)}>{t('projects.compose.editReply')}</Button>
-              <Button size="sm" icon={Trash2} aria-label={t('projects.compose.removeCommand', item)}
-                onClick={() => onPlanIntent({ kind: 'remove-command', targetId: target.id, command: item.command })} />
-            </>}
+            <span className="min-w-16 flex-1 truncate text-muted" title={item.reply}>{item.reply}</span>
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+              {onTestCommand && !showTargetChoice && <Button size="sm" icon={FlaskConical} disabled={testing}
+                aria-label={t('projects.compose.testCommand', item)} onClick={() => onTestCommand(item.command)}>
+                {t('projects.compose.test')}
+              </Button>}
+              {analysis.compatibleLoops && standardLoopsDescriptor.methods.includes('onText') && <>
+                <Button size="sm" onClick={() => setCommandForm(item)}>{t('projects.compose.editReply')}</Button>
+                <Button size="sm" icon={Trash2} aria-label={t('projects.compose.removeCommand', item)}
+                  onClick={() => onPlanIntent({ kind: 'remove-command', targetId: target.id, command: item.command })} />
+              </>}
+            </div>
           </div>
         ))}
       </section>
@@ -246,7 +264,7 @@ export function ComposePanel({
         })}
       </section>
 
-      {target && (!simple || toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0) && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
+      {target && (toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0 || !guided) && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
         target={target} disabled={!analysis.compatibleLoops} onPlanIntent={onPlanIntent} onJump={jump} />}
 
       {issues.length > 0 && (

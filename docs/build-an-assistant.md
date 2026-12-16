@@ -35,6 +35,8 @@ Each message gets a fresh model request. The thread can display earlier messages
 
 ## Add a command before going live
 
+Prefer to start in TypeScript? Choose **Customize replies in code** on built-in chat and follow the [`/ping` walkthrough](built-in-loops.md). The steps below create the same handler using the form.
+
 1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
 2. Choose **Review changes → Update draft**. Run **Test draft** to check the selected `/help` scenario. Switch to **Starter scenario** and test again to exercise the model path.
 3. Use **Edit reply** to change the text or remove the command. **Undo compose edit** is available while the draft still matches the last change.

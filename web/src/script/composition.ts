@@ -107,6 +107,7 @@ export type CompositionIntent = { targetId?: string } & (
   | { kind: 'set-chat-tools'; tools: string[] }
   | { kind: 'remove-from-chat'; toolName: string; removeRegistration?: boolean }
   | { kind: 'set-limits'; maxToolRounds?: number; maxToolCalls?: number }
+  | { kind: 'customize-reply' }
   | { kind: 'expand-chat' }
 )
 
@@ -188,6 +189,7 @@ interface ParsedTarget extends LoopTarget {
   optionsNonempty: boolean
   args: Range
   commandSlot?: {
+    canInsert: boolean
     at: number
     param: string
     commands: NonNullable<LoopTarget['commands']>
@@ -290,8 +292,8 @@ function onlyLoopBody(source: string, root: SyntaxNode): SyntaxNode | undefined 
   return body && children(body, ['{', '}']).length === 1 ? body : undefined
 }
 
-// Adding another command is safe only for the exact structure we generate:
-// zero or more literal branches followed by the selected fallback turn.
+// Keep literal replies at the start of an onText callback editable. Stop at
+// the first custom statement. Insertion requires a fully recognized body.
 function commandSlot(source: string, call: SyntaxNode, binding: string): ParsedTarget['commandSlot'] {
   const ret = call.parent
   const body = ret?.parent
@@ -305,25 +307,25 @@ function commandSlot(source: string, call: SyntaxNode, binding: string): ParsedT
   const nameArg = text(source, param)
   if (![nameArg + '=>', '(' + nameArg + ')=>'].includes(source.slice(arrow.from, body.from).replace(/\s/g, ''))) return
   const arg = call.getChild('ArgList')?.firstChild?.nextSibling
-  if (!arg || text(source, arg) !== nameArg + '.text') return
+  const directFallback = arg != null && text(source, arg) === nameArg + '.text' && ret.firstChild?.nextSibling?.from === call.from
   const commands: NonNullable<LoopTarget['commands']> = []
   const ranges = new Map<string, { branch: Range; reply: Range }>()
   for (const branch of block) {
     const condition = branch.getChild('ParenthesizedExpression')?.getChild('BinaryExpression')
     const command = condition?.getChild('String')
     const reply = branch.getChild('ReturnStatement')?.getChild('String')
-    if (branch.name !== 'IfStatement' || !command || !reply) return
+    if (branch.name !== 'IfStatement' || !command || !reply) break
     const name = unquote(text(source, command))
-    if (!name || !/^\/[a-zA-Z0-9_-]+$/.test(name) || ranges.has(name)) return
+    if (!name || !/^\/[a-zA-Z0-9_-]+$/.test(name) || ranges.has(name)) break
     if (source.slice(branch.from, command.from).replace(/\s/g, '') !== 'if(' + nameArg + '.text===' ||
         !/^\s*\)\s*return\s*$/.test(source.slice(command.to, reply.from)) ||
-        !/^\s*;?$/.test(source.slice(reply.to, branch.to))) return
+        !/^\s*;?$/.test(source.slice(reply.to, branch.to))) break
     const response = unquote(text(source, reply))
-    if (response === null) return
+    if (response === null) break
     commands.push({ command: name, reply: response })
     ranges.set(name, { branch: range(branch), reply: range(reply) })
   }
-  return { at: ret.from, param: nameArg, commands, ranges }
+  return { canInsert: directFallback && commands.length === block.length, at: ret.from, param: nameArg, commands, ranges }
 }
 
 function findTargets(files: Record<string, string>, entry: string, compatible: boolean): ParsedTarget[] {
@@ -390,7 +392,7 @@ function findTargets(files: Record<string, string>, entry: string, compatible: b
       }
       if (method === 'turn') target.commandSlot = commandSlot(source, call, binding)
       target.commands = target.commandSlot?.commands
-      target.canAddCommand = compatible && standardLoopsDescriptor.methods.includes('onText') && !!(target.canExpand || target.commandSlot)
+      target.canAddCommand = compatible && standardLoopsDescriptor.methods.includes('onText') && !!(target.canExpand || target.commandSlot?.canInsert)
       targets.push(target)
     }
   }
@@ -634,7 +636,7 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
 
   if (intent.kind === 'edit-command' || intent.kind === 'remove-command') {
     const ranges = target?.commandSlot?.ranges.get(intent.command)
-    if (!target?.canAddCommand || !ranges) return fail('This command needs a manual edit.')
+    if (!target || !standardLoopsDescriptor.methods.includes('onText') || !ranges) return fail('This command needs a manual edit.')
     if (intent.kind === 'edit-command') {
       if (!intent.reply.trim()) return fail('Enter a reply.')
       update(target.file, ranges.reply.from, ranges.reply.to, JSON.stringify(intent.reply))
@@ -648,19 +650,24 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
     }
     return finish()
   }
-  if (intent.kind === 'add-command' || intent.kind === 'expand-chat') {
-    if (!target || !(intent.kind === 'add-command' ? target.canAddCommand : target.canExpand)) {
-      return fail('This loop needs a manual edit.')
-    }
+  if (intent.kind === 'add-command' || intent.kind === 'customize-reply' || intent.kind === 'expand-chat') {
+    if (!target) return fail('This loop needs a manual edit.')
+    const allowed = intent.kind === 'add-command' ? target.canAddCommand :
+      intent.kind === 'expand-chat' ? target.canExpand : target.canExpand && target.canAddCommand
+    if (!allowed) return fail('This loop needs a manual edit.')
     const file = target.file
     const src = snapshot.files[file]
     const indent = indentation(src, target.from)
     const args = text(src, target.args)
     const suffix = (target.hasArgs ? ', ' : '') + args
-    if (intent.kind === 'add-command') {
-      if (!/^\/[a-zA-Z0-9_-]+$/.test(intent.command) || !intent.reply.trim()) return fail('Enter a slash command and a reply.')
-      const branch = 'if (' + (target.commandSlot?.param ?? 'msg') + '.text === ' + JSON.stringify(intent.command) + ') return ' + JSON.stringify(intent.reply) + ';'
-      if (target.commandSlot) {
+    if (intent.kind !== 'expand-chat') {
+      if (intent.kind === 'add-command' && (!/^\/[a-zA-Z0-9_-]+$/.test(intent.command) || !intent.reply.trim())) {
+        return fail('Enter a slash command and a reply.')
+      }
+      const branch = intent.kind === 'customize-reply'
+        ? '// if (msg.text === "/ping") return "pong";'
+        : 'if (' + (target.commandSlot?.param ?? 'msg') + '.text === ' + JSON.stringify(intent.command) + ') return ' + JSON.stringify(intent.reply) + ';'
+      if (target.commandSlot && intent.kind === 'add-command') {
         const { at, commands } = target.commandSlot
         if (commands.some(c => c.command === intent.command)) return fail('This command already exists.')
         update(file, at, at, branch + '\n' + indentation(src, at))

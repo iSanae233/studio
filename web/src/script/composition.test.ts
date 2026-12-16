@@ -132,6 +132,40 @@ function edit(snap: CompositionSnapshot, intent: Parameters<typeof planCompositi
 }
 
 describe('progressive loop customization', () => {
+  it('opens just the reply handler while keeping the binding, comments, tools and limits', () => {
+    const options = '{ tools: ["files_read"], /* keep */ maxToolCalls: 3 }'
+    const source = prelude + 'function loop() {\n  flow.chat(' + options + '); // keep tail\n}'
+    const snap = baseSnapshot({ 'loop.ts': source })
+    const next = edit(snap, { kind: 'customize-reply' })
+    expect(next.files['loop.ts']).toContain('flow.onText(msg => {')
+    expect(next.files['loop.ts']).toContain('return flow.turn(msg.text, ' + options + ');\n  }); // keep tail')
+    expect(next.files['loop.ts']).not.toContain('session.send')
+    expect(project(next).targets[0].canAddCommand).toBe(true)
+    expect(findLoopCommands(next.files, next.entry)).toEqual([])
+    for (const blocked of [next, { ...snap, catalogLoopsDigest: 'other' },
+      baseSnapshot({ 'loop.ts': source.replace(options, 'customOptions') })]) {
+      expect(planCompositionEdit(blocked, { kind: 'customize-reply' }).ok).toBe(false)
+    }
+  })
+
+  it('edits literal command prefixes without guessing where to insert into a custom handler', () => {
+    const source = prelude + `function loop() {
+  flow.onText(msg => {
+    if (msg.text === "/help") return "original";
+    if (msg.text.startsWith("/echo ")) return msg.text.slice(6);
+    if (msg.text === "/other") return "other";
+    return flow.turn(msg.text.trim());
+  });
+}`
+    const snap = baseSnapshot({ 'loop.ts': source })
+    expect(findLoopCommands(snap.files, snap.entry)).toEqual([{ command: '/help', reply: 'original' }])
+    expect(project(snap).targets[0].canAddCommand).toBe(false)
+    const changed = edit(snap, { kind: 'edit-command', command: '/help', reply: 'updated' })
+    expect(changed.files['loop.ts']).toBe(source.replace('original', 'updated'))
+    expect(planCompositionEdit(snap, { kind: 'remove-command', command: '/other' }).ok).toBe(false)
+    expect(planCompositionEdit(snap, { kind: 'add-command', command: '/hi', reply: 'hi' }).ok).toBe(false)
+  })
+
   it('keeps controls after expansion, preserving comments and unrelated source on each edit', () => {
     const source = prelude + 'function loop() {\n  // keep me\n  flow.chat({ tools: ["files_read" /* read */], maxToolRounds: 4 }); // tail\n}'
     const expanded = edit(baseSnapshot({ 'loop.ts': source }), { kind: 'expand-chat' })
