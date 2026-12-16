@@ -223,7 +223,7 @@
   "builder.budgetWindowHint": "Optional rolling window duration (for example 168h). Blank resets daily.",
   "builder.managePreset": "Manage",
   "builder.loopSourceTitle": "Loop source",
-  "builder.loopSourceNewHint": "You can edit and test this loop before applying it. Open Projects after saving to manage files.",
+  "builder.loopSourceNewHint": "Use Files to manage your loop files before applying the draft.",
   "builder.loopSourceFileCount": "{n} files",
   "builder.reuse": "Reuse",
   "builder.tryTitle": "Try your assistant",

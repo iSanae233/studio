@@ -71,7 +71,7 @@
   "settings.shortcutPalette": "Open the command palette",
   "settings.shortcutNewAgent": "Create a new agent",
   "settings.shortcutRefresh": "Refresh the current screen",
-  "settings.shortcutSaveWeb": "Apply and save the focused agent, or save all edits in the expanded workspace, Plugins or Config.",
+  "settings.shortcutSaveWeb": "Apply the active agent using the selected save option, or save changes in Projects, Plugins or Configuration.",
   "settings.shortcutSaveDesktop": "Save changes in Projects",
   "settings.shortcutViewsDesktop": "Switch workspace views",
   "settings.shortcutSend": "Send from chat, or run in Projects",

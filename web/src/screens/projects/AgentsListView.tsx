@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { FileCode2, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
+import { FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { AgentRow, StudioProject } from '@/api/types'
 import { AsyncView, Button, Chip, Chips, EmptyState, IconButton, Panel, SearchBox, Section, StatusChip, cx } from '@/components/ui'
 import { t } from '@/i18n'
@@ -17,7 +17,7 @@ export function AgentsListView({
   onRetry,
   onEditLoop,
   onChat,
-  onFocusAgent,
+  onOpenAgent,
   onDeleteAgent,
   onNewAgent,
   onNewSpawn,
@@ -31,7 +31,7 @@ export function AgentsListView({
   onRetry: () => void
   onEditLoop: (row: AgentRow, isSpawn: boolean) => void
   onChat: (name: string) => void
-  onFocusAgent: (name: string, isSpawn: boolean) => void
+  onOpenAgent: (name: string, isSpawn: boolean) => void
   onDeleteAgent: (name: string, isSpawn: boolean) => Promise<void>
   onNewAgent: () => void
   onNewSpawn: () => void
@@ -68,7 +68,7 @@ export function AgentsListView({
 
   const renderRow = (row: AgentRow, isSpawn: boolean) => {
     const caps = row.capabilities ?? []
-    const open = () => onFocusAgent(row.name, isSpawn)
+    const open = () => onOpenAgent(row.name, isSpawn)
     const openLoop = () => onEditLoop(row, isSpawn)
     return (
       <div
@@ -87,6 +87,7 @@ export function AgentsListView({
         <div className="flex min-w-0 items-center gap-1.5 overflow-hidden" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
+            aria-label={t('agents.editLoop', { name: row.name })}
             onClick={openLoop}
             title={row.loop}
             className="min-w-0 truncate font-mono text-sm text-muted hover:text-accent hover:underline"
@@ -110,7 +111,6 @@ export function AgentsListView({
           {!isSpawn && row.persistent && <Chip tone="success">{t('agents.daemon')}</Chip>}
         </div>
         <div className="flex flex-wrap items-center justify-end" onClick={(e) => e.stopPropagation()}>
-          <IconButton icon={FileCode2} label={t('agents.editLoop', { name: row.name })} onClick={openLoop} />
           {!isSpawn && (
             <IconButton icon={FlaskConical} label={t('agents.chatWith', { name: row.name })} onClick={() => onChat(row.name)} />
           )}

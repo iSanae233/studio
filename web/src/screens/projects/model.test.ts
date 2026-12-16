@@ -21,6 +21,18 @@ describe('projects/model', () => {
   })
 
 
+  it('switches main sections in place while keeping other resources open', () => {
+    const agent = { name: 'lead', spawn: false }
+    const entry = 'main.ts'
+    const loop = openTab([], { ...agent, kind: 'agent-loop', file: entry }, entry)
+    const helper = openTab(loop.tabs, { ...agent, kind: 'agent-loop', file: 'helper.ts' }, entry)
+    const spawn = openTab(helper.tabs, { ...agent, spawn: true, kind: 'agent-config' }, entry)
+    const config = openTab(spawn.tabs, { ...agent, kind: 'agent-config' }, entry)
+    const prompt = openTab(config.tabs, { ...agent, kind: 'agent-prompt' }, entry)
+    expect(prompt.tabs.map(tab => tab.id)).toEqual([prompt.activeId, helper.activeId, spawn.activeId])
+    expect(openTab(prompt.tabs, { ...agent, kind: 'agent-loop', file: entry }, entry).tabs).toEqual(spawn.tabs)
+  })
+
   it('opens, dedupes, and closes tabs cleanly', () => {
     let tabs: ProjectTab[] = []
     const r1 = openTab(tabs, { kind: 'agent-config', name: 'lead', spawn: false })

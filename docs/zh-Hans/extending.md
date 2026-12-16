@@ -158,7 +158,7 @@ expect_contains: ["help"]
 expect_not_contains: ["error"]
 ```
 
-`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景，或在**项目工作台**的专注或展开视图中直接运行零写入的**测试草稿**。完整的场景结构与示例见 `internal/looptest` 和 `examples/ts-loop-starter`（`chat`、`file_reader`、`file_reader_expanded`、`bundle`）。
+`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景，或在**项目工作台**编辑器中直接运行零写入的**测试草稿**。完整的场景结构与示例见 `internal/looptest` 和 `examples/ts-loop-starter`（`chat`、`file_reader`、`file_reader_expanded`、`bundle`）。
 
 ## 钩子与扩展点
 

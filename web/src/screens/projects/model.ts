@@ -91,12 +91,20 @@ export function tabId(tab: ProjectTabInput): string {
   }
 }
 
-export function openTab(tabs: ProjectTab[], next: ProjectTabInput): { tabs: ProjectTab[]; activeId: string } {
+// With an entry file, the agent's main sections share one document slot.
+// Helpers, scenarios and package files remain independently closable.
+export function openTab(tabs: ProjectTab[], next: ProjectTabInput, entry?: string): { tabs: ProjectTab[]; activeId: string } {
   const id = tabId(next)
   if (tabs.some((t) => t.id === id)) {
     return { tabs, activeId: id }
   }
   const full = { ...next, id } as ProjectTab
+  if (entry && next.kind !== 'package-file' && next.kind !== 'agent-scenario' &&
+      (next.kind !== 'agent-loop' || next.file === entry)) {
+    const slot = tabs.findIndex(tab => tab.kind !== 'package-file' && tab.kind !== 'agent-scenario' &&
+      tab.name === next.name && tab.spawn === next.spawn && (tab.kind !== 'agent-loop' || tab.file === entry))
+    if (slot >= 0) return { tabs: tabs.map((tab, i) => i === slot ? full : tab), activeId: id }
+  }
   return { tabs: [...tabs, full], activeId: id }
 }
 

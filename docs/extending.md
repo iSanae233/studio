@@ -202,7 +202,7 @@ expect_not_contains: ["error"]
 ```
 
 `loop test` runs the real actor against fake LLM/tool/channel dependencies, so
-it needs no credentials and no network. You can also run and diff scenarios interactively in Studio's **Playground → Replay & Eval** tab, or run zero-write **Test draft** directly from the focused or expanded **Projects** editor. See `internal/looptest` and `examples/ts-loop-starter` (`chat`, `file_reader`, `file_reader_expanded`, `bundle`) for the full scenario schema and starter examples.
+it needs no credentials and no network. You can also run and diff scenarios interactively in Studio's **Playground → Replay & Eval** tab, or run zero-write **Test draft** directly from the **Projects** editor. See `internal/looptest` and `examples/ts-loop-starter` (`chat`, `file_reader`, `file_reader_expanded`, `bundle`) for the full scenario schema and starter examples.
 
 ## Hooks and extension points
 

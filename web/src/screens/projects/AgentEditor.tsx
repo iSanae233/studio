@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { Braces, Code2, FileCode2, FileText, FlaskConical, Settings } from 'lucide-react'
-import { cx, Banner, Button, Chip, Tabs, type TabDef } from '@/components/ui'
+import { Braces, FileCode2, FileText, PanelLeft, Settings } from 'lucide-react'
+import { Banner, Button, Tabs, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
 import { NEW_DRAFT, type AgentDraft, type ProjectTab, type ProjectTabInput } from './model'
@@ -8,23 +8,18 @@ import type { useProjectsWorkspace } from './useProjectsWorkspace'
 
 type Section = 'agent-loop' | 'agent-config' | 'agent-prompt' | 'agent-yaml'
 
-// A smaller layout over the workspace's active tab. It owns no document,
-// history, composition plan, test results or persistence state.
 export function AgentEditor({
-  focused, canEditRawConfig, draft, tab, workspace, compose, children, sourceOpen, onSource, onSelect, onTest, undo, lastFile,
+  canEditRawConfig, draft, tab, workspace, compose, children, composeOpen, onToggleCompose, onSelect, lastFile,
 }: {
-  focused: boolean
   canEditRawConfig: boolean
   draft: AgentDraft
   tab: Exclude<ProjectTab, { kind: 'package-file' }>
   workspace: ReturnType<typeof useProjectsWorkspace>
   compose: ReactNode
   children: ReactNode
-  sourceOpen: boolean
-  onSource: (open: boolean) => void
+  composeOpen: boolean
+  onToggleCompose: () => void
   onSelect: (tab: ProjectTabInput) => void
-  onTest: () => void
-  undo: ReactNode
   lastFile?: string
 }) {
   const [mockOpen, setMockOpen] = useState(false)
@@ -34,37 +29,36 @@ export function AgentEditor({
     { id: 'agent-prompt', icon: FileText, label: t('builder.tabInstructions') },
   ]
   if (canEditRawConfig) sections.push({ id: 'agent-yaml', icon: Braces, label: 'YAML' })
-  sections.unshift({ id: 'agent-loop', icon: FileCode2, label: form.spawn ? t('builder.whatLoop') : t('projects.compose.button') })
+  sections.unshift({ id: 'agent-loop', icon: FileCode2, label: t('projects.loop') })
   const select = (kind: Section) => onSelect(kind === 'agent-loop'
     ? { name, spawn, kind, file: lastFile || loopEntry }
     : { name, spawn, kind })
-  const scenarios = focused ? workspace.getScenarios(name) : []
-  const active = focused ? workspace.getActiveScenario(name) : { id: '', yaml: '', name: '' }
-  const runs = workspace.draftRunsByAgent[name] ?? []
-  const run = runs.find(item => item.id === workspace.selectedRunIdByAgent[name]) ?? runs[0]
-  const stale = focused && run && (active.id !== run.scenarioId || run.digest !== workspace.digestForAgent(name))
-  const passed = run?.result?.ok
-  const unasserted = passed && !run.result?.assertions?.length
+  const scenarios = workspace.getScenarios(name)
+  const active = workspace.getActiveScenario(name)
   const scenarioValue = (s: typeof active) => s.id.startsWith('command-') ? '/' + s.id.slice(8) : s.id
-  const files = Object.keys(draft.loopFiles ?? {})
   const prompt = draft.detail?.agent?.instructions_prompt
-  // Keep the same CodeMirror instance when expanding so selection, undo
-  // history and scroll position survive a layout change.
-  const fill = 'flex min-h-0 flex-1 flex-col'
+  const loop = tab.kind === 'agent-loop'
+  const showCompose = loop && !form.spawn
   return (
-    <div className={cx("flex min-h-0 min-w-0 flex-1 flex-col", focused && "px-4 pb-3")}>
-      {focused && <Tabs tabs={sections} value={tab.kind === 'agent-scenario' ? 'agent-loop' : tab.kind} onChange={select} />}
+    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-line px-3">
+        <Tabs className="flex-1 border-b-0" tabs={tab.kind === 'agent-scenario'
+          ? [...sections, { id: 'agent-scenario', label: tab.scenarioId + '.yaml' }]
+          : sections} value={tab.kind} onChange={kind => { if (kind !== 'agent-scenario') select(kind) }} />
+        {showCompose && <Button size="sm" icon={PanelLeft} aria-pressed={composeOpen} onClick={onToggleCompose}>
+          {t('projects.compose.button')}
+        </Button>}
+      </div>
       {tab.kind === 'agent-prompt' && prompt && <Banner tone="accent">{t('builder.instructionsPromptActive', { key: prompt })}</Banner>}
-      {tab.kind !== 'agent-loop' || form.spawn ? children : (
-        <div className={focused ? "@container min-h-0 flex-1 overflow-y-auto py-3" : fill}>
-          <div className={focused ? cx('rounded-card border border-line bg-surface/60',
-            sourceOpen && 'grid min-h-full grid-cols-1 @min-[46rem]:h-full @min-[46rem]:grid-cols-[minmax(19rem,36%)_minmax(0,1fr)] @min-[46rem]:grid-rows-[auto_minmax(18rem,1fr)]',
-          ) : fill}>
-            {focused && <div className="col-span-full min-w-0 space-y-2 rounded-t-card border-b border-line bg-surface px-4 py-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1 basis-60">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @min-[44rem]:flex-row">
+        {showCompose && composeOpen && (
+          <aside aria-label={t('projects.compose.button')}
+            className="min-h-0 shrink-0 overflow-y-auto border-line bg-surface/60 @max-[44rem]:h-[clamp(9rem,42%,18rem)] @max-[44rem]:border-b @min-[44rem]:w-[clamp(18rem,34%,24rem)] @min-[44rem]:border-r">
+            <div className="space-y-2 border-b border-line p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="min-w-0 flex-1 basis-full">
                   <h2 className="font-semibold">{t('builder.tryTitle')}</h2>
-                  <p className="text-sm text-muted">{t('builder.tryHint')}</p>
+                  <p className="text-xs text-muted">{t('builder.tryHint')}</p>
                 </div>
                 {scenarios.length > 1 && (
                   <label className="flex min-w-0 items-center gap-2 text-xs text-muted">
@@ -83,11 +77,8 @@ export function AgentEditor({
                 <Button size="sm" aria-expanded={mockOpen} onClick={() => setMockOpen(!mockOpen)}>
                   {t('projects.compose.mockScenario')}
                 </Button>
-                <Button icon={FlaskConical} variant="primary" loading={workspace.testingAgent === name} onClick={onTest}>
-                  {t('projects.testDraft')}
-                </Button>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                 <button type="button" className="flex flex-wrap items-center gap-1 break-all hover:text-accent hover:underline" onClick={() => select(draft.rawDirty ? 'agent-yaml' : 'agent-config')}>
                   <Settings className="size-3" /><span className="underline underline-offset-2">{t('projects.compose.editSettings')}</span>
                   {name === NEW_DRAFT && <span>· {form.name || t('builder.newAgent')}</span>}
@@ -97,42 +88,12 @@ export function AgentEditor({
               {draft.rawDirty && <p className="text-xs text-warning">{t('projects.draftTest.warnUnsavedConfig')}</p>}
               {mockOpen && <CodeEditor key={active.id} language="yaml" value={active.yaml}
                 onChange={val => workspace.updateScenarioYaml(name, active.id, val)} className="h-48 rounded border border-line" />}
-              {run && (
-                <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
-                  <Chip tone={stale || unasserted ? 'warning' : passed ? 'success' : 'danger'}>
-                    {stale ? t('projects.draftTest.stale') : unasserted ? t('projects.draftTest.unasserted') : passed ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
-                  </Chip>
-                  <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
-                  <Chip tone="accent">{t('projects.draftTest.source.draft')}</Chip>
-                  {stale ? <span className="text-muted">{t('projects.compose.staleHelp')}</span> :
-                    <span className="max-h-20 min-w-0 overflow-auto break-words">{run.error || run.result?.error || run.result?.sends?.join(' · ')}</span>}
-                </div>
-              )}
-            </div>}
-            {focused && <div className={cx('flex min-h-0 min-w-0 flex-col', sourceOpen && '@max-[46rem]:row-start-3')}>{compose}</div>}
-            <div className={focused ? cx('min-w-0 space-y-2 border-line p-3', sourceOpen
-              ? 'flex min-h-0 flex-col @min-[46rem]:border-l @max-[46rem]:row-start-2 @max-[46rem]:border-b'
-              : 'border-t') : fill}>
-              {focused && <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                <Code2 className="size-4 text-accent" />
-                {!sourceOpen && <span className="font-medium text-text">{t('projects.compose.preview')}</span>}
-                {sourceOpen && files.length > 1 ?
-                  <select aria-label={t('projects.compose.sourceFile')} className="rounded border border-line bg-bg p-1 text-text"
-                    value={tab.file} onChange={e => onSelect({ ...tab, file: e.target.value })}>
-                    {files.sort().map(file => <option key={file}>{file}</option>)}
-                  </select> : <span>{sourceOpen ? tab.file : loopEntry}</span>}
-                <div className="flex-1" />
-                {undo}
-                <Button size="sm" aria-expanded={sourceOpen} onClick={() => onSource(!sourceOpen)}>
-                  {t(sourceOpen ? 'projects.compose.hideEditor' : 'projects.compose.editDraftSource')}
-                </Button>
-              </div>}
-              {!focused || sourceOpen ? <div className={focused ? "flex h-72 min-h-0 flex-col overflow-hidden rounded border border-line @min-[46rem]:h-auto @min-[46rem]:flex-1" : fill}>{children}</div> :
-                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-xs">{draft.loopFiles?.[loopEntry] ?? draft.loop}</pre>}
             </div>
-          </div>
-        </div>
-      )}
+            {compose}
+          </aside>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col @max-[44rem]:min-h-64">{children}</div>
+      </div>
     </div>
   )
 }

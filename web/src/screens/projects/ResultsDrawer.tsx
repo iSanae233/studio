@@ -120,10 +120,11 @@ export function ResultsDrawer({
         if (e.key === 'Escape') onReturnFocus()
       }}
     >
-      <div className="flex h-8 items-center justify-between gap-2 px-3">
+      <div className="flex min-h-8 items-center justify-between gap-2 overflow-x-auto px-3">
         <div className="flex items-center gap-1">
           <button
             type="button"
+            aria-expanded={open}
             onClick={onToggleOpen}
             className="flex items-center gap-1.5 text-xs font-medium text-text"
           >
@@ -173,9 +174,11 @@ export function ResultsDrawer({
               </Button>
             ))}
           {selectedRun && isStale && (
-            <Chip tone="warning">{t('projects.draftTest.stale')}</Chip>
+            <span role="status" title={t('projects.compose.staleHelp')}>
+              <Chip tone="warning">{t('projects.draftTest.stale')}</Chip>
+            </span>
           )}
-          {activeAgent && (
+          {activeAgent && selectedRun && (
             <Button size="sm" icon={Play} loading={testing} onClick={onRerunDraft}>
               {t('projects.draftTest.rerun')}
             </Button>
@@ -184,7 +187,7 @@ export function ResultsDrawer({
       </div>
 
       {open && (
-        <div className="max-h-56 overflow-y-auto border-t border-line px-3 py-2 text-xs">
+        <div className="max-h-[min(26vh,14rem)] overflow-y-auto border-t border-line px-3 py-2 text-xs">
           {tab === 'problems' && (
             <div className="space-y-1">
               {diagnostics.length === 0 ? (
@@ -217,6 +220,7 @@ export function ResultsDrawer({
                 <div className="text-faint">{t('projects.draftTest.empty')}</div>
               ) : (
                 <>
+                  {isStale && <p className="text-warning">{t('projects.compose.staleHelp')}</p>}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {runs.length > 1 && (
                       <select

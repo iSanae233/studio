@@ -9,7 +9,6 @@ const inputClass = 'w-full rounded border border-line bg-bg px-2 py-1.5 text-tex
 const commandPattern = /^\/[a-zA-Z0-9_-]+$/
 
 interface ComposePanelProps {
-  guided?: boolean
   analysis: CompositionAnalysis
   entry: string
   targetId?: string
@@ -128,7 +127,7 @@ function CommandForm({ current, commands, onCancel, onSubmit }: {
 }
 
 export function ComposePanel({
-  guided, analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onTestCommand, testing, onJumpToConfig, onJumpToSource,
+  analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onTestCommand, testing, onJumpToConfig, onJumpToSource,
 }: ComposePanelProps) {
   const [implOpen, setImplOpen] = useState(false)
   const [commandForm, setCommandForm] = useState<'new' | Command | null>(null)
@@ -138,11 +137,21 @@ export function ComposePanel({
   const offered = new Set(target?.tools ?? [])
   const toolRows = new Map(analysis.registrations.tools.map((tool) => [tool.name, tool]))
   const registered = new Set(analysis.registrations.declaredNames)
+  const [allTools, setAllTools] = useState(false)
   const toolNames = [...new Set([...offered, ...registered])]
   const showTargetChoice = analysis.targets.length > 1
-  const issues = analysis.issues.filter((issue) => issue.code !== 'dynamic-option' && issue.code !== 'registered-not-in-chat')
+  const incompatible = analysis.issues.some(issue => issue.code === 'incompatible-loops' || issue.code === 'incompatible-tools')
+  const issues = analysis.issues.filter(issue => !['dynamic-option', 'registered-not-in-chat', 'incompatible-loops', 'incompatible-tools'].includes(issue.code))
 
-  const simple = guided && target?.canAddCommand && !showTargetChoice
+  const missing = new Map<string, string[]>()
+  for (const issue of issues) {
+    if (issue.code === 'missing-capability' && issue.capability && issue.toolName) {
+      const tools = missing.get(issue.capability) ?? []
+      tools.push(issue.toolName)
+      missing.set(issue.capability, tools)
+    }
+  }
+  const simple = target?.canAddCommand && !showTargetChoice
   const canCustomize = target?.canExpand && target.canAddCommand
   const codeActions = target && (
     <div className="flex flex-wrap gap-1.5">
@@ -158,7 +167,41 @@ export function ComposePanel({
     </div>
   )
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto p-4 text-sm">
+    <div className="p-4 text-sm">
+      {incompatible && (
+        <div role="alert" className="mb-3 flex items-start gap-2 rounded border border-line bg-bg p-2">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div>
+            <p className="font-medium">{t(analysis.compatibleTools ? 'projects.compose.loopMismatch'
+              : analysis.compatibleLoops ? 'projects.compose.toolMismatch' : 'projects.compose.bothMismatch')}</p>
+            <p className="mt-1 text-xs text-muted">{t('projects.compose.matchVersions')}</p>
+          </div>
+        </div>
+      )}
+      {issues.length > 0 && (
+        <section className="space-y-1.5 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-semibold">{t('projects.compose.issues')}</h3>
+            {onJumpToConfig && <Button size="sm" onClick={onJumpToConfig}>{t('projects.compose.openConfig')}</Button>}
+          </div>
+          {[...missing].map(([capability, names]) => names.length > 1 && (
+            <details key={capability} className="rounded border border-line bg-bg px-2.5 py-1.5">
+              <summary className="cursor-pointer text-warning">{t('projects.compose.missingCapability', { capability, n: names.length })}</summary>
+              <p className="mt-1 break-words font-mono text-xs text-muted">{names.join(', ')}</p>
+            </details>
+          ))}
+          {issues.map((issue, idx) => {
+            if (issue.code === 'missing-capability' && issue.toolName && issue.capability && (missing.get(issue.capability)?.length ?? 0) > 1) return null
+            return (
+              <div key={idx} className="flex items-start gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <span className="text-muted">{issue.message}</span>
+              </div>
+            )
+          })}
+        </section>
+      )}
+
       {activeFile && activeFile !== entry && onOpenEntry && (
         <div className="mb-3 flex items-center justify-between gap-2 rounded border border-line bg-surface2 px-2.5 py-2">
           <span className="truncate font-mono text-muted">{entry}</span>
@@ -240,7 +283,7 @@ export function ComposePanel({
         </div>
         {target && !canEditTools && <p className="text-muted">{t('projects.compose.toolsFromCode')}</p>}
         {toolNames.length === 0 && <p className="text-muted">{t('projects.compose.noTools')}</p>}
-        {toolNames.map((name) => {
+        {(allTools ? toolNames : toolNames.slice(0, 5)).map((name) => {
           const tool = toolRows.get(name)
           return (
             <div key={name} className="flex items-center justify-between gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
@@ -262,25 +305,13 @@ export function ComposePanel({
             </div>
           )
         })}
+        {toolNames.length > 5 && <Button size="sm" aria-expanded={allTools} onClick={() => setAllTools(!allTools)}>
+          {allTools ? t('projects.compose.fewerTools') : t('projects.compose.allTools', { n: toolNames.length })}
+        </Button>}
       </section>
 
-      {target && (toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0 || !guided) && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
+      {target && (toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0) && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
         target={target} disabled={!analysis.compatibleLoops} onPlanIntent={onPlanIntent} onJump={jump} />}
-
-      {issues.length > 0 && (
-        <section className="space-y-1.5 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-semibold">{t('projects.compose.issues')}</h3>
-            {onJumpToConfig && <Button size="sm" onClick={onJumpToConfig}>{t('projects.compose.openConfig')}</Button>}
-          </div>
-          {issues.map((issue, idx) => (
-            <div key={idx} className="flex items-start gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-              <span className="text-muted">{issue.message}</span>
-            </div>
-          ))}
-        </section>
-      )}
 
       {target && commandForm && (
         <CommandForm key={target.id} current={commandForm === 'new' ? undefined : commandForm}

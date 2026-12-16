@@ -37,16 +37,16 @@ Each message gets a fresh model request. The thread can display earlier messages
 
 Prefer to start in TypeScript? Choose **Customize replies in code** on built-in chat and follow the [`/ping` walkthrough](built-in-loops.md). The steps below create the same handler using the form.
 
-1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
+1. Return to **Loop**. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
 2. Choose **Review changes → Update draft**. Run **Test draft** to check the selected `/help` scenario. Switch to **Starter scenario** and test again to exercise the model path.
 3. Use **Edit reply** to change the text or remove the command. **Undo compose edit** is available while the draft still matches the last change.
 
-Choose **Edit source** to see the generated `loops.onText` handler. The command returns text directly. Other messages go to `loops.turn`. The wrapper sends the returned reply, so leave `session.send` out of the handler.
+In **Loop**, look beside **Compose** to see the generated `loops.onText` handler. The command returns text directly. Other messages go to `loops.turn`. The wrapper sends the returned reply, so leave `session.send` out of the handler.
 
 ## Customize one part at a time
 
 - Add a [standard tool](standard-tools.md) in **Compose**. Review the capabilities and skills it needs. **Update code only** keeps your current grants.
-- Choose **Show workspace** for the file explorer, then **Compose** beside the source. Use **Focus** to return without saving. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
+- Use **Files** to open another file. Toggle **Compose** to hide or show the guided controls without leaving the editor. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
 - For timers or custom delivery, see [how to take over the inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). If composition actions are unavailable, check that Studio and the connected Runtime have matching standard libraries.
 
 ## Try a live turn

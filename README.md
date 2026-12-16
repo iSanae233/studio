@@ -16,9 +16,9 @@ Studio checks the connected Runtime’s catalog digest before editing or testing
 
 ## Loop composition (`sandclave:loops/v1`)
 
-Start with a [Text assistant](docs/build-an-assistant.md) or File reader assistant. In **Compose**, choose **Add a command** to give `/help` a fixed reply. Review the change, update the draft and run **Test draft**. **Edit source** opens the same TypeScript before you apply it.
+Start with a [Text assistant](docs/build-an-assistant.md) or File reader assistant. In **Compose**, choose **Add a command** to give `/help` a fixed reply. Review the change, update the draft and run **Test draft**. The **Loop** tab shows the editable TypeScript alongside **Compose**.
 
-Choose **Show workspace** for file tabs, packages, diagnostics and test history. **Focus** returns to guided editing. Both layouts share one draft. **Compose** follows individual `loops.chat` and `loops.turn` calls across files. Choose a call to change its tools or limits. Review the source diff and any proposed permissions separately. **Undo compose edit** restores the last change while the draft still matches it.
+Use **Files** for the explorer and shared packages. **Results** holds diagnostics and test history. Hide **Compose** for more coding space or reopen it to continue with guided changes. **Compose** follows individual `loops.chat` and `loops.turn` calls across files. Choose a call to change its tools or limits. Review the source diff and any proposed permissions separately. **Undo compose edit** restores the last change while the draft still matches it.
 
 Use [`loops.onText`](docs/loops.md#14-composing-loops-with-sandclaveloopsv1) to handle messages yourself, [`tool.set`](docs/standard-tools.md) to reuse built-in and custom tools, and `loops.turn` inside your own inbox for complete control over delivery. Studio checks the connected Runtime's library digests before enabling edits.
 

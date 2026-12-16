@@ -44,7 +44,7 @@ export function Explorer({
   onNewPackage,
   onNewPackageFile,
   onChatAgent,
-  onFocusAgent,
+  onOpenAgent,
   onDeleteAgent,
 }: {
   agents: AgentRow[]
@@ -68,7 +68,7 @@ export function Explorer({
   onNewPackage: () => void
   onNewPackageFile: (pkg: string) => void
   onChatAgent?: (name: string) => void
-  onFocusAgent?: (name: string, spawn: boolean) => void
+  onOpenAgent?: (name: string, spawn: boolean) => void
   onDeleteAgent?: (name: string, spawn: boolean) => void
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -176,7 +176,7 @@ export function Explorer({
             type="button"
             onClick={() => {
               toggle(key)
-              if (!draft) onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })
+              if (!draft) onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: loopEntry })
             }}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-text focus-visible:outline-none"
           >
@@ -203,13 +203,13 @@ export function Explorer({
                 />
               </span>
             )}
-            {onFocusAgent && (
+            {onOpenAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
                   size="sm"
                   icon={Pencil}
                   label={t('agents.editWhat', { name: row.name })}
-                  onClick={() => onFocusAgent(row.name, spawn)}
+                  onClick={() => onOpenAgent(row.name, spawn)}
                 />
               </span>
             )}
@@ -276,16 +276,16 @@ export function Explorer({
             ) : (
               <button
                 type="button"
-                onClick={() => onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })}
+                onClick={() => onSelectTab({ kind: 'agent-loop', name: row.name, spawn, file: loopEntry })}
                 className={cx(
                   'flex h-6 w-full items-center gap-1.5 pl-7 pr-2 text-left text-xs',
-                  activeTabId === tabId({ kind: 'agent-loop', name: row.name, spawn, file: 'loop.ts' })
+                  activeTabId === tabId({ kind: 'agent-loop', name: row.name, spawn, file: loopEntry })
                     ? 'bg-tone-accent/60 font-medium text-text'
                     : 'text-muted hover:bg-hover hover:text-text',
                 )}
               >
                 <FileCode2 className="size-3.5 shrink-0" />
-                <span className="truncate font-mono">{t('projects.loopFile')}</span>
+                <span className="truncate font-mono">{loopEntry}</span>
               </button>
             )}
             {!draft?.form.spawn && !spawn && getScenarios && (

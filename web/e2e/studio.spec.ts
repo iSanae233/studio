@@ -33,17 +33,21 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     expect(errors).toEqual([])
   })
 
-  test('focused agent expands in place with TypeScript QuickJS-NG diagnostics', async ({ page }) => {
+  test('agent opens directly in the shared Projects editor with TypeScript QuickJS-NG diagnostics', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
     await connectToMock(page)
     await page.getByRole('button', { name: 'Edit helper', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'helper' })).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Loop' })).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Loop', selected: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Show workspace|^Focus$|Edit source/ })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Compose' })).toBeVisible()
+    await expect(page.locator('.cm-content')).toContainText('llm.chat')
+    const url = page.url()
 
-    await page.getByRole('button', { name: 'Show workspace' }).first().click()
-    await expect(page).toHaveURL(/#\/projects/)
+    await page.getByRole('button', { name: 'Files', exact: true }).click()
+    await expect(page).toHaveURL(url)
     await expect(page.locator('.cm-content')).toContainText('llm.chat')
     await expect(page.getByText(/Ln \d+, Col \d+\s+·\s+(TypeScript|TS)\s+·/i)).toBeVisible()
     expect(await page.locator('body').innerText()).not.toContain('Lua 5.1')
@@ -160,7 +164,7 @@ test('Projects keeps failed and newer edits pending, and guards the last tab', a
   await editor.click()
   await page.keyboard.press('Control+End')
   await page.keyboard.insertText('\n// draft')
-  const save = page.getByRole('button', { name: 'Save all (1)' })
+  const save = page.getByRole('button', { name: 'Apply & save', exact: true })
   await save.click()
   await expect(page.getByText(/Disk full/)).toBeVisible()
   await expect(save).toBeEnabled()
@@ -370,7 +374,6 @@ test('Projects Test draft runs dirty loop edits without saving and marks stale a
 test('standard tools edit only the draft and detach as a standalone definition', async ({ page }) => {
   await connectToMock(page)
   await page.goto('/#/agents/helper')
-  await page.getByRole('button', { name: 'Show workspace' }).first().click()
   const panel = page.getByRole('button', { name: 'Standard tools', exact: true })
   await panel.click()
   await page.getByRole('button', { name: 'files.read', exact: true }).click()
@@ -405,7 +408,7 @@ test('standard tool mock uses a scenario and a separate file remains editable', 
   await expect(page.getByText(/Draft output for helper/)).toBeVisible()
   await page.getByRole('button', { name: 'Detach into file' }).click()
   await expect(page.locator('.cm-content').first()).toContainText('tool.def(')
-  await expect(page.getByText('tools/files_read.ts', {exact:true}).first()).toBeVisible()
+  await expect(page.getByLabel('Source file')).toHaveValue('tools/files_read.ts')
   expect(changes).toHaveLength(1)
 })
 
@@ -498,9 +501,9 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
     }
   })
 
-  // 1. Choose Text assistant in New agent -> Builder opens with Compose + 5-line preview
+  // 1. Compose and editable TypeScript open together.
   await page.goto('/#/new-agent?template=standard-chat-v1')
-  await expect(page.getByText('loops.chat()').first()).toBeVisible()
+  await expect(page.locator('.cm-content').first()).toContainText('loops.chat()')
 
   // 2. Add files.read -> Review changes -> Update draft (ZERO PUTs)
   await page.getByRole('button', { name: 'Add tool', exact: true }).click()
@@ -508,7 +511,7 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   await page.getByRole('dialog').getByRole('button', { name: 'Review changes', exact: true }).click()
   await expect(page.getByRole('dialog').getByText('tool.use("files.read");')).toBeVisible()
   await page.getByRole('button', { name: 'Update draft', exact: true }).click()
-  await expect(page.getByText('loops.chat({ tools: ["files_read"] })')).toBeVisible()
+  await expect(page.locator('.cm-content').first()).toContainText('loops.chat({ tools: ["files_read"] })')
   expect(putCalls).toEqual([])
 
   // 3. Test draft -> Mocked + Draft source, zero PUTs, agent omitted for unsaved draft
@@ -520,10 +523,10 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   expect(loopTestPayloads[0].agent).toBeUndefined()
   expect(loopTestPayloads[0].loop_source).toContain('tool.use("files.read")')
 
-  // 4. Explicit Apply -> Show workspace -> Compose -> Expand chat
+  // 4. Apply, reopen and expand chat in place.
   await page.getByRole('button', { name: /Apply/ }).first().click()
   await expect(page).toHaveURL(/#\/agents\/standard-chat-v1/)
-  const compose = page.getByRole('tab', { name: 'Compose', selected: true })
+  const compose = page.getByRole('tab', { name: 'Loop', selected: true })
   await expect(compose).toBeVisible()
   await page.goto('/#/overview')
   await expect(page.getByText('helper').first()).toBeVisible()
@@ -534,9 +537,7 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   await expect(page.getByText('Passed', { exact: true })).toBeVisible()
   expect(loopTestPayloads[1]).toMatchObject({ agent: 'standard-chat-v1', loop_source: loopTestPayloads[0].loop_source })
   expect(putCalls).toHaveLength(1)
-  await page.getByRole('button', { name: 'Show workspace' }).first().click()
-  await expect(page).toHaveURL(/#\/projects/)
-  await page.getByRole('button', { name: 'Compose', exact: true }).click()
+  await page.getByText('More code options', { exact: true }).click()
   await page.getByRole('button', { name: 'Expand chat into editable TypeScript' }).click()
   await page.getByRole('button', { name: 'Update draft', exact: true }).click()
   await expect(page.locator('.cm-content').first()).toContainText('loops.turn(msg.text')
@@ -584,7 +585,6 @@ test('A new assistant can add a command, edit its source, and run the command mo
   await page.getByRole('button', { name: 'Undo compose edit' }).click()
   await expect(page.getByText('Welcome back.', { exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit source', exact: true }).click()
   const editor = page.locator('.cm-content').first()
   await expect(editor).toContainText('loops.onText')
   await editor.press('Control+End')
@@ -670,9 +670,8 @@ test('saved workspace keeps bundle edits across tabs and only writes on Apply', 
     } })
   })
   await page.goto('/#/agents/helper')
-  await expect(page.getByRole('tab', { name: 'Compose', selected: true })).toBeVisible()
-  await expect(page.getByText('loops.chat()').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Loop', selected: true })).toBeVisible()
+  await expect(page.locator('.cm-content').first()).toContainText('loops.chat()')
   await page.getByLabel('Source file').selectOption('lib.ts')
   const editor = page.locator('.cm-content:visible')
   await expect(editor).toContainText('greeting')
@@ -686,10 +685,12 @@ test('saved workspace keeps bundle edits across tabs and only writes on Apply', 
   await page.getByRole('button', { name: 'Test draft' }).click()
   expect((await request).postDataJSON()).toMatchObject({ agent: 'helper', ...bundle })
   await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Instructions', selected: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Loop' }).click()
   await expect(editor).toContainText('// changed')
-  await page.getByRole('button', { name: 'Show workspace' }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(editor).toContainText('// changed')
-  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(page.getByLabel('Source file')).toHaveValue('lib.ts')
   expect(writes).toHaveLength(0)
   await page.getByRole('button', { name: /Apply/ }).first().click()
@@ -708,12 +709,12 @@ test('guided edits, source and mock results survive layout changes before first 
   await page.getByRole('button', { name: 'Update draft', exact: true }).click()
   await page.getByRole('button', { name: 'Test draft' }).click()
   await expect(page.getByText('Passed', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Show workspace' }).click()
+  await page.getByRole('button', { name: 'Compose', exact: true }).click()
   const editor = page.locator('.cm-content:visible').first()
   await expect(editor).toContainText('A shared draft')
   await editor.press('Control+End')
   await page.keyboard.insertText('\n// still local')
-  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await page.getByRole('button', { name: 'Compose', exact: true }).click()
   await expect(editor).toContainText('still local')
   await editor.press('Control+z')
   await expect(editor).not.toContainText('still local')
@@ -734,7 +735,7 @@ test('a new draft can grow into a multi-file loop before its first apply', async
   const writes: string[] = []
   page.on('request', req => { if (req.method() === 'PUT') writes.push(req.url()) })
   await page.goto('/#/new-agent?template=standard-chat-v1')
-  await page.getByRole('button', { name: 'Show workspace' }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   for (const name of ['first', 'second']) {
     await page.getByRole('button', { name: 'Add loop file' }).first().click()
     const dialog = page.getByRole('dialog')
@@ -742,7 +743,7 @@ test('a new draft can grow into a multi-file loop before its first apply', async
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(page.locator('.cm-content:visible')).toContainText('export function ' + name)
   }
-  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(page.getByLabel('Source file')).toHaveValue('lib/second.ts')
   const request = page.waitForRequest(req => req.url().endsWith('/admin/api/studio/loop/test'))
   await page.getByRole('button', { name: 'Test draft' }).click()
@@ -792,4 +793,51 @@ test('Customize replies opens the handler, recognizes a typed command and tests 
   await expect(page.getByText('Stale', { exact: true })).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'Stale' })).not.toContainText('pong')
   expect(writes).toEqual([])
+})
+
+test('custom code, compatibility guidance and large tool groups share the same editor', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await connectToMock(page)
+  await page.route('**/admin/api/studio/catalog*', async route => {
+    const body = await (await route.fetch()).json()
+    body.catalog.standard_tools_digest = 'older'
+    body.catalog.standard_loops_digest = 'older'
+    await route.fulfill({ json: body })
+  })
+  await page.route('**/admin/api/studio/agents/helper*', async route => {
+    const detail = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...detail, loop: '// af-prelude-version: 2\ntool.use("files")\n' + detail.loop } })
+  })
+  await page.reload()
+  await page.goto('/#/agents/helper')
+  const compose = page.getByRole('complementary', { name: 'Compose' })
+  await expect(compose.getByRole('alert')).toContainText('matching Studio and Runtime')
+  await expect(compose.getByRole('button', { name: 'Add tool' })).toBeDisabled()
+  await expect(compose.getByText(/tools need the files capability/)).toBeInViewport()
+  await expect(page.locator('.cm-content')).toBeEditable()
+  await expect(compose.getByText('files.checkout')).toHaveCount(0)
+  await compose.getByRole('button', { name: /Show all .* tools/ }).click()
+  await expect(compose.getByText('files.checkout')).toBeVisible()
+  await page.getByRole('tab', { name: 'Config' }).click()
+  await expect(page.getByText('Identity', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Apply & save', exact: true })).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Loop' }).click()
+  await expect(page.locator('.cm-content')).toContainText('tool.use("files")')
+  await expect(page.getByText('helper/config', { exact: true })).toHaveCount(0)
+})
+
+test('extracting a helper opens its source without changing the single-file entry name', async ({ page }) => {
+  await connectToMock(page)
+  await page.route('**/admin/api/studio/agents/helper*', async route => {
+    const detail = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...detail, loop_entry: 'prototype.ts' } })
+  })
+  await page.goto('/#/agents/helper')
+  await page.getByRole('button', { name: 'Extract helper', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Extract helper', exact: true }).click()
+  await expect(page.getByLabel('Source file')).toHaveValue('lib/helpers.ts')
+  await expect(page.locator('.cm-content')).toContainText('export function helperStep')
+  await page.getByLabel('Source file').selectOption('prototype.ts')
+  await expect(page.locator('.cm-content')).toContainText('llm.chat')
+  await expect(page.getByLabel('Source file').locator('option')).toHaveCount(2)
 })

@@ -223,7 +223,7 @@
   "builder.budgetWindowHint": "可选的滚动窗口时长（例如 168h）；留空则按天重置。",
   "builder.managePreset": "管理",
   "builder.loopSourceTitle": "循环源码",
-  "builder.loopSourceNewHint": "应用前即可编辑并测试循环。保存后，可在项目工作台中管理文件。",
+  "builder.loopSourceNewHint": "应用草稿前即可在「文件」中管理循环文件。",
   "builder.loopSourceFileCount": "{n} 个文件",
   "builder.reuse": "重新使用",
   "builder.tryTitle": "试用你的助手",
