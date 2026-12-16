@@ -131,6 +131,8 @@ When `runtime.sandbox.provider: remote`, shell execution is disaggregated from s
 3. Missing project blobs are hydrated on demand from content-addressed caches, declarative Nix packages (`shell.packages()`) are resolved if enabled, and the command runs inside the configured sandbox (`runsc` / `msb` / browser worker).
 4. Eligible file deltas and usage metrics return to the core, which applies changes with base-revision CAS checks; expired leases can requeue jobs, and remote cancellation suppresses write-back.
 
+Worker nodes can enforce host-level egress routing via `-net-interface`, `-net-local-addr`, `-net-proxy` / `$SANDCLAVE_WORKER_NET_PROXY`, `-net-proxy-dns`, `-net-bypass-hosts`, and `-net-allow-opt-out` (default `false`).
+
 ### Virtual cells & `runtime.config_store: database`
 
 In multi-tenant or fleet deployments, `runtime.config_store: database` moves mutable agent, memory profile, and channel configuration into the shared store so Studio edits sync across regional instances without rolling YAML files. `runtime.cells` builds on this to isolate logical tenants ("virtual cells") with their own agents, models, channels, and per-cell caps inside a shared runtime deployment.

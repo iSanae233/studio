@@ -121,7 +121,7 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `region` | string | "" | 给本实例所服务的区域命名：一个指标标签 `region`、`/admin/api/state` 里的一个字段，以及实例注册表的一部分。区域是一个独立的单元，而不是全局部署的分片 |
 | `log_plane.persistence` | string | "" | 仅追加平面的目录 —— 消息日志和逐次用量明细 —— 每个 UTC 日写一个 JSONL 文件。留空则两者都留在运行时存储里 |
 | `timezone_offset_hours` | float | 0 | cron 触发器按哪个 UTC 偏移匹配（例如 `8`、`-5.5`）；`every:` 不受影响 |
-| `cells.*` | object | — | 虚拟单元多租户（`enabled`、`persistence`、`telegram_webhook_prefix`、`shared_models`、`shared_shell_profiles`、`default_shell_profile`、`default_max_agents/channels/sessions/storage/memory/task_memory`、`default_daily_cpu_time_ms/memory_mb_min/bandwidth`、`default_worker_labels`、`plan_worker_labels`、`max_demo_cells`、`demo_cell_ttl`） |
+| `cells.*` | object | — | 虚拟单元多租户（`enabled`、`persistence`、`telegram_webhook_prefix`、`shared_models`、`shared_shell_profiles`、`default_shell_profile`、`default_max_agents/channels/sessions/storage/memory/task_memory`、`default_daily_cpu_time_ms/memory_mb_min/bandwidth`、`default_worker_labels`、`plan_worker_labels`、`default_egress_profile`、`plan_egress_profiles`、`max_demo_cells`、`demo_cell_ttl`） |
 | `cells.telegram_manager.*` | object | — | 共享 Telegram 机器人管理器（`enabled`、`bot_token`、`mode: webhook \| polling`、`webhook_path`、`webhook_secret`） |
 
 > **打开身份层会重新划定一切的范围**：`identity.enabled` 不是一个装饰性开关。开启后，每个入站的 `from` 都会从渠道原生发送者改写为稳定的 `user:<identity>`。个人范围要往后才来：一旦某个账号关联到资料 —— 或在首次接触时认领一个，那只在 `runtime.identity.require_registration: false` 时发生 —— 引擎会在消息由核心掌管的 `provenance` 上盖 `user_uuid`（循环读的就是这个字段；它绝不会写进 payload，因为委派跳转会从脚本重建 payload），用户范围的各个子系统就按这个戳来解析。文件存储的范围随之从 `agent:<agent>` 变成 `user:<uuid>`，一轮的记忆从共享 service 层转到交互层，按用户的配额也有了可扣的账户。在关联之前，它完全不带个人范围：变的只有 `from`。循环里任何以 `from` 为键、或自己拼出范围的东西，都会跟着一起变。
@@ -871,27 +871,47 @@ browser:
 
 `browser.goto` 及页面内请求受统一 `net` ACL 策略（包含按智能体收窄的 `agents.<name>.net`）约束，在导航前拦截回环、内网、链路本地与被拒绝的目标。`browser.screenshot` 将截图保存为媒体句柄（及可选会话 scratch 文件），而不是把原始字节塞进模型上下文。
 
-### `net` —— 出站连接策略
+### `net` —— 出站连接策略与出口传输
 
 ```yaml
 net:
-  default: allow             # allow | deny
+  default: allow_public      # allow_public | deny
   allow_hosts: []
   deny_hosts: []
+  allow_cidrs: []
+  deny_cidrs: []
+  allow_ports: []
+  deny_ports: []
+  allow_udp: false
   allow_private: false       # 默认值；true 会停用私网地址防护
+  allow_raw_ip: false
   max_conns: 0               # 按会话/渠道的连接上限
+  max_egress_bytes: ""
+  max_ingress_bytes: ""
+  max_total_bytes: ""
+  egress:
+    interface: eth1                      # 可选：绑定 OS 网卡（Linux 下使用 SO_BINDTODEVICE）
+    local_addr: 10.0.1.50                # 可选：显式绑定本地源 IP
+    proxy: ${SANDCLAVE_EGRESS_PROXY}     # 可选：http://、https://、socks5:// 或 socks5h:// 代理 URL
+    proxy_dns: false                     # false = 代理前先在本地完成防 SSRF DNS 解析与 IP 校验
+    bypass_hosts: [api.internal.local]   # 跳过代理的主机列表（仍受网卡绑定与 ACL 约束）
+    allow_opt_out: false                 # hosted 模式默认 false，self_hosted 默认 true
   channels:
     browser:
       deny_hosts: ["*.internal"]
+    http:
+      egress: direct                     # 当 allow_opt_out 为 true 时可选择直连退出
 ```
 
-通过同一套策略层级**统一**管辖 HTTP（`http.request`、`tools.http`、MCP Streamable HTTP）、Playwright `browser.*`、沙箱 Shell 出网和 SSH。可在 `profiles.net` 下定义具名 ACL，并通过 `agents.<name>.net`（引用策略名或内联块）按智能体进一步**单调收窄**引擎级 `net:` 策略。
+通过同一套策略层级**统一**管辖 HTTP（`http.request`、`tools.http`、MCP Streamable HTTP）、`search.*`、Playwright `browser.*`、沙箱 Shell 出网、托管 Telegram 与 SSH。可在 `profiles.net` 下定义具名 ACL，并通过 `agents.<name>.net`（引用策略名或内联块）按智能体进一步**单调收窄**引擎级 `net:` 策略。
+
+`net.egress` 控制受防护流量的**出口传输方式**（绑定出口网卡/源 IP 和/或强制上游代理）。当 `net.egress.allow_opt_out` 开启时（`runtime.mode: hosted` 下默认关闭），子作用域（`net.channels.*`、`profiles.net.*`、`agents.*.net`、`tools.http[].egress`、`mcp.servers.*.egress`、`search.engines.*.egress`）可配置 `egress: direct` 直连或自定义覆盖。在多租户虚拟单元场景下，运维还可在 `profiles.egress.*` 中定义具名出口池，并通过 `runtime.cells.default_egress_profile` / `plan_egress_profiles` 或 `/admin/api/cells` 的 `egress_profile` 为不同套餐/单元分配不同代理。
 
 防护在拨号/建连阶段拒绝回环、RFC 1918、运营商级 NAT、链路本地（包括 `169.254.169.254`）、唯一本地、组播与保留网段，因此 DNS 重绑定和跨主机重定向都无法绕过。带 zone 的地址（`http://[fc00::1%25en0]/`）会被直接拒绝，IPv4 映射的 IPv6 地址（`::ffff:10.0.0.1`）也会在检查前还原。
 
-**取舍：** 受防护传输层有意忽略 `HTTP_PROXY` / `HTTPS_PROXY`，避免代理隧道遮蔽目标 IP。注意 `198.18.0.0/15`（Clash/mihomo 和 sing-box TUN 模式的默认 fake-IP 池）作为基准测试网段默认被拦截，除非显式放行。
+**取舍：** 受防护传输层有意忽略进程级 `HTTP_PROXY` / `HTTPS_PROXY` 环境变量，避免代理隧道遮蔽目标 IP；需要强制代理时请通过 `net.egress.proxy` 显式配置（保持 `proxy_dns: false` 可在连接代理前先在本地校验解析出的目标 IP）。注意 `198.18.0.0/15`（Clash/mihomo 和 sing-box TUN 模式的默认 fake-IP 池）作为基准测试网段默认被拦截，除非显式放行。
 
-`allow_private: true` 会全局关闭私网防护并在启动时打印风险 WARN；模型和搜索驱动的 `base_url` 由管理员配置，不受此策略限制。
+`allow_private: true` 会全局关闭私网防护并在启动时打印风险 WARN；平台共享的 `models:` 仍由管理员配置并走运行时直连客户端，而单元自带密钥的 BYOK 模型（`cell:*`）会被强制经过 `netguard`（`allow_private: false`）与该单元解析到的 `net.egress` 出口。
 
 ## 存储与可观测性
 

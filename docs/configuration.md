@@ -121,7 +121,7 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `region` | string | "" | Names the region this instance serves: a metric label `region`, a field in `/admin/api/state`, and part of the instance registry. A region is one independent cell, not a shard of a global deployment |
 | `log_plane.persistence` | string | "" | A directory for the append-only planes — the message journal and the per-call usage detail — written as one JSONL file per UTC day. Empty keeps both in the runtime store |
 | `timezone_offset_hours` | float | 0 | UTC offset cron triggers are matched in (e.g. `8`, `-5.5`); `every:` is unaffected |
-| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `telegram_webhook_prefix`, `shared_models`, `shared_shell_profiles`, `default_shell_profile`, `default_max_agents/channels/sessions/storage/memory/task_memory`, `default_daily_cpu_time_ms/memory_mb_min/bandwidth`, `default_worker_labels`, `plan_worker_labels`, `max_demo_cells`, `demo_cell_ttl`) |
+| `cells.*` | object | — | Virtual-cell multi-tenancy (`enabled`, `persistence`, `telegram_webhook_prefix`, `shared_models`, `shared_shell_profiles`, `default_shell_profile`, `default_max_agents/channels/sessions/storage/memory/task_memory`, `default_daily_cpu_time_ms/memory_mb_min/bandwidth`, `default_worker_labels`, `plan_worker_labels`, `default_egress_profile`, `plan_egress_profiles`, `max_demo_cells`, `demo_cell_ttl`) |
 | `cells.telegram_manager.*` | object | — | Shared Telegram bot manager (`enabled`, `bot_token`, `mode: webhook \| polling`, `webhook_path`, `webhook_secret`) |
 
 > **Turning the identity layer on re-scopes everything**: `identity.enabled` is not a cosmetic switch. With it on, every inbound `from` is rewritten from the channel-native sender to a stable `user:<identity>`. The personal scope comes later: once a handle is linked to a profile — or claims one on first contact, which happens only when `runtime.identity.require_registration: false` — the engine stamps `user_uuid` on the message’s core-owned `provenance` (the field a loop reads; it is never written into the payload, which a delegation hop rebuilds from script), and that stamp is what the user-scoped subsystems resolve against. The file store's scope then moves from `agent:<agent>` to `user:<uuid>`, a turn's memory moves from the shared service stratum to the interactive one, and per-user quotas have an account to charge. Until a handle is linked it keeps no personal scope at all: only `from` has changed. Anything a loop keys on `from` or composes into a scope of its own moves with it.
@@ -921,27 +921,47 @@ Configures the Playwright headless browser engine exposed to loops via the nativ
 
 `browser.goto` and in-page HTTP requests are governed by the unified `net` ACL policy (including the per-agent narrowing profile `agents.<name>.net`), blocking loopback, private, link-local, and denied destinations before navigating. `browser.screenshot` saves rendered captures as media handles (and optional session scratch files) rather than streaming raw bytes into model context.
 
-### `net` — outbound connection policy
+### `net` — outbound connection policy & egress transport
 
 ```yaml
 net:
-  default: allow             # allow | deny
+  default: allow_public      # allow_public | deny
   allow_hosts: []
   deny_hosts: []
+  allow_cidrs: []
+  deny_cidrs: []
+  allow_ports: []
+  deny_ports: []
+  allow_udp: false
   allow_private: false       # default; true disables the private-address guard
+  allow_raw_ip: false
   max_conns: 0               # per-session / channel ceiling
+  max_egress_bytes: ""
+  max_ingress_bytes: ""
+  max_total_bytes: ""
+  egress:
+    interface: eth1                      # optional OS NIC bind (SO_BINDTODEVICE on Linux)
+    local_addr: 10.0.1.50                # optional explicit source IP
+    proxy: ${SANDCLAVE_EGRESS_PROXY}     # optional http://, https://, socks5://, or socks5h:// URL
+    proxy_dns: false                     # false = local anti-SSRF DNS + IP check before proxy
+    bypass_hosts: [api.internal.local]   # skip proxy (still bound & ACL-checked)
+    allow_opt_out: false                 # defaults to false in hosted mode, true in self-hosted
   channels:
     browser:
       deny_hosts: ["*.internal"]
+    http:
+      egress: direct                     # opt out when allow_opt_out is true
 ```
 
-Governs outbound network access **uniformly** across HTTP (`http.request`, `tools.http`, MCP Streamable HTTP), Playwright `browser.*`, sandbox shell egress, and SSH from one policy hierarchy. Named ACLs live under `profiles.net` and individual agents bind `agents.<name>.net` (a profile name or inline block), which can only **monotonically narrow** the engine-wide `net:` policy.
+Governs outbound network access **uniformly** across HTTP (`http.request`, `tools.http`, MCP Streamable HTTP), `search.*`, Playwright `browser.*`, sandbox shell egress, managed Telegram, and SSH from one policy hierarchy. Named ACLs live under `profiles.net` and individual agents bind `agents.<name>.net` (a profile name or inline block), which can only **monotonically narrow** the engine-wide `net:` policy.
+
+`net.egress` controls **how** guarded traffic leaves the host (bound NIC/source IP and/or mandatory upstream proxy). Child scopes (`net.channels.*`, `profiles.net.*`, `agents.*.net`, `tools.http[].egress`, `mcp.servers.*.egress`, `search.engines.*.egress`) can opt out (`egress: direct`) or override transport settings when `net.egress.allow_opt_out` is enabled (disabled by default in `runtime.mode: hosted`). For multi-tenant virtual cells, host operators can define named `profiles.egress.*` pools and assign defaults via `runtime.cells.default_egress_profile` / `plan_egress_profiles` or per-cell `egress_profile` on `/admin/api/cells`.
 
 The guard refuses connections to loopback, RFC 1918, carrier-grade NAT, link-local (including `169.254.169.254`), unique-local, multicast, and reserved ranges at dial/connection time so DNS rebinding and cross-host redirects cannot bypass it. Zoned addresses (`http://[fc00::1%25en0]/`) are rejected outright and IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are unmapped before range checks.
 
-**Trade-off:** guarded transports intentionally ignore `HTTP_PROXY` / `HTTPS_PROXY` so proxy tunnels cannot mask destination IPs. Note that `198.18.0.0/15` (the default fake-IP pool for Clash/mihomo and sing-box TUN mode) is blocked as a benchmarking range unless explicitly allowed.
+**Trade-off:** guarded transports intentionally ignore process `HTTP_PROXY` / `HTTPS_PROXY` env vars so proxy tunnels cannot mask destination IPs; configure mandatory proxies explicitly via `net.egress.proxy` (keeping `proxy_dns: false` to validate resolved IPs locally before dialing the proxy). Note that `198.18.0.0/15` (the default fake-IP pool for Clash/mihomo and sing-box TUN mode) is blocked as a benchmarking range unless explicitly allowed.
 
-`allow_private: true` disables the private-address guard globally and logs a boot WARN naming the risk. Keep it off in untrusted deployments; model and search driver `base_url` endpoints remain administrator-configured and unaffected.
+`allow_private: true` disables the private-address guard globally and logs a boot WARN naming the risk. Keep it off in untrusted deployments; platform-shared `models:` remain administrator-configured and use the runtime's direct HTTP client, whereas cell BYOK models (`cell:*`) are forced through `netguard` (`allow_private: false`) and the cell's resolved `net.egress`.
 
 ## Storage and observability
 

@@ -131,6 +131,8 @@ project launch: user ──► main ──[directive: start_project]──► ag
 3. 缺失的项目 blob 从内容寻址缓存按需拉取，若启用声明式 Nix 包（`shell.packages()`）则先解析包环境，然后在配置的沙箱（`runsc` / `msb` / 浏览器 worker）中运行命令。
 4. 符合条件的文件变更与用量指标回传给核心，由核心执行基于基础修订版本的 CAS 检查并写回；租约过期可重新入队，远程取消则会抑制写回。
 
+Worker 节点可通过 `-net-interface`、`-net-local-addr`、`-net-proxy` / `$SANDCLAVE_WORKER_NET_PROXY`、`-net-proxy-dns`、`-net-bypass-hosts` 与 `-net-allow-opt-out`（默认 `false`）强制约束沙箱出网传输。
+
 ### 虚拟单元与 `runtime.config_store: database`
 
 在多租户或集群部署中，`runtime.config_store: database` 将可变的智能体、记忆方案与渠道配置存入共享存储，使 Studio 的修改无需滚动 YAML 文件即可同步到所有区域实例。`runtime.cells` 在此基础上进一步隔离逻辑租户（“虚拟单元”），为每个单元提供独立的智能体、模型、渠道和单元级上限。
