@@ -78,7 +78,7 @@ Use these terms on every screen.
 | memory | 记忆 |
 | memory backend | 记忆后端 |
 | memory pool | 记忆池 |
-| profile (safety, memory) | 方案 |
+| profile (safety, memory) | 配置 |
 | user profile | 用户资料 |
 | connection (a saved runtime address) | 连接 |
 | credential | 凭据 |
@@ -95,7 +95,7 @@ Use these terms on every screen.
 | member | 成员 |
 | grant | 授权 |
 | quota | 配额 |
-| limits & presets | 限额与预设 |
+| limits & presets | 限制与预设 |
 | invite | 邀请 |
 | handle (a linked account) | 关联账号 |
 | usage | 用量 |
@@ -108,7 +108,7 @@ Use these terms on every screen.
 | documentation | 文档 |
 | file | 文件 |
 | folder | 文件夹 |
-| playground | 演练场 |
+| playground | 调试台 |
 | builder | 构建器 |
 | overview | 概览 |
 | session | 会话 |
@@ -122,7 +122,7 @@ Use these terms on every screen.
 | template | 模板 |
 | instance | 实例 |
 | region | 区域 |
-| endpoint | 端点 |
+| endpoint | 接口地址 |
 | provider | 提供商 |
 | operator (the person using Studio) | 操作员 |
 | apply | 应用 |
