@@ -1182,8 +1182,8 @@ export function Modal({
   return createPortal(
     <div
       ref={backdrop}
-      className={cx('fixed inset-0 z-50 flex animate-fade-in items-start justify-center overflow-y-auto bg-black/55 backdrop-blur-[2px]',
-        sidebar ? 'p-2 md:px-4 md:py-[8vh]' : 'px-4 py-[8vh]')}
+      className={cx('fixed inset-0 z-50 flex animate-fade-in items-start justify-center bg-black/55 backdrop-blur-[2px]',
+        sidebar ? 'overflow-clip p-2 md:px-4 md:py-[8vh]' : 'overflow-y-auto px-4 py-[8vh]')}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && dismissable) onClose()
       }}
@@ -1208,10 +1208,10 @@ export function Modal({
         </header>
         {sidebar ? (
           <div className="grid h-[100dvh] min-h-0 min-w-0 md:h-[min(66vh,48rem)] grid-cols-1 grid-rows-[minmax(0,36%)_minmax(0,1fr)] border-t border-line md:grid-cols-[clamp(15rem,26%,20rem)_minmax(0,1fr)] md:grid-rows-1">
-            <aside className="flex min-h-0 min-w-0 flex-col overflow-y-auto border-b border-line bg-bg/40 md:border-r md:border-b-0">
+            <aside className="flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain border-b border-line bg-bg/40 md:border-r md:border-b-0">
               {sidebar}
             </aside>
-            <div key={detailKey} className="@container min-w-0 overflow-y-auto p-4 md:p-6">{children}</div>
+            <div key={detailKey} className="@container min-w-0 overflow-y-auto overscroll-contain p-4 md:p-6">{children}</div>
           </div>
         ) : (
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-line px-5 py-4">{children}</div>

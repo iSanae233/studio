@@ -909,3 +909,40 @@ test('multiple tool selections use their own options and only change the draft',
   await expect(code).toContainText(/tool.use\("files.read".*notes/)
   expect(writes).toEqual([])
 })
+
+test('catalog scrolling stays inside the tool list and recipe preview', async ({ page }) => {
+  await page.setViewportSize({ width: 2560, height: 1440 })
+  await connectToMock(page)
+  await page.goto('/#/new-agent?template=standard-chat-v1')
+  const dialog = page.getByRole('dialog')
+  const bounds = () => dialog.evaluate(el => el.getBoundingClientRect().top)
+  await page.getByRole('button', { name: 'Add tool', exact: true }).click()
+  const search = dialog.getByRole('textbox', { name: 'Search tools' })
+  await search.hover()
+  const top = await bounds()
+  // Chromium ignores the escaped label overflow that WebKit counts, so
+  // also verify the containing block stays within the catalog.
+  expect(await dialog.locator('aside').evaluate(aside =>
+    [...aside.querySelectorAll('.sr-only')].every(label => aside.contains(label.offsetParent)),
+  )).toBe(true)
+  await page.locator('[data-modal]').evaluate(el => { el.scrollTop = 900 })
+  expect(await bounds()).toBe(top)
+  const first = dialog.getByRole('button', { name: 'files.projects', exact: true })
+  await first.hover()
+  await page.mouse.wheel(0, 5000)
+  await expect(first).not.toBeInViewport()
+  await expect(search).toBeInViewport()
+  await expect(dialog.getByRole('heading', { name: 'files.read', exact: true })).toBeInViewport()
+  expect(await bounds()).toBe(top)
+  await page.keyboard.press('Escape')
+
+  await page.setViewportSize({ width: 1100, height: 680 })
+  await page.getByRole('button', { name: 'Recipes', exact: true }).click()
+  const title = dialog.getByRole('heading', { name: 'Text and attachments' })
+  await title.hover()
+  const recipeTop = await bounds()
+  await page.mouse.wheel(0, 5000)
+  await expect(title).not.toBeInViewport()
+  await expect(dialog.getByRole('button', { name: 'Review changes' })).toBeInViewport()
+  expect(await bounds()).toBe(recipeTop)
+})

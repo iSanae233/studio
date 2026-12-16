@@ -124,7 +124,7 @@ export function StandardToolsDialog(props: Props) {
         {mode === 'tools' && <SearchBox className="min-w-0 flex-1 md:flex-none" aria-label={label('filter')}
           placeholder={label('filter')} value={query} onChange={setQuery} />}
       </div>
-      <div className="min-h-14 flex-1 overflow-y-auto p-2.5 [&>section+section]:mt-4">
+      <div className="min-h-14 flex-1 overflow-y-auto overscroll-contain p-2.5 [&>section+section]:mt-4">
         {mode === 'presets' ? presets.map(([name, tools], i) => (
           <button key={name} aria-pressed={i === presetIndex} className={catalogRow} onClick={() => setPresetIndex(i)}>
             <span className="min-w-0 flex-1 break-all font-mono text-sm">{name}</span>
@@ -141,7 +141,8 @@ export function StandardToolsDialog(props: Props) {
                 const added = registered.has(standardCatalog.tools[key].name)
                 return (
                   <div key={key} className={cx('flex items-center rounded-ctl hover:bg-hover', key === id && 'bg-tone-accent')}>
-                    <Checkbox label={<span className="sr-only">{label('select')} {key}</span>} className="gap-0 px-2 py-2"
+                    {/* Anchor the absolute screen-reader label here so WebKit doesn't extend the backdrop. */}
+                    <Checkbox label={<span className="sr-only">{label('select')} {key}</span>} className="relative gap-0 px-2 py-2"
                       disabled={!compatible || added} checked={selected.includes(key) || added}
                       onChange={checked => {
                         setReview(null)
