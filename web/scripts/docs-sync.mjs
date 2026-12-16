@@ -334,8 +334,7 @@ function generateStandardLoopsModule() {
   const descriptor = JSON.parse(descriptorRaw)
   const expandedChat = chatBody
     .replace(/\n+$/, '')
-    .replaceAll('/*__LOOPS_BINDING__*/', 'api')
-    .replaceAll('/*__LOOPS_OPTS_ARG__*/', ', opts')
+    .replaceAll('/*__LOOPS_BINDING__*/.turn(msg.text/*__LOOPS_OPTS_ARG__*/)', 'handler(msg)')
   const librarySource = library
     .replaceAll('/*DESCRIPTOR*/', JSON.stringify(descriptor))
     .replaceAll('/*CHAT_BODY*/', expandedChat)

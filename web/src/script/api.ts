@@ -128,6 +128,7 @@ export const API_META: Record<string, CuratedMeta> = {
   'tools.run': { capability: 'tools', insert: 'run(${1:name}, ${2:args})', yields: true },
   tool: { summary: 'Declare script-implemented tools.' },
   'tool.use': { capability: 'tools', insert: 'use("${1:files.read}")' },
+  'tool.set': { capability: 'tools', insert: 'set(["${1:files.read}"])' },
   'tool.builtin': { insert: 'builtin("${1:files.read}")' },
   'tool.def': {
     capability: 'tools',

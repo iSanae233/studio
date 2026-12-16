@@ -119,6 +119,7 @@
   "script.api.tools.run": "执行一个工具。需要交互审批的工具会挂起等待确认。可选项：{ idempotency_key }。",
   "script.api.tool": "声明由脚本实现的工具。",
   "script.api.tool.use": "注册标准工具、工具组或预设。需要标准工具库。",
+  "script.api.tool.set": "一次注册多个工具，并返回可复用的模型工具名称。",
   "script.api.tool.builtin": "创建可编辑的标准工具定义，但不会自动注册。",
   "script.api.tool.def": "在代码块顶层、loop() 之前声明一个模型可见的工具。",
   "script.api.shell": "按需执行沙箱项目任务，并管理 Nix 包。",

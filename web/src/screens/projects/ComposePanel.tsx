@@ -1,205 +1,248 @@
-import { useEffect, useState } from 'react'
-import { AlertTriangle, Code2, Eye, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, Code2, Eye, Plus, Terminal, Trash2 } from 'lucide-react'
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
-import type { CompositionAnalysis, CompositionIntent } from '@/script/composition'
-import { standardLoopsLibrarySource } from '@/script/standardLoops.generated'
+import type { CompositionAnalysis, CompositionIntent, LoopTarget } from '@/script/composition'
+import { standardLoopsDescriptor, standardLoopsLibrarySource } from '@/script/standardLoops.generated'
 
-export function ComposePanel({
-  analysis,
-  entry,
-  activeFile,
-  onOpenEntry,
-  onAddTools,
-  onPlanIntent,
-  onJumpToConfig,
-  onJumpToExpression,
-}: {
+const inputClass = 'w-full rounded border border-line bg-bg px-2 py-1.5 text-text'
+const commandPattern = /^\/[a-zA-Z0-9_-]+$/
+
+interface ComposePanelProps {
   analysis: CompositionAnalysis
   entry: string
+  targetId?: string
   activeFile?: string
+  onSelectTarget: (id: string) => void
   onOpenEntry?: () => void
-  onAddTools: () => void
+  onAddTools: (targetId?: string) => void
   onPlanIntent: (intent: CompositionIntent) => void
   onJumpToConfig?: () => void
-  onJumpToExpression?: () => void
+  onJumpToSource?: (file: string, line: number) => void
+}
+
+export function selectedLoopTarget(analysis: CompositionAnalysis | null, targetId?: string): LoopTarget | undefined {
+  const targets = analysis?.targets ?? []
+  return targets.find((target) => target.id === targetId) ?? (targets.length === 1 ? targets[0] : undefined)
+}
+
+function Limits({
+  target, disabled, onPlanIntent, onJump,
+}: {
+  target: LoopTarget
+  disabled: boolean
+  onPlanIntent: ComposePanelProps['onPlanIntent']
+  onJump: () => void
 }) {
+  const defaults = standardLoopsDescriptor.defaults
+  const bounds = standardLoopsDescriptor.bounds
+  const [rounds, setRounds] = useState(String(target.maxToolRounds ?? defaults.maxToolRounds))
+  const [calls, setCalls] = useState(String(target.maxToolCalls ?? defaults.maxToolCalls))
+  const valid = (value: string, min: number, max: number) => /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max
+  const hasComputedOptions = target.dynamicFields.some((field) => !['tools', 'maxToolCalls', 'maxToolRounds'].includes(field))
+  const roundsEditable = !hasComputedOptions && !target.dynamicFields.includes('maxToolRounds')
+  const callsEditable = !hasComputedOptions && !target.dynamicFields.includes('maxToolCalls')
+  const roundsChanged = roundsEditable && Number(rounds) !== (target.maxToolRounds ?? defaults.maxToolRounds)
+  const callsChanged = callsEditable && Number(calls) !== (target.maxToolCalls ?? defaults.maxToolCalls)
+  const validRounds = !roundsEditable || valid(rounds, bounds.maxToolRounds.min, bounds.maxToolRounds.max)
+  const validCalls = !callsEditable || valid(calls, bounds.maxToolCalls.min, bounds.maxToolCalls.max)
+  const field = (label: string, value: string, setValue: (value: string) => void, range: { min: number; max: number }, editable: boolean, isValid: boolean) => editable ? (
+    <label className="space-y-1">
+      <span className="block text-muted">{label}</span>
+      <input
+        type="number" value={value} onChange={(event) => setValue(event.target.value)}
+        min={range.min} max={range.max} step={1} inputMode="numeric"
+        disabled={disabled} aria-invalid={!isValid} className={inputClass + ' font-mono'}
+      />
+    </label>
+  ) : (
+    <div className="space-y-1">
+      <span className="block text-muted">{label}</span>
+      <Button size="sm" onClick={onJump} aria-label={`${label} · ${t('projects.compose.fromCode')}`}>
+        {t('projects.compose.fromCode')}
+      </Button>
+    </div>
+  )
+  return (
+    <section className="space-y-2 border-b border-line py-3">
+      <h3 className="font-semibold">{t('projects.compose.limits')}</h3>
+      <div className="grid grid-cols-2 gap-2">
+        {field(t('projects.compose.maxRounds', bounds.maxToolRounds), rounds, setRounds, bounds.maxToolRounds, roundsEditable, validRounds)}
+        {field(t('projects.compose.maxCalls', bounds.maxToolCalls), calls, setCalls, bounds.maxToolCalls, callsEditable, validCalls)}
+      </div>
+      {(!validRounds || !validCalls) && <p role="status" className="text-warning">{t('projects.compose.invalidLimit')}</p>}
+      <div className="flex justify-end">
+        <Button size="sm" disabled={disabled || !validRounds || !validCalls || (!roundsChanged && !callsChanged)}
+          onClick={() => onPlanIntent({
+            kind: 'set-limits', targetId: target.id,
+            ...(roundsChanged ? { maxToolRounds: Number(rounds) } : {}),
+            ...(callsChanged ? { maxToolCalls: Number(calls) } : {}),
+          })}
+        >
+          {t('projects.compose.reviewChanges')}
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+type Command = { command: string; reply: string }
+
+function CommandForm({ current, commands, onCancel, onSubmit }: {
+  current?: Command
+  commands: Command[]
+  onCancel: () => void
+  onSubmit: (command: string, reply: string) => void
+}) {
+  const [command, setCommand] = useState(current?.command ?? (commands.length ? '/' : '/help'))
+  const [reply, setReply] = useState(current?.reply ?? '')
+  const duplicate = !current && commands.some((item) => item.command === command.trim())
+  const valid = !duplicate && commandPattern.test(command.trim()) && reply.trim().length > 0 && reply !== current?.reply
+  return (
+    <Modal open onClose={onCancel} title={t(current ? 'projects.compose.editReply' : 'projects.compose.addCommand')} width={480}>
+      <form className="grid gap-3 text-sm" onSubmit={(event) => {
+        event.preventDefault()
+        if (valid) onSubmit(command.trim(), reply)
+      }}>
+        <label className="space-y-1">
+          <span className="block">{t('projects.compose.command')}</span>
+          <input required readOnly={!!current} aria-invalid={duplicate} value={command} onChange={(event) => setCommand(event.target.value)}
+            className={inputClass + ' font-mono'} />
+          {duplicate && <span role="status" className="text-warning">{t('projects.compose.duplicateCommand')}</span>}
+        </label>
+        <label className="space-y-1">
+          <span className="block">{t('projects.compose.commandReply')}</span>
+          <textarea required rows={3} value={reply} onChange={(event) => setReply(event.target.value)} className={inputClass} />
+        </label>
+        <p className="text-xs text-muted">{t('projects.compose.commandHint')}</p>
+        <div className="flex justify-end gap-2">
+          <Button size="sm" type="button" onClick={onCancel}>{t('common.cancel')}</Button>
+          <Button size="sm" type="submit" variant="primary" disabled={!valid}>{t('projects.compose.reviewChanges')}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function ComposePanel({
+  analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onJumpToConfig, onJumpToSource,
+}: ComposePanelProps) {
   const [implOpen, setImplOpen] = useState(false)
-  const [roundsInput, setRoundsInput] = useState(String(analysis.chatCall?.maxToolRounds ?? 3))
-  const [callsInput, setCallsInput] = useState(String(analysis.chatCall?.maxToolCalls ?? 8))
-
-  useEffect(() => {
-    setRoundsInput(String(analysis.chatCall?.maxToolRounds ?? 3))
-    setCallsInput(String(analysis.chatCall?.maxToolCalls ?? 8))
-  }, [analysis.chatCall?.maxToolCalls, analysis.chatCall?.maxToolRounds])
-
-  const offered = new Set(analysis.chatCall?.tools ?? [])
-  const onHelperFile = Boolean(activeFile && activeFile !== entry)
+  const [commandForm, setCommandForm] = useState<'new' | Command | null>(null)
+  const target = selectedLoopTarget(analysis, targetId)
+  const jump = () => { if (target) onJumpToSource?.(target.file, target.line) }
+  const canEditTools = target && analysis.compatibleLoops && target.dynamicFields.every((field) => field === 'maxToolRounds' || field === 'maxToolCalls')
+  const offered = new Set(target?.tools ?? [])
+  const toolRows = new Map(analysis.registrations.tools.map((tool) => [tool.name, tool]))
+  const registered = new Set(analysis.registrations.declaredNames)
+  const toolNames = [...new Set([...offered, ...registered])]
+  const showTargetChoice = analysis.targets.length > 1
+  const issues = analysis.issues.filter((issue) => issue.code !== 'dynamic-option' && issue.code !== 'registered-not-in-chat')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-xs">
-      {onHelperFile && onOpenEntry && (
+      {activeFile && activeFile !== entry && onOpenEntry && (
         <div className="mb-3 flex items-center justify-between gap-2 rounded border border-line bg-surface2 px-2.5 py-2">
-          <span className="truncate text-muted">{entry}</span>
-          <Button size="sm" onClick={onOpenEntry}>
-            {t('projects.compose.openEntry')}
-          </Button>
+          <span className="truncate font-mono text-muted">{entry}</span>
+          <Button size="sm" onClick={onOpenEntry}>{t('projects.compose.openEntry')}</Button>
         </div>
       )}
 
       <section className="space-y-2 border-b border-line pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-text">{t('projects.compose.behavior')}</span>
-          <Chip tone={analysis.mode === 'chat' ? 'accent' : 'neutral'}>
-            {analysis.mode === 'chat' ? t('projects.compose.modeChat') : t('projects.compose.modeCustom')}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold">{t('projects.compose.behavior')}</h3>
+          <Chip tone={target ? 'accent' : 'neutral'}>
+            {t(target?.method === 'chat' ? 'projects.compose.modeChat' : target ? 'projects.compose.modeTurn' : 'projects.compose.modeCustom')}
           </Chip>
         </div>
-        {analysis.mode === 'chat' ? (
-          <p className="text-muted">{t('projects.compose.modeChatHint')}</p>
-        ) : (
-          <p className="text-muted">{t('projects.compose.modeCustomHint')}</p>
+        {showTargetChoice && (
+          <label className="block space-y-1">
+            <span className="block text-muted">{t('projects.compose.selectTarget')}</span>
+            <select value={target?.id ?? ''} onChange={(event) => onSelectTarget(event.target.value)} className={inputClass}>
+              <option value="">{t('projects.compose.pickTarget')}</option>
+              {analysis.targets.map((call) => {
+                const sameLine = analysis.targets.filter((c) => c.file === call.file && c.line === call.line && c.method === call.method)
+                const ordinal = sameLine.length > 1 ? ` (#${sameLine.indexOf(call) + 1})` : ''
+                return <option key={call.id} value={call.id}>{`${call.binding}.${call.method}() · ${call.file}:${call.line}${ordinal}`}</option>
+              })}
+            </select>
+          </label>
         )}
-        <div className="flex flex-wrap gap-1.5">
-          {analysis.mode === 'chat' && (
-            <Button
-              size="sm"
-              icon={Code2}
-              disabled={!analysis.canExpand}
-              onClick={() => onPlanIntent({ kind: 'expand-chat' })}
-            >
-              {t('projects.compose.expandChat')}
+        {!target && <p className="text-muted">{t(showTargetChoice ? 'projects.compose.pickTargetHint' : 'projects.compose.modeCustomHint')}</p>}
+        {target && (
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" icon={Code2} onClick={jump} disabled={!onJumpToSource}>
+              {t('projects.compose.sourceLocation', { file: target.file, line: target.line })}
             </Button>
-          )}
-          <Button size="sm" icon={Eye} onClick={() => setImplOpen(true)}>
-            {t('projects.compose.viewImpl')}
-          </Button>
-        </div>
+            <Button size="sm" icon={Eye} onClick={() => setImplOpen(true)}>{t('projects.compose.viewImpl')}</Button>
+            {target.canExpand && (
+              <Button size="sm" onClick={() => onPlanIntent({ kind: 'expand-chat', targetId: target.id })}>
+                {t('projects.compose.expandChat')}
+              </Button>
+            )}
+            {target.canAddCommand && standardLoopsDescriptor.methods.includes('onText') && (
+              <Button size="sm" icon={Terminal} onClick={() => setCommandForm('new')}>
+                {t('projects.compose.addCommand')}
+              </Button>
+            )}
+          </div>
+        )}
+        {target?.commands?.map((item) => (
+          <div key={item.command} className="flex items-center gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
+            <code className="max-w-[35%] truncate">{item.command}</code>
+            <span className="flex-1 truncate text-muted" title={item.reply}>{item.reply}</span>
+            {target.canAddCommand && <>
+              <Button size="sm" onClick={() => setCommandForm(item)}>{t('projects.compose.editReply')}</Button>
+              <Button size="sm" icon={Trash2} aria-label={t('projects.compose.removeCommand', item)}
+                onClick={() => onPlanIntent({ kind: 'remove-command', targetId: target.id, command: item.command })} />
+            </>}
+          </div>
+        ))}
       </section>
 
       <section className="space-y-2 border-b border-line py-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-semibold text-text">{t('projects.compose.tools')}</span>
-          <Button size="sm" icon={Plus} disabled={!analysis.compatibleTools} onClick={onAddTools}>
-            {t('projects.compose.addTool')}
-          </Button>
+          <h3 className="font-semibold">{t('projects.compose.tools')}</h3>
+          <Button size="sm" icon={Plus} disabled={!analysis.compatibleTools || (analysis.targets.length > 0 && !canEditTools)}
+            onClick={() => onAddTools(target?.id)}
+          >{t('projects.compose.addTool')}</Button>
         </div>
-
-        {analysis.registrations.tools.length === 0 ? (
-          <p className="text-muted">{t('projects.compose.noTools')}</p>
-        ) : (
-          <div className="space-y-1.5">
-            {analysis.registrations.tools.map((tool) => {
-              const inChat = analysis.mode === 'chat' ? offered.has(tool.name) : true
-              return (
-                <div key={tool.id} className="flex items-center justify-between gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-text">{tool.id}</span>
-                      <span className="font-mono text-[11px] text-faint">{tool.name}</span>
-                      <Chip tone={tool.effect === 'read' ? 'neutral' : 'warning'}>{tool.effect}</Chip>
-                    </div>
-                    {!inChat && analysis.mode === 'chat' && (
-                      <div className="mt-0.5 text-[11px] text-warning">{t('projects.compose.registeredNotOffered')}</div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {analysis.mode === 'chat' && !inChat && (
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          onPlanIntent({
-                            kind: 'set-chat-tools',
-                            tools: [...new Set([...(analysis.chatCall?.tools ?? []), tool.name])],
-                          })
-                        }
-                      >
-                        {t('projects.compose.offerInChat')}
-                      </Button>
-                    )}
-                    {analysis.mode === 'chat' && inChat && (
-                      <Button
-                        size="sm"
-                        icon={Trash2}
-                        aria-label={t('projects.compose.removeFromChat')}
-                        onClick={() => onPlanIntent({ kind: 'remove-from-chat', toolName: tool.name })}
-                      />
-                    )}
-                  </div>
+        {target && !canEditTools && <p className="text-muted">{t('projects.compose.toolsFromCode')}</p>}
+        {toolNames.length === 0 && <p className="text-muted">{t('projects.compose.noTools')}</p>}
+        {toolNames.map((name) => {
+          const tool = toolRows.get(name)
+          return (
+            <div key={name} className="flex items-center justify-between gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="break-all font-mono">{tool?.id ?? name}</span>
+                  {tool && <Chip tone={tool.effect === 'read' ? 'neutral' : 'warning'}>{tool.effect}</Chip>}
                 </div>
-              )
-            })}
-          </div>
-        )}
+                {target && canEditTools && registered.has(name) && !offered.has(name) && <p className="text-muted">{t('projects.compose.registeredNotOffered')}</p>}
+              </div>
+              {target && canEditTools && (offered.has(name) ? (
+                <Button size="sm" icon={Trash2} aria-label={t('projects.compose.removeFromChat')}
+                  onClick={() => onPlanIntent({ kind: 'remove-from-chat', toolName: name, targetId: target.id })} />
+              ) : (
+                <Button size="sm" onClick={() => onPlanIntent({ kind: 'set-chat-tools', tools: [...offered, name], targetId: target.id })}>
+                  {t('projects.compose.offerInChat')}
+                </Button>
+              ))}
+            </div>
+          )
+        })}
       </section>
 
-      {analysis.mode === 'chat' && (
-        <section className="space-y-2 border-b border-line py-3">
-          <div className="font-semibold text-text">{t('projects.compose.limits')}</div>
-          {analysis.chatCall?.dynamicFields.some((f) => f === 'maxToolRounds' || f === 'maxToolCalls') ? (
-            <div className="flex items-center justify-between gap-2 rounded border border-line bg-bg px-2.5 py-2">
-              <span className="text-muted">{t('projects.compose.computedLimit')}</span>
-              {onJumpToExpression && (
-                <Button size="sm" onClick={onJumpToExpression}>
-                  {t('projects.compose.jumpExpression')}
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="block text-[11px] text-muted">{t('projects.compose.maxRounds')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={8}
-                  value={roundsInput}
-                  onChange={(e) => setRoundsInput(e.target.value)}
-                  className="h-7 w-full rounded border border-line bg-bg px-2 font-mono text-xs text-text"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="block text-[11px] text-muted">{t('projects.compose.maxCalls')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={32}
-                  value={callsInput}
-                  onChange={(e) => setCallsInput(e.target.value)}
-                  className="h-7 w-full rounded border border-line bg-bg px-2 font-mono text-xs text-text"
-                />
-              </label>
-              <div className="col-span-2 flex justify-end">
-                <Button
-                  size="sm"
-                  icon={Sparkles}
-                  disabled={!analysis.compatibleLoops}
-                  onClick={() =>
-                    onPlanIntent({
-                      kind: 'set-limits',
-                      maxToolRounds: Number(roundsInput) || 3,
-                      maxToolCalls: Number(callsInput) || 8,
-                    })
-                  }
-                >
-                  {t('projects.compose.reviewChanges')}
-                </Button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      {target && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
+        target={target} disabled={!analysis.compatibleLoops} onPlanIntent={onPlanIntent} onJump={jump} />}
 
-      {analysis.issues.length > 0 && (
+      {issues.length > 0 && (
         <section className="space-y-1.5 pt-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-text">{t('projects.compose.issues')}</span>
-            {onJumpToConfig && (
-              <Button size="sm" onClick={onJumpToConfig}>
-                {t('projects.compose.openConfig')}
-              </Button>
-            )}
+            <h3 className="font-semibold">{t('projects.compose.issues')}</h3>
+            {onJumpToConfig && <Button size="sm" onClick={onJumpToConfig}>{t('projects.compose.openConfig')}</Button>}
           </div>
-          {analysis.issues.map((issue, idx) => (
+          {issues.map((issue, idx) => (
             <div key={idx} className="flex items-start gap-2 rounded border border-line bg-bg px-2.5 py-1.5">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
               <span className="text-muted">{issue.message}</span>
@@ -208,6 +251,13 @@ export function ComposePanel({
         </section>
       )}
 
+      {target && commandForm && (
+        <CommandForm key={target.id} current={commandForm === 'new' ? undefined : commandForm}
+          commands={target.commands ?? []} onCancel={() => setCommandForm(null)} onSubmit={(command, reply) => {
+          setCommandForm(null)
+          onPlanIntent({ kind: commandForm === 'new' ? 'add-command' : 'edit-command', targetId: target.id, command, reply })
+        }} />
+      )}
       <Modal open={implOpen} onClose={() => setImplOpen(false)} title={t('projects.compose.implTitle')} width={760}>
         <pre className="max-h-[60vh] overflow-auto rounded border border-line bg-bg p-3 font-mono text-[11px] text-text">
           {standardLoopsLibrarySource}

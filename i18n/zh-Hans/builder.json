@@ -224,7 +224,7 @@
   "builder.managePreset": "管理",
   "builder.editLoopInProjects": "在项目工作台中编辑循环",
   "builder.loopSourceTitle": "循环源码",
-  "builder.loopSourceNewHint": "应用或保存后会生成初始循环；可以在项目工作台中继续编辑多文件代码。",
+  "builder.loopSourceNewHint": "应用前即可编辑并测试循环。保存后，可在项目工作台中管理文件。",
   "builder.loopSourceFileCount": "{n} 个文件",
   "builder.reuse": "重新使用"
 }

@@ -40,5 +40,5 @@ In **Playground**, select `editor-demo` and send “Rewrite this in five words o
 ## Decide how much code to own
 
 - **Offer a tool.** In **Compose**, select a [standard tool](standard-tools.md), inspect its arguments and review the proposed capabilities and skills. **Review changes → Update draft** lets you inspect the code before applying. Grant only what the task needs.
-- **Handle a command yourself.** Open the loop in **Projects → Editor** and use **Compose → Expand chat into editable TypeScript**. Route commands such as `/help` yourself, then call [`loops.turn`](loops.md#14-composing-loops-with-sandclaveloopsv1) for model turns.
+- **Handle a command yourself.** Choose **Add a command**, enter a reply for `/help`, review the change and click **Test draft**. Edit the reply in Compose or open the generated [`loops.onText` handler](loops.md#14-composing-loops-with-sandclaveloopsv1) to write custom routing. Other messages still go to `loops.turn`.
 - **Check a change.** [Test a draft](testing.md) before applying. If Compose is unavailable, check the connected runtime's standard loop catalogue against your Studio build.

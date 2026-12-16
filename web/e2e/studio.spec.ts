@@ -529,4 +529,78 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   await page.getByRole('button', { name: 'Expand chat into editable TypeScript' }).click()
   await page.getByRole('button', { name: 'Update draft', exact: true }).click()
   await expect(page.locator('.cm-content').first()).toContainText('loops.turn(msg.text')
+  await expect(page.getByText('Model turn', { exact: true })).toBeVisible()
+  await page.getByLabel(/Max tool rounds/).fill('2')
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.locator('.cm-content').first()).toContainText('maxToolRounds: 2')
+  expect(putCalls).toHaveLength(1)
+})
+
+test('A new assistant can add a command, edit its source, and run the command mock before Apply', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await connectToMock(page)
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes('/admin/api/studio/agents/')) writes.push(request.url())
+  })
+  await page.goto('/#/new-agent?template=standard-chat-v1')
+  await page.getByRole('button', { name: 'Add a command' }).click()
+  await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Choose a workspace to get started.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Review changes' }).click()
+  await expect(page.getByRole('dialog')).toContainText('loops.onText')
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.getByText('Model turn', { exact: true })).toBeVisible()
+
+  const run = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/admin/api/studio/loop/test'))
+  await page.getByRole('button', { name: 'Test draft', exact: true }).first().click()
+  const payload = (await run).postDataJSON()
+  expect(payload.loop_source).toContain('loops.onText')
+  expect(payload.yaml).toContain('/help')
+  expect(payload.yaml).toContain('Choose a workspace to get started.')
+  expect(payload.agent).toBeUndefined()
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit reply' }).click()
+  await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Welcome back.')
+  await page.getByRole('dialog').getByRole('button', { name: 'Review changes' }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.getByText('Stale', { exact: true })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /Mock scenario/ })).toHaveValue('/help')
+  await page.getByRole('button', { name: 'Remove /help' }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit reply' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo compose edit' }).click()
+  await expect(page.getByText('Welcome back.', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit source', exact: true }).click()
+  const editor = page.locator('.cm-content').first()
+  await expect(editor).toContainText('loops.onText')
+  await editor.press('Control+End')
+  await page.keyboard.insertText('\n// This draft still needs review.')
+  await expect(page.getByText('Stale', { exact: true })).toBeVisible()
+
+  await editor.press('Control+A')
+  await page.keyboard.insertText([
+    '// af-prelude-version: 2',
+    'import { loops } from "sandclave:loops/v1"',
+    'const budget = 2',
+    'function loop() {',
+    '  loops.onText(message => {',
+    '    if (message.text.startsWith("/read ")) return loops.turn(message.text, { maxToolRounds: budget })',
+    '    return loops.turn(message.text, { maxToolRounds: 5 }) // keep this route',
+    '  })',
+    '}',
+  ].join('\n'))
+  await page.getByLabel('Configure a call').selectOption({ label: 'loops.turn() · loop.ts:6' })
+  await expect(page.getByRole('button', { name: /Max tool rounds.*Set in code/ })).toBeVisible()
+  await page.getByLabel(/Max tool calls/).fill('4')
+  await page.getByRole('button', { name: 'Review changes', exact: true }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await expect(editor).toContainText(/\{[^}]*maxToolCalls: 4[^}]*maxToolRounds: budget[^}]*\}/)
+  await expect(editor).toContainText('maxToolRounds: 5 }) // keep this route')
+  await page.getByRole('button', { name: 'Undo compose edit', exact: true }).click()
+  await expect(editor).not.toContainText('maxToolCalls: 4')
+  await expect(editor).toContainText('maxToolRounds: budget')
+  expect(writes).toEqual([])
 })

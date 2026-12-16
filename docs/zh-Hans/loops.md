@@ -1079,9 +1079,25 @@ function loop() {
 
 - **选项（`LoopOptions`）**：`tools?: readonly string[]`（每项要求在 `tools.list()` 中精确匹配 `1` 个工具）、`maxToolRounds?: number`（默认 `3`，范围 `1..8`）、`maxToolCalls?: number`（默认 `8`，范围 `1..32`）。序列化后的工具结果限制为单条 `16 KiB` UTF-8、单轮累计 `64 KiB` UTF-8。
 - **返回值（`TurnResult`）**：`loops.turn(input, opts?)` 返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`，其中 `reason` 为 `"tool_unavailable"`、`"invalid_call"`、`"tool_failed"`、`"limit_reached"`、`"model_failed"` 或 `"empty_response"`。
-- **在 Studio 中**：在**项目**或**构建器**打开**组合**（Compose）面板，可在 `loops.chat(...)` 与自定义 TypeScript 间切换、勾选启用工具、调整轮次与调用上限、通过**预览变更**（**撤销组合修改**可回退）查看代码与能力/技能变更建议、通过**查看 loops.turn 实现**查看内置实现，或**展开为可编辑的 TypeScript** 生成如下的 `session.inbox()` 循环；无需保存即可通过**测试草稿**验证。
+在 **组合 → 添加命令** 中为内置聊天配置自定义回复。应用前即可编辑生成的处理函数。Studio 按文件和行号显示可识别的模型轮次，可单独配置每个轮次。分别预览代码与配置变更，再通过 **测试草稿** 运行命令场景。
 
-当你需要自定义路由、斜杠命令或多轮分支时，可以把 `loops.chat` 展开为普通的 `session.inbox()` 循环，并在每轮调用 `loops.turn(msg.text, opts)`：
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set(["files.read", "files.grep"]);
+
+function loop() {
+  loops.onText(message => {
+    if (message.text === "/help") return "Ask me about a workspace file.";
+    return loops.turn(message.text, { tools: reader });
+  });
+}
+```
+
+`loops.onText` 接收非空用户消息，并发送处理函数返回的文本或轮次结果。`tool.set` 在脚本顶层注册工具并返回可复用的模型工具名称。智能体仍需满足能力、技能列表及运行时策略的要求。Studio 无法解析的 `tools` 表达式继续由代码控制。
+
+需要处理其他事件或自行发送回复时，可以编写自己的收件循环，并通过 `loops.turn` 复用有限制的模型与工具调用流程。传入字符串会使用智能体的有效指令，传入 `ChatMessage[]` 则完全由调用方提供消息上下文。
 
 ```ts
 // af-prelude-version: 2

@@ -810,6 +810,20 @@ const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
 tool.def({ ...read, description: "Read an app source file." });
 ```
 
+### `tool.set`
+
+- **签名** — `tool.set(items: readonly (StandardToolName | StandardToolGroup | ToolDefSpec)[]): readonly string[]`
+- **执行** — 在脚本顶层的虚拟机中注册。
+
+一次注册多个工具，并在不同模型轮次中复用返回的工具名称。可传入标准工具 ID、分组、预设或静态工具定义。使用 `tool.builtin` 配置单个定义。只要有无效条目或重复静态名称，整组都不会注册。运行时仍会检查工具可见性、能力与策略。
+
+```ts
+const readTools = tool.set([
+  "files.list",
+  tool.builtin("files.read", { fixed: { workspace: "docs" } }),
+]);
+```
+
 ### `tools.list`
 
 - **签名**：`tools.list(): ToolSpec[]` — [ToolSpec](types-reference.md#toolspec)

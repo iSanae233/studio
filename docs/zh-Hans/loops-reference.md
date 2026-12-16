@@ -682,7 +682,8 @@ function loop() {
 使用 ES 具名导入语法引入 `{ loops }`（`import { loops } from "sandclave:loops/v1"`）。完整 TypeScript 契约见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)。
 
 - `loops.chat(options?)`：先校验 `options`，随后挂起在 `session.inbox()` 上，对非用户消息或空白消息调用 `session.skip("expected_user_text")`，对其余消息调用 `loops.turn(msg.text, options)` 并发送一次回复（或通用失败提示）。
-- `loops.turn(input, options?)`：校验 `input` 与 `options`，读取一次 `agent.info()`，在 `options.tools` 非空时调用一次 `tools.list()`（每个请求名称必须精确匹配 1 个可见工具），在 `maxToolRounds`（默认 `3`，范围 `1..8`）和 `maxToolCalls`（默认 `8`，范围 `1..32`）限制内顺序执行 `tools.run`，限制序列化后的 UTF-8 工具结果大小（单条 `16 KiB`、累计 `64 KiB`），并返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`。
+- `loops.onText(handler)` 通过 `session.inbox()` 等待消息，对每条非空用户文本调用处理函数，并尝试发送一次返回的文本或轮次结果。处理函数可以运行自定义 TypeScript，也可以调用 `loops.turn`。
+- `loops.turn(input, options?)`：校验 `input` 与 `options`，对字符串输入使用智能体的有效指令，或直接使用调用方提供的完整 `ChatMessage[]`，在 `options.tools` 非空时调用一次 `tools.list()`（每个请求名称必须精确匹配 1 个可见工具），在 `maxToolRounds`（默认 `3`，范围 `1..8`）和 `maxToolCalls`（默认 `8`，范围 `1..32`）限制内顺序执行 `tools.run`，限制序列化后的 UTF-8 工具结果大小（单条 `16 KiB`、累计 `64 KiB`），并返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`。
 
 | `LoopOptions` 字段 | 类型 | 默认值 | 范围 / 说明 |
 | --- | --- | --- | --- |

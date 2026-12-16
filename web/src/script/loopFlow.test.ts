@@ -2,6 +2,28 @@ import { describe, expect, it } from 'vitest'
 import { extractLoopFlow } from './loopFlow'
 
 describe('extractLoopFlow', () => {
+  it('shows a local command bypassing the model and both replies returning to onText', () => {
+    const src = `import { loops as L } from "sandclave:loops/v1";
+function loop() {
+  L.onText(msg => {
+    if (msg.text === "/help") return "Welcome";
+    return L.turn(msg.text);
+  });
+}`
+    const { nodes, edges } = extractLoopFlow({ 'loop.ts': src }, 'loop.ts')
+    const [inbox, branch, model, reply] = nodes
+    expect(inbox.label).toBe('loops.onText()')
+    expect(branch.label).toContain('/help')
+    expect(model.op).toBe('llm.chat')
+    expect(reply.op).toBe('session.send')
+    expect(edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ from: branch.id, to: reply.id, kind: 'true' }),
+      expect.objectContaining({ from: branch.id, to: model.id, kind: 'false' }),
+      expect.objectContaining({ from: model.id, to: reply.id }),
+      expect.objectContaining({ from: reply.id, to: inbox.id, kind: 'loop' }),
+    ]))
+  })
+
   it('extracts decision branches, switch cases, inner tool loop, try/catch, and continue back-edges', () => {
     const src = `// af-prelude-version: 2
 function loop() {

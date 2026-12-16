@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen, Braces, Check, FileCode2, FileText, FlaskConical, Play, RefreshCw, Settings, Trash2, Upload } from 'lucide-react'
+import { EditorView } from '@codemirror/view'
 import { errorMessage, ApiError } from '@/api/client'
 import type { AgentDetail, ApplyResult, LoopTestResult, PluginsList, StudioProject, Template } from '@/api/types'
 import { AsyncView, Banner, Button, Chip, CopyButton, Dot, IconButton, Spinner, SplitButton, Tabs, cx, toneText, type TabDef } from '@/components/ui'
@@ -15,6 +16,7 @@ import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
 import { SKIP_GUARD, useAlive, useAsync, useDebounced, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
 import { analyze, type ScriptDiagnostic, type ScriptOptions } from '@/script'
+import { scriptSupport } from '@/script/codemirror'
 import { MOD, isPathVisible, projectLoopPath } from '@/nav'
 import {
   analyzeComposition,
@@ -34,7 +36,7 @@ import { visibleTemplates } from './NewAgentDialog'
 import { ComposeDiffDialog } from './projects/ComposeDiffDialog'
 import { ComposePanel } from './projects/ComposePanel'
 import { StandardToolsDialog } from './projects/StandardToolsDialog'
-import { buildDraftLoopTestRequest, supportsDraftLoopTest } from './playground/draftTest'
+import { buildDraftLoopTestRequest, commandScenarioYaml, computeDraftDigest, supportsDraftLoopTest } from './playground/draftTest'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { EditorFrame } from './builder/EditorFrame'
@@ -632,10 +634,25 @@ function BuilderView({
   }
 
   const [toolsDialogOpen, setToolsDialogOpen] = useState(false)
+  const [composeCallId, setComposeCallId] = useState<string>()
+  const [toolTargetId, setToolTargetId] = useState<string>()
+  const [sourceOpen, setSourceOpen] = useState(false)
+  const [sourceFile, setSourceFile] = useState<string>()
+  const sourceView = useRef<EditorView | null>(null)
+  const pendingSourceLine = useRef<number | null>(null)
+  const [testSourceOpen, setTestSourceOpen] = useState(false)
+  const [scenarioDrafts, setScenarioDrafts] = useState<Record<string, string>>({})
+  const [activeScenario, setActiveScenario] = useState('starter')
   const [composePlan, setComposePlan] = useState<Extract<CompositionPlan, { ok: true }> | null>(null)
+  const [composeUndo, setComposeUndo] = useState<{
+    digest: string
+    files: Record<string, string>
+    capabilities: string[]
+    skills: string[]
+  } | null>(null)
   const [lastComposeIntent, setLastComposeIntent] = useState<CompositionIntent | null>(null)
   const [draftTesting, setDraftTesting] = useState(false)
-  const [draftTestResult, setDraftTestResult] = useState<{ ok: boolean; error?: string; result?: LoopTestResult | null } | null>(null)
+  const [draftTestResult, setDraftTestResult] = useState<{ digest: string; ok: boolean; error?: string; result?: LoopTestResult | null } | null>(null)
 
   const composeFiles = useMemo(() => loopFiles ?? { [loopEntry]: loop }, [loop, loopEntry, loopFiles])
   const composeSnapshot = useMemo<CompositionSnapshot>(
@@ -647,6 +664,7 @@ function BuilderView({
       entry: loopEntry,
       files: composeFiles,
       rawDirty,
+      configSource: rawDirty ? yaml : undefined,
       capabilities: form.capabilities,
       skills: form.skills,
       defaultCapabilities: catalog.default_capabilities ?? [],
@@ -657,7 +675,7 @@ function BuilderView({
       catalogTools: catalog.tools ?? [],
       catalogCapabilities: catalog.capabilities ?? [],
     }),
-    [catalog, client.displayURL, composeFiles, form.capabilities, form.name, form.skills, form.spawn, loopEntry, packageFiles, preludeVersion, rawDirty, runtime?.cell?.id],
+    [catalog, client.displayURL, composeFiles, form.capabilities, form.name, form.skills, form.spawn, loopEntry, packageFiles, preludeVersion, rawDirty, runtime?.cell?.id, yaml],
   )
   const composeAnalysis = useMemo(
     () =>
@@ -667,9 +685,48 @@ function BuilderView({
         { capabilities: form.capabilities, skills: form.skills, rawDirty },
         catalog,
         Object.keys(packageFiles),
+        composeCallId,
       ),
-    [catalog, composeFiles, form.capabilities, form.skills, loopEntry, packageFiles, rawDirty],
+    [catalog, composeFiles, form.capabilities, form.skills, loopEntry, packageFiles, rawDirty, composeCallId],
   )
+
+  const scenarios = useMemo(() => {
+    const defaults: Record<string, string> = { starter: defaultScenarioForSource(loop, template?.name).yaml }
+    for (const { commands } of composeAnalysis.targets) {
+      for (const { command, reply } of commands ?? []) defaults[command] ??= commandScenarioYaml(command, reply)
+    }
+    return { ...defaults, ...scenarioDrafts }
+  }, [composeAnalysis.targets, loop, template?.name, scenarioDrafts])
+  const selectedScenario = Object.hasOwn(scenarios, activeScenario) ? activeScenario : 'starter'
+  const scenarioYaml = scenarios[selectedScenario]
+  const draftTestSnapshot = { yaml: scenarioYaml, loop, loopFiles: loopFiles ?? undefined, loopEntry, instructions, model: form.model }
+  const draftTestDigest = computeDraftDigest(draftTestSnapshot)
+  const editingFile = sourceFile && Object.hasOwn(composeFiles, sourceFile) ? sourceFile : loopEntry
+  const sourceExtensions = useMemo(() => [scriptSupport({
+    ...scriptOptions,
+    activeFile: editingFile,
+    requireLoop: editingFile === loopEntry,
+  })], [scriptOptions, editingFile, loopEntry])
+  const jumpToSource = (view: EditorView | null) => {
+    if (!view || pendingSourceLine.current === null) return
+    const pos = view.state.doc.line(Math.min(view.state.doc.lines, pendingSourceLine.current)).from
+    pendingSourceLine.current = null
+    view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
+    view.focus()
+  }
+  const openSource = (file: string, line: number) => {
+    pendingSourceLine.current = line
+    if (sourceOpen && file === editingFile) jumpToSource(sourceView.current)
+    setSourceFile(file)
+    setSourceOpen(true)
+  }
+  const editDraftSource = (next: string) => {
+    if (composeFiles[editingFile] === next) return
+    if (loopFiles) setLoopFiles({ ...loopFiles, [editingFile]: next })
+    if (editingFile === loopEntry) setLoop(next)
+    setComposeCallId(undefined)
+    markDirty()
+  }
 
   const handlePlanCompose = (intent: CompositionIntent) => {
     const plan = planCompositionEdit(composeSnapshot, intent)
@@ -702,8 +759,31 @@ function BuilderView({
     } else {
       markDirty()
     }
-    setDraftTestResult(null)
+    if (lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') {
+      setActiveScenario(lastComposeIntent.command)
+    }
+    setComposeUndo({
+      digest: computeCompositionSnapshotDigest({
+        ...composeSnapshot,
+        files: applied.files,
+        capabilities: applied.capabilities ?? form.capabilities,
+        skills: applied.skills ?? form.skills,
+      }),
+      files: applied.inverseFiles,
+      capabilities: form.capabilities,
+      skills: form.skills,
+    })
     setComposePlan(null)
+  }
+
+  const undoComposition = () => {
+    if (!composeUndo || composeUndo.digest !== computeCompositionSnapshotDigest(composeSnapshot)) return
+    const restored = { ...composeFiles, ...composeUndo.files }
+    if (loopFiles) setLoopFiles(restored)
+    setLoop(restored[loopEntry] ?? loop)
+    patch({ capabilities: composeUndo.capabilities, skills: composeUndo.skills })
+    setComposeCallId(undefined)
+    setComposeUndo(null)
   }
 
   const runBuilderDraftTest = async () => {
@@ -711,17 +791,11 @@ function BuilderView({
       setNotice({ tone: 'warning', text: t('projects.draftTest.unsupportedRuntime') })
       return
     }
-    const seeded = defaultScenarioForSource(loop, template?.name)
     const built = buildDraftLoopTestRequest({
+      ...draftTestSnapshot,
       agent: form.name,
       isNew: true,
       spawn: form.spawn,
-      yaml: seeded.yaml,
-      loop: loopFiles ? undefined : loop,
-      loopFiles: loopFiles ?? undefined,
-      loopEntry,
-      instructions,
-      model: form.model,
     })
     if (!built.ok) {
       setNotice({ tone: 'warning', text: t(built.blockedReason) })
@@ -730,9 +804,9 @@ function BuilderView({
     setDraftTesting(true)
     try {
       const result = await client.runLoopTest(built.request)
-      setDraftTestResult({ ok: result.ok, result })
+      setDraftTestResult({ digest: built.info.digest, ok: result.ok, error: result.error, result })
     } catch (err) {
-      setDraftTestResult({ ok: false, error: errorMessage(err), result: null })
+      setDraftTestResult({ digest: built.info.digest, ok: false, error: errorMessage(err), result: null })
     } finally {
       setDraftTesting(false)
     }
@@ -879,24 +953,64 @@ function BuilderView({
             <ComposePanel
               analysis={composeAnalysis}
               entry={loopEntry}
-              onAddTools={() => setToolsDialogOpen(true)}
+              targetId={composeCallId}
+              onSelectTarget={setComposeCallId}
+              onAddTools={(id) => { setToolTargetId(id); setToolsDialogOpen(true) }}
               onPlanIntent={handlePlanCompose}
               onJumpToConfig={() => selectTab('yaml')}
+              onJumpToSource={openSource}
             />
             <div className="border-t border-line px-3 py-2">
               <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
                 <span>{loopEntry}</span>
-                <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
-                  {t('projects.testDraft')}
-                </Button>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {composeUndo?.digest === computeCompositionSnapshotDigest(composeSnapshot) && (
+                    <Button size="sm" onClick={undoComposition}>{t('projects.compose.undo')}</Button>
+                  )}
+                  <Button size="sm" aria-expanded={sourceOpen} onClick={() => {
+                    if (sourceOpen) setSourceOpen(false)
+                    else openSource(editingFile, 1)
+                  }}>{t(sourceOpen ? 'projects.compose.hideEditor' : 'projects.compose.editDraftSource')}</Button>
+                  <Button size="sm" aria-expanded={testSourceOpen} onClick={() => setTestSourceOpen(!testSourceOpen)}>
+                    {t('projects.compose.mockScenario')}
+                  </Button>
+                  <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
+                    {t('projects.testDraft')}
+                  </Button>
+                </div>
               </div>
-              <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">
-                {loop}
-              </pre>
+              {sourceOpen ? (
+                <div className="space-y-1">
+                  {Object.keys(composeFiles).length > 1 && <select aria-label={t('projects.compose.sourceFile')}
+                    className="rounded border border-line bg-bg p-1" value={editingFile} onChange={(event) => setSourceFile(event.target.value)}>
+                    {Object.keys(composeFiles).sort().map((file) => <option key={file} value={file}>{file}</option>)}
+                  </select>}
+                  <CodeEditor key={editingFile} language="typescript" value={composeFiles[editingFile] ?? ''}
+                    extensions={sourceExtensions} onChange={editDraftSource} onReady={(view) => {
+                      sourceView.current = view
+                      jumpToSource(view)
+                    }} className="h-56 rounded border border-line" />
+                </div>
+              ) : (
+                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{loop}</pre>
+              )}
+              {Object.keys(scenarios).length > 1 && (
+                <label className="mt-2 flex items-center gap-2 text-xs text-muted">
+                  {t('projects.compose.mockScenario')}
+                  <select className="rounded border border-line bg-bg p-1 text-text" value={selectedScenario}
+                  onChange={(event) => setActiveScenario(event.target.value)}>
+                    <option value="starter">{t('projects.compose.starterScenario')}</option>
+                    {Object.keys(scenarios).filter((id) => id !== 'starter').sort().map((id) => <option key={id} value={id}>{id}</option>)}
+                  </select>
+                </label>
+              )}
+              {testSourceOpen && <CodeEditor key={selectedScenario} language="yaml" value={scenarioYaml} onChange={(next) => {
+                if (next !== scenarioYaml) setScenarioDrafts((current) => ({ ...current, [selectedScenario]: next }))
+              }} className="mt-2 h-48 rounded border border-line" />}
               {draftTestResult && (
                 <div role="status" className="mt-2 flex flex-wrap items-center gap-1.5 rounded border border-line bg-bg px-2.5 py-1.5 text-xs">
-                  <Chip tone={draftTestResult.ok ? 'success' : 'danger'}>
-                    {draftTestResult.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
+                  <Chip tone={draftTestResult.digest !== draftTestDigest ? 'warning' : draftTestResult.ok ? 'success' : 'danger'}>
+                    {draftTestResult.digest !== draftTestDigest ? t('projects.draftTest.stale') : draftTestResult.ok ? t('projects.draftTest.passed') : t('projects.draftTest.failed')}
                   </Chip>
                   <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
                   <Chip tone="accent">{t('projects.draftTest.source.draft')}</Chip>
@@ -1006,25 +1120,23 @@ function BuilderView({
           files={composeFiles}
           capabilities={effectiveCapabilities(form.capabilities, catalog)}
           onClose={() => setToolsDialogOpen(false)}
-          onEdit={(nextSource) => {
-            setLoop(nextSource)
-            markDirty()
-            setToolsDialogOpen(false)
-          }}
           onSelectForCompose={(sel) => {
             setToolsDialogOpen(false)
-            handlePlanCompose(sel.kind === 'tool' ? { kind: 'add-tool', id: sel.id, options: sel.options } : { kind: 'add-preset', preset: sel.preset, only: sel.only, exclude: sel.exclude })
+            handlePlanCompose({ ...sel, targetId: toolTargetId })
           }}
         />
       )}
       <ComposeDiffDialog
         open={Boolean(composePlan)}
-        entry={loopEntry}
-        beforeSource={loop}
+        files={composeFiles}
         plan={composePlan}
         stale={Boolean(composePlan && computeCompositionSnapshotDigest(composeSnapshot) !== composePlan.snapshotDigest)}
         onRecompute={() => {
-          if (lastComposeIntent) handlePlanCompose(lastComposeIntent)
+          if (lastComposeIntent && !lastComposeIntent.targetId) handlePlanCompose(lastComposeIntent)
+          else if (lastComposeIntent?.targetId) {
+            setComposeCallId(undefined)
+            setComposePlan(null)
+          }
           else setComposePlan(null)
         }}
         onCancel={() => setComposePlan(null)}

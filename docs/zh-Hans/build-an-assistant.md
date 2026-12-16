@@ -40,5 +40,5 @@ function loop(): void {
 ## 选择循环的控制方式
 
 - **提供工具。** 在**组合**中选择[标准工具](standard-tools.md)，检查参数、建议的能力和技能。通过**预览变更 → 更新草稿**检查代码，再决定是否应用。只授予任务所需的权限。
-- **自行处理命令。** 在**项目工作台 → 编辑器**打开循环，选择**组合 → 展开为可编辑的 TypeScript**。自行处理 `/help` 等命令，需要模型的轮次再调用 [`loops.turn`](loops.md#14-composing-loops-with-sandclaveloopsv1)。
+- **自行处理命令。** 选择**添加命令**，为 `/help` 填写回复，检查变更后点击**测试草稿**。可以在组合面板中编辑回复，或打开生成的 [`loops.onText` 处理函数](loops.md#14-composing-loops-with-sandclaveloopsv1) 编写自定义路由。其他消息仍会交给 `loops.turn`。
 - **检查修改。** 应用前先[测试草稿](testing.md)。如果组合功能不可用，请检查运行时的标准循环目录是否与 Studio 版本匹配。

@@ -94,6 +94,7 @@ interface ParsedFile {
   src: string
   lines: number[]
   root: SyntaxNode
+  loopBindings: Set<string>
 }
 
 interface ExtractedCall {
@@ -102,6 +103,7 @@ interface ExtractedCall {
   capability?: string
   target?: string
   helper?: IndexedFunction
+  textHandler?: SyntaxNode
   callText: string
   line: number
 }
@@ -383,7 +385,14 @@ export function extractLoopFlow(
   const parsedFiles: ParsedFile[] = names.map((file) => {
     const src = files[file] ?? ''
     const tree = typescriptLanguage.parser.parse(src)
-    return { file, src, lines: buildLineStarts(src), root: tree.topNode }
+    const loopBindings = new Set<string>()
+    for (const imp of parseImports(src)) {
+      if (imp.spec !== 'sandclave:loops/v1' || imp.isTypeOnly) continue
+      for (const b of imp.bindings) {
+        if (!b.isType && b.kind === 'named' && b.orig === 'loops') loopBindings.add(b.local)
+      }
+    }
+    return { file, src, lines: buildLineStarts(src), root: tree.topNode, loopBindings }
   })
   const pfByFile = new Map(parsedFiles.map((pf) => [pf.file, pf]))
   const fnIndex = indexFunctions(parsedFiles)
@@ -469,20 +478,16 @@ export function extractLoopFlow(
       if (callee.name === 'MemberExpression') {
         const path = memberPath(callee, pf.src)
         if (!path) return
-        const loopsBindings = new Set<string>()
-        for (const imp of parseImports(pf.src)) {
-          if (imp.spec !== 'sandclave:loops/v1') continue
-          for (const b of imp.bindings) {
-            if (!b.isType && b.kind === 'named' && b.orig === 'loops') loopsBindings.add(b.local)
-          }
-        }
-        const [lRoot, lMethod] = path.split('.')
-        if (loopsBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn')) {
+        const [lRoot, lMethod, extra] = path.split('.')
+        if (!extra && pf.loopBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn' || lMethod === 'onText')) {
+          const handler = lMethod === 'onText' && argList
+            ? argList.getChild('ArrowFunction') ?? argList.getChild('FunctionExpression') : null
           out.push({
             kind: 'op',
-            op: lMethod === 'chat' ? 'session.inbox' : 'llm.chat',
-            capability: 'llm.chat',
-            target: lMethod === 'chat' ? 'Chat' : 'Turn',
+            textHandler: handler?.lastChild ?? undefined,
+            op: lMethod === 'turn' ? 'llm.chat' : 'session.inbox',
+            capability: lMethod === 'onText' ? undefined : 'llm.chat',
+            target: lMethod === 'chat' ? 'Chat' : lMethod === 'turn' ? 'Turn' : 'onText',
             callText: pf.src.slice(cur.from, cur.to),
             line,
           })
@@ -581,7 +586,7 @@ export function extractLoopFlow(
     if (call.kind === 'op' && call.op) {
       const isInbox = call.op === 'session.inbox'
       const label = isInbox
-        ? 'session.inbox()'
+        ? call.target === 'onText' ? 'loops.onText()' : 'session.inbox()'
         : call.target
           ? `${call.op}(${truncate(call.target, 14)})`
           : `${call.op}()`
@@ -599,6 +604,35 @@ export function extractLoopFlow(
       })
       if (!created) return incoming
       connect(incoming, created.id)
+      if (call.textHandler) {
+        // The handler's returns feed the wrapper's single send. An early
+        // command return bypasses later model calls, just as it does in the VM.
+        const savedReturns = helperReturnExits
+        helperReturnExits = []
+        expandDepth++
+        const start: PendingEdge[] = [{ from: created.id, kind: 'next' }]
+        if (call.textHandler.name === 'Block') {
+          walkStatement(call.textHandler, pf, start)
+        } else {
+          let exits = start
+          for (const c of collectExprCalls(call.textHandler, pf)) exits = emitCall(c, pf, exits)
+          helperReturnExits = exits
+        }
+        const replies = helperReturnExits
+        helperReturnExits = savedReturns
+        expandDepth--
+        if (replies.length) {
+          const send = addFlowNode({
+            kind: 'op', label: 'session.send()', subtitle: 'loops.onText',
+            file: pf.file, line: call.line, op: 'session.send', ops: ['session.send'],
+          })
+          if (send) {
+            connect(replies, send.id)
+            connect([{ from: send.id, kind: 'loop', label: 'next turn' }], created.id)
+          }
+        }
+        return []
+      }
       if (isInbox && loopStack.length > 0) {
         const frame = loopStack[loopStack.length - 1]
         if (frame.isOuterInboxLoop && frame.continueTarget === null) {

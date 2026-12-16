@@ -2,8 +2,9 @@ import { typescriptLanguage } from '@codemirror/lang-javascript'
 import type { SyntaxNode } from '@lezer/common'
 import type { Catalog } from '@/api/types'
 import { parseImports } from './project'
-import { standardLoopsChatBody, standardLoopsDescriptor, standardLoopsDigest } from './standardLoops.generated'
+import { standardLoopsChatBody, standardLoopsDescriptor, standardLoopsDigest, standardLoopsSpecifier } from './standardLoops.generated'
 import {
+  configure,
   editRegistration,
   expandRegistrationIds,
   registration,
@@ -51,14 +52,26 @@ export interface ChatCallInfo {
   dynamicFields: string[]
 }
 
+export interface LoopTarget extends ChatCallInfo {
+  id: string
+  file: string
+  line: number
+  method: 'chat' | 'turn'
+  binding: string
+  canExpand: boolean
+  canAddCommand: boolean
+  commands?: Array<{ command: string; reply: string }>
+}
+
 export interface CompositionAnalysis {
+  targets: LoopTarget[]
   mode: 'chat' | 'custom'
   compatibleLoops: boolean
   compatibleTools: boolean
   packageConflict: boolean
   loopsBinding?: string
   loopBodyRange?: { from: number; to: number }
-  chatCall?: ChatCallInfo
+  chatCall?: LoopTarget
   canExpand: boolean
   registrations: StandardRegistrationsResolution
   issues: CompositionIssue[]
@@ -78,18 +91,24 @@ export interface CompositionSnapshot {
   catalogLoopsDigest?: string
   catalogToolsDigest?: string
   preludeVersion: number
+  configSource?: string
   configuredPackages?: string[]
   catalogTools?: string[]
   catalogCapabilities?: string[]
 }
 
-export type CompositionIntent =
+export type CompositionIntent = { targetId?: string } & (
+  | { kind: 'add-command'; command: string; reply: string }
+  | { kind: 'edit-command'; command: string; reply: string }
+  | { kind: 'remove-command'; command: string }
+  | { kind: 'add-tools'; tools: Array<{ id: ToolId; options?: Record<string, unknown> }> }
   | { kind: 'add-tool'; id: ToolId; options?: Record<string, unknown> }
   | { kind: 'add-preset'; preset: string; only?: ToolId[]; exclude?: ToolId[] }
   | { kind: 'set-chat-tools'; tools: string[] }
   | { kind: 'remove-from-chat'; toolName: string; removeRegistration?: boolean }
   | { kind: 'set-limits'; maxToolRounds?: number; maxToolCalls?: number }
   | { kind: 'expand-chat' }
+)
 
 export interface TextRangeEdit {
   file: string
@@ -137,26 +156,11 @@ function fnv1a(text: string): string {
 }
 
 export function computeCompositionSnapshotDigest(s: CompositionSnapshot): string {
-  const filePart = Object.keys(s.files)
-    .sort()
-    .map((k) => `${k}\0${s.files[k]}`)
-    .join('\0\0')
-  return fnv1a(
-    [
-      s.endpoint,
-      s.cellId,
-      s.agent,
-      s.spawn ? '1' : '0',
-      s.entry,
-      filePart,
-      s.rawDirty ? '1' : '0',
-      s.capabilities.join(','),
-      s.skills.join(','),
-      s.catalogLoopsDigest ?? '',
-      s.catalogToolsDigest ?? '',
-      String(s.preludeVersion),
-    ].join('\u0001'),
-  )
+  return fnv1a(JSON.stringify([
+    s.endpoint, s.cellId, s.agent, s.spawn, s.entry, Object.entries(s.files).sort(([a], [b]) => a.localeCompare(b)),
+    s.rawDirty, s.configSource, s.capabilities, s.skills, s.defaultCapabilities, s.catalogLoopsDigest, s.catalogToolsDigest,
+    s.preludeVersion, s.configuredPackages, s.catalogTools, s.catalogCapabilities,
+  ]))
 }
 
 function unquote(raw: string): string | null {
@@ -170,160 +174,230 @@ function unquote(raw: string): string | null {
       return null
     }
   }
-  return raw.slice(1, -1).replace(/\\(.)/g, '$1')
+  // Do not guess the value of an escaped single-quoted literal.
+  return raw.includes('\\') ? null : raw.slice(1, -1)
 }
 
-function parseStaticObjectForChat(
-  source: string,
-  node: SyntaxNode,
-): { tools?: string[]; maxToolRounds?: number; maxToolCalls?: number; dynamicFields: string[] } {
-  const dynamicFields: string[] = []
-  let tools: string[] | undefined
-  let maxToolRounds: number | undefined
-  let maxToolCalls: number | undefined
-
-  if (node.name !== 'ObjectExpression') {
-    return { dynamicFields: ['options'] }
+type OptionKey = 'tools' | 'maxToolRounds' | 'maxToolCalls'
+type Range = { from: number; to: number }
+interface ParsedTarget extends LoopTarget {
+  loopBodyRange?: Range
+  values: Partial<Record<OptionKey, Range>>
+  optionsAt: number
+  optionsPrefix: string
+  optionsNonempty: boolean
+  args: Range
+  commandSlot?: {
+    at: number
+    param: string
+    commands: NonNullable<LoopTarget['commands']>
+    ranges: Map<string, { branch: Range; reply: Range }>
   }
+  toolsTokens?: Range[]
+}
+
+function children(node: SyntaxNode, skip: string[] = []): SyntaxNode[] {
+  const out: SyntaxNode[] = []
+  for (let n = node.firstChild; n; n = n.nextSibling) {
+    if (n.name !== 'LineComment' && n.name !== 'BlockComment' && !skip.includes(n.name)) out.push(n)
+  }
+  return out
+}
+
+function text(source: string, node: Range): string {
+  return source.slice(node.from, node.to)
+}
+
+function range(node: SyntaxNode): Range {
+  return { from: node.from, to: node.to }
+}
+
+function parseOptions(source: string, arg: SyntaxNode | undefined, target: ParsedTarget) {
+  if (!arg) return
+  target.argFrom = arg.from
+  target.argTo = arg.to
+  const manual = () => {
+    target.dynamicFields = ['tools', 'maxToolRounds', 'maxToolCalls']
+    target.tools = target.maxToolRounds = target.maxToolCalls = undefined
+  }
+  if (arg.name !== 'ObjectExpression') return manual()
+  const properties = children(arg, ['{', '}', ','])
+  target.optionsNonempty = !!properties.length
   const seen = new Set<string>()
-  for (let ch = node.firstChild; ch; ch = ch.nextSibling) {
-    if (ch.name === '{' || ch.name === '}' || ch.name === ',' || ch.name === 'LineComment' || ch.name === 'BlockComment') continue
-    if (ch.name !== 'Property') {
-      dynamicFields.push('spread')
-      continue
-    }
-    let key: string | null = null
-    let val: SyntaxNode | null = null
-    let colon = false
-    for (let p = ch.firstChild; p; p = p.nextSibling) {
-      if (p.name === 'LineComment' || p.name === 'BlockComment') continue
-      if (p.name === ':') {
-        colon = true
-        continue
-      }
-      if (!colon) {
-        if (p.name === 'PropertyDefinition' || p.name === 'PropertyName') key = source.slice(p.from, p.to)
-        else if (p.name === 'String') key = unquote(source.slice(p.from, p.to))
-        else key = null
-      } else {
-        val = p
-      }
-    }
-    if (!key || !val || seen.has(key)) {
-      dynamicFields.push(key ?? 'computed')
-      continue
-    }
+  for (const prop of properties) {
+    const [keyNode, colon, value] = children(prop)
+    if (prop.name !== 'Property' || !keyNode) return manual()
+    const key = keyNode.name === 'String' ? unquote(text(source, keyNode))
+      : keyNode.name === 'PropertyDefinition' ? text(source, keyNode) : null
+    if (!key || seen.has(key)) return manual()
     seen.add(key)
-    if (key === 'tools') {
-      if (val.name !== 'ArrayExpression') {
-        dynamicFields.push('tools')
-      } else {
-        const list: string[] = []
-        let ok = true
-        for (let el = val.firstChild; el; el = el.nextSibling) {
-          if (el.name === '[' || el.name === ']' || el.name === ',' || el.name === 'LineComment' || el.name === 'BlockComment') continue
-          if (el.name !== 'String') {
-            ok = false
-            break
-          }
-          const s = unquote(source.slice(el.from, el.to))
-          if (s === null) {
-            ok = false
-            break
-          }
-          list.push(s)
-        }
-        if (ok) tools = list
-        else dynamicFields.push('tools')
-      }
-    } else if (key === 'maxToolRounds' || key === 'maxToolCalls') {
-      if (val.name === 'Number') {
-        const n = Number(source.slice(val.from, val.to))
-        if (Number.isInteger(n)) {
-          if (key === 'maxToolRounds') maxToolRounds = n
-          else maxToolCalls = n
-        } else {
-          dynamicFields.push(key)
-        }
-      } else {
-        dynamicFields.push(key)
-      }
+    if (key !== 'tools' && key !== 'maxToolRounds' && key !== 'maxToolCalls') {
+      target.dynamicFields.push(key)
+      continue
     }
+    if (colon?.name !== ':' || !value) {
+      target.dynamicFields.push(key)
+      continue
+    }
+    target.values[key] = range(value)
+    if (key !== 'tools') {
+      const n = Number(text(source, value))
+      if (value.name === 'Number' && Number.isInteger(n)) target[key] = n
+      else target.dynamicFields.push(key)
+      continue
+    }
+    if (value.name !== 'ArrayExpression') {
+      target.dynamicFields.push(key)
+      continue
+    }
+    const names: string[] = []
+    const items = children(value, ['[', ']'])
+    target.toolsTokens = items.map(range)
+    for (const [index, part] of items.entries()) {
+      if (index % 2 && part.name === ',') continue
+      const name = part.name === 'String' && unquote(text(source, part))?.trim()
+      if (!name || names.includes(name)) {
+        target.dynamicFields.push(key)
+        break
+      }
+      names.push(name)
+    }
+    if (!target.dynamicFields.includes(key)) target.tools = names
   }
-  return { tools, maxToolRounds, maxToolCalls, dynamicFields }
 }
 
-function findChatLoopInEntry(
-  source: string,
-  bindingName: string,
-): { loopBodyRange?: { from: number; to: number }; chatCall?: ChatCallInfo; canExpand: boolean } {
-  const root = typescriptLanguage.parser.parse(source).topNode
-  const loopFns: SyntaxNode[] = []
-  for (let node = root.firstChild; node; node = node.nextSibling) {
-    let fnNode: SyntaxNode | null = null
-    if (node.name === 'FunctionDeclaration') fnNode = node
-    else if (node.name === 'ExportDeclaration') fnNode = node.getChild('FunctionDeclaration')
-    if (!fnNode) continue
-    const nameNode = fnNode.getChild('VariableDefinition')
-    if (nameNode && source.slice(nameNode.from, nameNode.to) === 'loop') {
-      loopFns.push(fnNode)
+// Return the enclosing scope of a possible local binding. Count declarations
+// after a use, too (TDZ/hoisting). Prefer suppressing an uncertain target.
+function bindingScope(node: SyntaxNode): SyntaxNode | null {
+  let hoisted = false
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (parent.name === 'ImportDeclaration') return null
+    if (parent.name === 'ParamList') return parent.parent
+    if (parent.name === 'VariableDeclaration' && parent.getChild('var')) hoisted = true
+    if (parent.name === 'FunctionExpression' || parent.name === 'ClassExpression' || parent.name === 'ArrowFunction') return parent
+    if (parent.name === 'FunctionDeclaration' && parent.from !== node.parent?.from) return parent
+    if (parent.name === 'Block' && (!hoisted || parent.parent?.getChild('ParamList'))) return parent
+    if (!hoisted && ['CatchClause', 'ForStatement', 'SwitchBody'].includes(parent.name)) return parent
+    if (parent.name === 'Script') return parent
+  }
+  return null
+}
+
+function onlyLoopBody(source: string, root: SyntaxNode): SyntaxNode | undefined {
+  const loops = children(root).map(n => n.name === 'ExportDeclaration' ? n.getChild('FunctionDeclaration') : n)
+    .filter(n => n?.name === 'FunctionDeclaration' && text(source, n.getChild('VariableDefinition') ?? n) === 'loop')
+  const body = loops.length === 1 && loops[0]?.getChild('Block')
+  return body && children(body, ['{', '}']).length === 1 ? body : undefined
+}
+
+// Adding another command is safe only for the exact structure we generate:
+// zero or more literal branches followed by the selected fallback turn.
+function commandSlot(source: string, call: SyntaxNode, binding: string): ParsedTarget['commandSlot'] {
+  const ret = call.parent
+  const body = ret?.parent
+  const arrow = body?.parent
+  const outer = arrow?.parent?.parent
+  if (ret?.name !== 'ReturnStatement' || body?.name !== 'Block' || arrow?.name !== 'ArrowFunction' ||
+      outer?.name !== 'CallExpression' || !outer.firstChild || text(source, outer.firstChild) !== binding + '.onText') return
+  const block = children(body, ['{', '}'])
+  const param = arrow.getChild('VariableDefinition') ?? arrow.getChild('ParamList')?.getChild('VariableDefinition')
+  if (!param || block.pop()?.from !== ret.from) return
+  const nameArg = text(source, param)
+  if (![nameArg + '=>', '(' + nameArg + ')=>'].includes(source.slice(arrow.from, body.from).replace(/\s/g, ''))) return
+  const arg = call.getChild('ArgList')?.firstChild?.nextSibling
+  if (!arg || text(source, arg) !== nameArg + '.text') return
+  const commands: NonNullable<LoopTarget['commands']> = []
+  const ranges = new Map<string, { branch: Range; reply: Range }>()
+  for (const branch of block) {
+    const condition = branch.getChild('ParenthesizedExpression')?.getChild('BinaryExpression')
+    const command = condition?.getChild('String')
+    const reply = branch.getChild('ReturnStatement')?.getChild('String')
+    if (branch.name !== 'IfStatement' || !command || !reply) return
+    const name = unquote(text(source, command))
+    if (!name || !/^\/[a-zA-Z0-9_-]+$/.test(name) || ranges.has(name)) return
+    if (source.slice(branch.from, command.from).replace(/\s/g, '') !== 'if(' + nameArg + '.text===' ||
+        !/^\s*\)\s*return\s*$/.test(source.slice(command.to, reply.from)) ||
+        !/^\s*;?$/.test(source.slice(reply.to, branch.to))) return
+    const response = unquote(text(source, reply))
+    if (response === null) return
+    commands.push({ command: name, reply: response })
+    ranges.set(name, { branch: range(branch), reply: range(reply) })
+  }
+  return { at: ret.from, param: nameArg, commands, ranges }
+}
+
+function findTargets(files: Record<string, string>, entry: string, compatible: boolean): ParsedTarget[] {
+  const targets: ParsedTarget[] = []
+  for (const file of [entry, ...Object.keys(files).filter(f => f !== entry).sort()]) {
+    const source = files[file]
+    if (!source?.includes(standardLoopsSpecifier)) continue
+    const imports = parseImports(source)
+    const bindings = new Set(imports.filter(i => i.spec === standardLoopsSpecifier && !i.isTypeOnly)
+      .flatMap(i => i.bindings.filter(b => b.kind === 'named' && !b.isType && b.orig === 'loops').map(b => b.local)))
+    if (!bindings.size) continue
+    for (const name of bindings) {
+      if (imports.flatMap(i => i.bindings).filter(b => b.local === name).length !== 1) bindings.delete(name)
+    }
+    const tree = typescriptLanguage.parser.parse(source)
+    const shadows: Array<{ name: string; scope: Range }> = []
+    const calls: SyntaxNode[] = []
+    let invalid = false
+    tree.iterate({ enter(n) {
+      if (n.type.isError) invalid = true
+      if (n.name === 'CallExpression') calls.push(n.node)
+      if (n.name === 'VariableDefinition') {
+        const name = text(source, n)
+        if (!bindings.has(name)) return
+        const scope = bindingScope(n.node)
+        if (scope) shadows.push({ name, scope })
+      }
+    } })
+    if (invalid) continue
+    const loopBody = file === entry ? onlyLoopBody(source, tree.topNode) : undefined
+    const ordinal = { chat: 0, turn: 0 }
+    for (const call of calls) {
+      const callee = call.firstChild
+      const list = call.getChild('ArgList')
+      if (!callee || callee.name !== 'MemberExpression' || !list) continue
+      const [object, dot, property] = children(callee)
+      if (object?.name !== 'VariableName' || dot?.name !== '.' || !property) continue
+      const method = text(source, property)
+      const binding = text(source, object)
+      if ((method !== 'chat' && method !== 'turn') || !bindings.has(binding)) continue
+      if (shadows.some(s => s.name === binding && s.scope.from <= call.from && s.scope.to >= call.to)) continue
+      const parts = children(list, ['(', ')'])
+      const args = parts.filter(n => n.name !== ',')
+      const argIndex = method === 'chat' ? 0 : 1
+      if (args.some(n => n.name === 'Spread') || args.length < argIndex || args.length > argIndex + 1) continue
+      const statement = call.parent!
+      const options = args[argIndex]
+      const target: ParsedTarget = {
+        id: JSON.stringify([file, method, ordinal[method]++]), file, binding, method,
+        line: source.slice(0, call.from).split('\n').length,
+        ...range(call), stmtFrom: statement.from, stmtTo: statement.to, hasArgs: !!options,
+        args: { from: list.from + 1, to: list.to - 1 },
+        optionsAt: list.to - 1,
+        optionsPrefix: method === 'chat' ? '' : parts.at(-1)?.name === ',' ? ' ' : ', ',
+        optionsNonempty: false, values: {}, dynamicFields: [], canExpand: false, canAddCommand: false,
+      }
+      parseOptions(source, options, target)
+      if (method === 'chat' && loopBody && statement.name === 'ExpressionStatement' &&
+          statement.parent?.from === loopBody.from && !target.dynamicFields.length &&
+          !['msg', 'result', '_err', 'session'].includes(binding) &&
+          text(source, callee) === binding + '.chat' && !source.slice(callee.to, list.from).trim()) {
+        target.loopBodyRange = range(loopBody)
+        target.canExpand = compatible
+      }
+      if (method === 'turn') target.commandSlot = commandSlot(source, call, binding)
+      target.commands = target.commandSlot?.commands
+      target.canAddCommand = compatible && standardLoopsDescriptor.methods.includes('onText') && !!(target.canExpand || target.commandSlot)
+      targets.push(target)
     }
   }
-  if (loopFns.length !== 1) return { canExpand: false }
-  const fn = loopFns[0]
-  const body = fn.getChild('Block')
-  if (!body) return { canExpand: false }
-
-  const stmts: SyntaxNode[] = []
-  for (let ch = body.firstChild; ch; ch = ch.nextSibling) {
-    if (ch.name === '{' || ch.name === '}' || ch.name === 'LineComment' || ch.name === 'BlockComment') continue
-    stmts.push(ch)
-  }
-  if (stmts.length !== 1 || stmts[0].name !== 'ExpressionStatement') {
-    return { loopBodyRange: { from: body.from, to: body.to }, canExpand: false }
-  }
-  const stmt = stmts[0]
-  const call = stmt.firstChild
-  if (!call || call.name !== 'CallExpression') {
-    return { loopBodyRange: { from: body.from, to: body.to }, canExpand: false }
-  }
-  const callee = call.firstChild
-  if (!callee || callee.name !== 'MemberExpression') {
-    return { loopBodyRange: { from: body.from, to: body.to }, canExpand: false }
-  }
-  const calleeText = source.slice(callee.from, callee.to).replace(/\s+/g, '')
-  if (calleeText !== `${bindingName}.chat`) {
-    return { loopBodyRange: { from: body.from, to: body.to }, canExpand: false }
-  }
-
-  const argList = call.getChild('ArgList')
-  const args: SyntaxNode[] = []
-  if (argList) {
-    for (let ch = argList.firstChild; ch; ch = ch.nextSibling) {
-      if (ch.name === '(' || ch.name === ')' || ch.name === ',' || ch.name === 'LineComment' || ch.name === 'BlockComment') continue
-      args.push(ch)
-    }
-  }
-  if (args.length > 1) return { loopBodyRange: { from: body.from, to: body.to }, canExpand: false }
-
-  const parsedOpts =
-    args.length === 1 ? parseStaticObjectForChat(source, args[0]) : { tools: undefined, maxToolRounds: undefined, maxToolCalls: undefined, dynamicFields: [] }
-
-  const hasCollision = /\b(?:msg|result|_err)\b/.test(source.slice(fn.from, fn.to))
-  return {
-    loopBodyRange: { from: body.from, to: body.to },
-    chatCall: {
-      from: call.from,
-      to: call.to,
-      stmtFrom: stmt.from,
-      stmtTo: stmt.to,
-      hasArgs: args.length === 1,
-      argFrom: args[0]?.from,
-      argTo: args[0]?.to,
-      ...parsedOpts,
-    },
-    canExpand: !hasCollision && parsedOpts.dynamicFields.length === 0,
-  }
+  return targets
+}
+export function findLoopCommands(files: Record<string, string>, entry: string) {
+  return findTargets(files, entry, false).flatMap(target => target.commands ?? [])
 }
 
 export function analyzeComposition(
@@ -332,9 +406,9 @@ export function analyzeComposition(
   config: CompositionConfigState,
   catalog: Pick<Catalog, 'prelude_version' | 'standard_loops_digest' | 'standard_tools_digest' | 'default_capabilities' | 'tools' | 'capabilities'> | null,
   configuredPackages: readonly string[] = [],
+  targetId?: string,
 ): CompositionAnalysis {
-  const entrySrc = files[entry] ?? ''
-  const packageConflict = configuredPackages.includes('sandclave:loops/v1')
+  const packageConflict = configuredPackages.includes(standardLoopsSpecifier)
   const compatibleLoops =
     !packageConflict &&
     !!catalog &&
@@ -374,24 +448,15 @@ export function analyzeComposition(
     })
   }
 
-  let loopsBinding: string | undefined
-  for (const imp of parseImports(entrySrc)) {
-    if (imp.spec !== 'sandclave:loops/v1') continue
-    const found = imp.bindings.find((b) => !b.isType && b.kind === 'named' && b.orig === 'loops')
-    if (found) {
-      loopsBinding = found.local
-      break
-    }
-  }
-
-  const found = loopsBinding ? findChatLoopInEntry(entrySrc, loopsBinding) : { canExpand: false }
-  const mode: 'chat' | 'custom' = found.chatCall ? 'chat' : 'custom'
+  const targets = findTargets(files, entry, compatibleLoops)
+  const selected = targetId !== undefined ? targets.find(t => t.id === targetId) : targets.length === 1 ? targets[0] : undefined
+  const mode = selected ? 'chat' : 'custom'
 
   const effectiveCaps =
     config.capabilities.length > 0 ? config.capabilities : (catalog?.default_capabilities ?? [])
   const hasCaps = effectiveCaps.length > 0
 
-  if (found.chatCall) {
+  if (selected) {
     if (hasCaps && !effectiveCaps.includes('llm.chat')) {
       issues.push({
         code: 'missing-capability',
@@ -399,7 +464,7 @@ export function analyzeComposition(
         message: 'Chat loop requires the llm.chat capability.',
       })
     }
-    const offered = found.chatCall.tools ?? []
+    const offered = selected.tools ?? []
     if (offered.length > 0 && hasCaps && !effectiveCaps.includes('tools')) {
       issues.push({
         code: 'missing-capability',
@@ -409,11 +474,11 @@ export function analyzeComposition(
     }
     const registeredNames = new Set(registrations.declaredNames)
     for (const name of offered) {
-      if (!registeredNames.has(name) && registrations.dynamicRegistrations.length === 0) {
+      if (!catalog?.tools?.includes(name) && !registeredNames.has(name) && registrations.dynamicRegistrations.length === 0) {
         issues.push({
           code: 'unregistered-in-chat',
           toolName: name,
-          message: `Chat offers "${name}" without a visible registration.`,
+          message: `This call offers "${name}" without a visible registration.`,
         })
       }
       if (config.skills.length > 0 && !config.skills.includes(name)) {
@@ -425,11 +490,11 @@ export function analyzeComposition(
       }
     }
     for (const regTool of registrations.tools) {
-      if (!offered.includes(regTool.name)) {
+      if (!selected.dynamicFields.includes('tools') && !offered.includes(regTool.name)) {
         issues.push({
           code: 'registered-not-in-chat',
           toolName: regTool.name,
-          message: `${regTool.name} is registered, but this chat won't offer it.`,
+          message: `${regTool.name} is registered, but this call won't offer it.`,
         })
       }
       if (hasCaps && regTool.capability !== 'tools' && !effectiveCaps.includes(regTool.capability)) {
@@ -441,7 +506,7 @@ export function analyzeComposition(
         })
       }
     }
-    for (const dyn of found.chatCall.dynamicFields) {
+    for (const dyn of selected.dynamicFields) {
       issues.push({
         code: 'dynamic-option',
         message: `Option "${dyn}" comes from code and is kept manual.`,
@@ -462,7 +527,7 @@ export function analyzeComposition(
     }
   }
 
-  if (config.skills.length === 0 && offeredToolsCount(found.chatCall) > 0) {
+  if (config.skills.length === 0 && offeredToolsCount(selected) > 0) {
     issues.push({
       code: 'unknown-policy',
       message: 'Empty skills inherits deployment defaults (all or none depending on policy).',
@@ -474,10 +539,11 @@ export function analyzeComposition(
     compatibleLoops,
     compatibleTools,
     packageConflict,
-    loopsBinding,
-    loopBodyRange: found.loopBodyRange,
-    chatCall: found.chatCall,
-    canExpand: Boolean(found.canExpand && compatibleLoops),
+    targets,
+    loopsBinding: selected?.binding,
+    loopBodyRange: selected?.loopBodyRange,
+    chatCall: selected,
+    canExpand: Boolean(selected?.canExpand),
     registrations,
     issues,
   }
@@ -485,20 +551,6 @@ export function analyzeComposition(
 
 function offeredToolsCount(call?: ChatCallInfo): number {
   return call?.tools?.length ?? 0
-}
-
-function formatChatOptions(opts: { tools?: string[]; maxToolRounds?: number; maxToolCalls?: number }): string {
-  const parts: string[] = []
-  if (opts.tools && opts.tools.length > 0) {
-    parts.push(`tools: [${opts.tools.map((t) => JSON.stringify(t)).join(', ')}]`)
-  }
-  if (opts.maxToolRounds !== undefined) {
-    parts.push(`maxToolRounds: ${opts.maxToolRounds}`)
-  }
-  if (opts.maxToolCalls !== undefined) {
-    parts.push(`maxToolCalls: ${opts.maxToolCalls}`)
-  }
-  return parts.length > 0 ? `{ ${parts.join(', ')} }` : ''
 }
 
 function formatManualYamlPatch(addCaps: string[], addSkills: string[]): string | undefined {
@@ -515,232 +567,234 @@ function formatManualYamlPatch(addCaps: string[], addSkills: string[]): string |
   return lines.join('\n')
 }
 
-function planSingleFileTransform(snapshot: CompositionSnapshot, nextEntryText: string, configProposal: ConfigProposal, summaryKeys: string[]): CompositionPlan {
-  const curEntry = snapshot.files[snapshot.entry] ?? ''
-  return {
-    ok: true,
-    snapshotDigest: computeCompositionSnapshotDigest(snapshot),
-    edits: [
-      {
-        file: snapshot.entry,
-        from: 0,
-        to: curEntry.length,
-        insert: nextEntryText,
-        expectedOld: curEntry,
-      },
-    ],
-    nextFiles: { ...snapshot.files, [snapshot.entry]: nextEntryText },
-    configProposal,
-    summaryKeys,
-  }
+function fail(reason: string): CompositionPlan {
+  return { ok: false, reason }
+}
+
+function indentation(source: string, at: number): string {
+  return /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', at - 1) + 1, at))?.[0] ?? ''
+}
+
+// A compact insertion (typically tool.use) can share a file with an options
+// edit. Both offsets must refer to the original source, never an intermediate.
+function insertion(source: string, updated: string): { at: number; insert: string } {
+  let at = source.length
+  const size = updated.length - source.length
+  while (at > 0 && source[at - 1] === updated[at + size - 1]) at--
+  return { at, insert: updated.slice(at, at + size) }
 }
 
 export function planCompositionEdit(snapshot: CompositionSnapshot, intent: CompositionIntent): CompositionPlan {
-  const catalogLike: Pick<Catalog, 'prelude_version' | 'standard_loops_digest' | 'standard_tools_digest' | 'default_capabilities' | 'tools' | 'capabilities'> = {
+  const analysis = analyzeComposition(snapshot.files, snapshot.entry, snapshot, {
     prelude_version: snapshot.preludeVersion,
     standard_loops_digest: snapshot.catalogLoopsDigest,
     standard_tools_digest: snapshot.catalogToolsDigest,
     default_capabilities: snapshot.defaultCapabilities,
     tools: snapshot.catalogTools ?? null,
     capabilities: snapshot.catalogCapabilities ?? null,
+  }, snapshot.configuredPackages, intent.targetId)
+  const target = analysis.chatCall as ParsedTarget | undefined
+  if (!target && (intent.targetId !== undefined || analysis.targets.length)) return fail('Select the call to edit.')
+  const register = intent.kind === 'add-tool' || intent.kind === 'add-tools' || intent.kind === 'add-preset'
+  if ((!register || target) && !analysis.compatibleLoops) return fail('Runtime standard loops library is incompatible or missing.')
+  if ((register || intent.kind === 'set-chat-tools' || intent.kind === 'remove-from-chat') && !analysis.compatibleTools) {
+    return fail('Runtime standard tools catalog is incompatible or missing.')
   }
-  const analysis = analyzeComposition(
-    snapshot.files,
-    snapshot.entry,
-    { capabilities: snapshot.capabilities, skills: snapshot.skills, rawDirty: snapshot.rawDirty },
-    catalogLike,
-    snapshot.configuredPackages ?? [],
-  )
-
-  if (!analysis.compatibleLoops && (intent.kind === 'expand-chat' || intent.kind === 'set-chat-tools' || intent.kind === 'set-limits')) {
-    return { ok: false, reason: 'Runtime standard loops library is incompatible or missing.' }
+  const entry = snapshot.entry
+  const source = snapshot.files[entry]
+  if (source === undefined) return fail('Missing entry file.')
+  const edits: TextRangeEdit[] = []
+  const update = (file: string, from: number, to: number, insert: string) => {
+    const expectedOld = snapshot.files[file].slice(from, to)
+    if (expectedOld !== insert) edits.push({ file, from, to, expectedOld, insert })
   }
-  if (!analysis.compatibleTools && (intent.kind === 'add-tool' || intent.kind === 'add-preset')) {
-    return { ok: false, reason: 'Runtime standard tools catalog is incompatible or missing.' }
-  }
-
-  const entrySrc = snapshot.files[snapshot.entry] ?? ''
-
-  if (intent.kind === 'expand-chat') {
-    if (!analysis.canExpand || !analysis.chatCall || !analysis.loopBodyRange || !analysis.loopsBinding) {
-      return { ok: false, reason: 'Chat loop cannot be expanded safely; edit manually.' }
+  const proposal: ConfigProposal = { addCapabilities: [], addSkills: [], notes: [] }
+  const finish = (): CompositionPlan => {
+    if (!edits.length) return fail('No changes to review.')
+    const nextFiles = { ...snapshot.files }
+    const affected = new Set<string>()
+    // Applying in descending order keeps all original UTF-16 ranges valid.
+    edits.sort((a, b) => b.from - a.from)
+    for (const edit of edits) {
+      const before = nextFiles[edit.file]
+      if (before.slice(edit.from, edit.to) !== edit.expectedOld) return fail('Overlapping source edits.')
+      nextFiles[edit.file] = before.slice(0, edit.from) + edit.insert + before.slice(edit.to)
+      affected.add(edit.file)
     }
-    const optsArg = analysis.chatCall.hasArgs && analysis.chatCall.argFrom !== undefined && analysis.chatCall.argTo !== undefined
-      ? `, ${entrySrc.slice(analysis.chatCall.argFrom, analysis.chatCall.argTo)}`
-      : ''
-    const expandedBody = standardLoopsChatBody
-      .trimEnd()
-      .replaceAll('/*__LOOPS_BINDING__*/', analysis.loopsBinding)
-      .replaceAll('/*__LOOPS_OPTS_ARG__*/', optsArg)
-      .split('\n')
-      .map((line) => (line ? `  ${line}` : line))
-      .join('\n')
-    const nextEntry =
-      entrySrc.slice(0, analysis.loopBodyRange.from) +
-      `{\n${expandedBody}\n}` +
-      entrySrc.slice(analysis.loopBodyRange.to)
-    return planSingleFileTransform(
-      snapshot,
-      nextEntry,
-      { addCapabilities: [], addSkills: [], notes: [] },
-      ['compose.plan.expandChat'],
-    )
+    for (const file of affected) {
+      let invalid = false
+      typescriptLanguage.parser.parse(nextFiles[file]).iterate({ enter(node) { if (node.type.isError) invalid = true } })
+      if (invalid) return fail('Resolve syntax errors before composing.')
+    }
+    return {
+      ok: true, snapshotDigest: computeCompositionSnapshotDigest(snapshot), edits, nextFiles,
+      configProposal: proposal, summaryKeys: ['compose.plan.' + intent.kind],
+    }
   }
 
-  if (intent.kind === 'add-tool') {
-    const spec = standardCatalog.tools[intent.id]
-    if (!spec) return { ok: false, reason: `Unknown tool: ${intent.id}` }
-    let nextEntry = entrySrc
-    const existingReg = analysis.registrations.registrations.find(
-      (r) => r.file === snapshot.entry && r.reg.id === intent.id,
-    )?.reg
-    const regStmt = registration(intent.id, intent.options ?? {})
-    if (!existingReg) {
-      nextEntry = editRegistration(nextEntry, undefined, regStmt)
-    } else if (intent.options) {
-      nextEntry = editRegistration(nextEntry, existingReg, regStmt)
+  if (intent.kind === 'edit-command' || intent.kind === 'remove-command') {
+    const ranges = target?.commandSlot?.ranges.get(intent.command)
+    if (!target?.canAddCommand || !ranges) return fail('This command needs a manual edit.')
+    if (intent.kind === 'edit-command') {
+      if (!intent.reply.trim()) return fail('Enter a reply.')
+      update(target.file, ranges.reply.from, ranges.reply.to, JSON.stringify(intent.reply))
+    } else {
+      const src = snapshot.files[target.file]
+      const { from, to } = ranges.branch
+      const start = src.lastIndexOf('\n', from - 1) + 1
+      const end = src.indexOf('\n', to) + 1
+      const ownLine = end > 0 && !src.slice(start, from).trim() && !src.slice(to, end).trim()
+      update(target.file, ownLine ? start : from, ownLine ? end : to, '')
     }
+    return finish()
+  }
+  if (intent.kind === 'add-command' || intent.kind === 'expand-chat') {
+    if (!target || !(intent.kind === 'add-command' ? target.canAddCommand : target.canExpand)) {
+      return fail('This loop needs a manual edit.')
+    }
+    const file = target.file
+    const src = snapshot.files[file]
+    const indent = indentation(src, target.from)
+    const args = text(src, target.args)
+    const suffix = (target.hasArgs ? ', ' : '') + args
+    if (intent.kind === 'add-command') {
+      if (!/^\/[a-zA-Z0-9_-]+$/.test(intent.command) || !intent.reply.trim()) return fail('Enter a slash command and a reply.')
+      const branch = 'if (' + (target.commandSlot?.param ?? 'msg') + '.text === ' + JSON.stringify(intent.command) + ') return ' + JSON.stringify(intent.reply) + ';'
+      if (target.commandSlot) {
+        const { at, commands } = target.commandSlot
+        if (commands.some(c => c.command === intent.command)) return fail('This command already exists.')
+        update(file, at, at, branch + '\n' + indentation(src, at))
+      } else {
+        update(file, target.from, target.to, [
+          target.binding + '.onText(msg => {',
+          indent + '  ' + branch,
+          indent + '  return ' + target.binding + '.turn(msg.text' + suffix + ');',
+          indent + '})',
+        ].join('\n'))
+      }
+    } else {
+      const expanded = standardLoopsChatBody.trimEnd().split('\n').join('\n' + indent)
+        .replaceAll('/*__LOOPS_BINDING__*/', () => target.binding)
+        .replaceAll('/*__LOOPS_OPTS_ARG__*/', () => suffix)
+      const end = src[target.to] === ';' ? target.to + 1 : target.to
+      update(file, target.from, end, expanded)
+    }
+    return finish()
+  }
 
-    // Re-analyze chat call offsets on updated entry if we have a chat call.
-    if (analysis.chatCall && analysis.loopsBinding) {
-      const updated = findChatLoopInEntry(nextEntry, analysis.loopsBinding)
-      if (updated.chatCall && !updated.chatCall.dynamicFields.includes('tools')) {
-        const nextTools = [...new Set([...(updated.chatCall.tools ?? []), spec.name])]
-        const optsText = formatChatOptions({
-          tools: nextTools,
-          maxToolRounds: updated.chatCall.maxToolRounds,
-          maxToolCalls: updated.chatCall.maxToolCalls,
-        })
-        const callInsert = `${analysis.loopsBinding}.chat(${optsText})`
-        nextEntry = nextEntry.slice(0, updated.chatCall.from) + callInsert + nextEntry.slice(updated.chatCall.to)
+  let names: string[] | undefined
+  const additions: ToolId[] = []
+  if (register) {
+    const statements: string[] = []
+    if (intent.kind === 'add-preset') {
+      const id = 'preset.' + intent.preset
+      const options = { only: intent.only, exclude: intent.exclude }
+      const members = expandRegistrationIds(id, options)
+      const all = expandRegistrationIds(id, {})
+      if (!members?.length || [...(intent.only ?? []), ...(intent.exclude ?? [])].some(k => !all?.includes(k))) {
+        return fail('Invalid or empty preset selection.')
+      }
+      additions.push(...members)
+      statements.push(registration(id, options))
+    } else {
+      for (const item of intent.kind === 'add-tools' ? intent.tools : [intent]) {
+        if (!Object.hasOwn(standardCatalog.tools, item.id)) return fail('Unknown standard tool.')
+        try {
+          configure(item.id, item.options ?? {})
+          statements.push(registration(item.id, item.options))
+        } catch {
+          return fail('Invalid standard tool options.')
+        }
+        additions.push(item.id)
       }
     }
-
-    const baseCaps = snapshot.capabilities.length > 0 ? snapshot.capabilities : snapshot.defaultCapabilities
-    const addCaps = ['tools', spec.capability].filter((c, i, arr) => arr.indexOf(c) === i && !baseCaps.includes(c))
-    const addSkills = snapshot.skills.length > 0 && !snapshot.skills.includes(spec.name) ? [spec.name] : []
-    const notes: string[] = []
-    if (snapshot.skills.length === 0) {
-      notes.push(`Empty skills inherits deployment policy; adding ${spec.name} explicitly restricts skills to [${spec.name}].`)
+    const requested = additions.map(id => standardCatalog.tools[id].name)
+    if (!requested.length || new Set(requested).size !== requested.length ||
+        requested.some(name => analysis.registrations.declaredNames.includes(name) || snapshot.catalogTools?.includes(name))) {
+      return fail('Choose tools without conflicting registrations.')
     }
-    return planSingleFileTransform(
-      snapshot,
-      nextEntry,
-      {
-        addCapabilities: addCaps,
-        addSkills,
-        notes,
-        manualYamlPatch: snapshot.rawDirty ? formatManualYamlPatch(addCaps, addSkills) : undefined,
-      },
-      ['compose.plan.addTool'],
-    )
+    const edit = insertion(source, editRegistration(source, undefined, statements.join('\n')))
+    update(entry, edit.at, edit.at, edit.insert)
+    if (target) names = [...new Set([...(target.tools ?? []), ...requested])]
+  } else if (intent.kind === 'set-chat-tools') {
+    names = intent.tools
+  } else if (intent.kind === 'remove-from-chat') {
+    if (intent.removeRegistration) return fail('Manage registrations separately to preserve other turns.')
+    names = target?.tools?.filter(name => name !== intent.toolName)
   }
+  const offered = names?.filter(name => !target?.tools?.includes(name)) ?? []
+  if (register || offered.length) {
+    const specs = [...additions.map(id => standardCatalog.tools[id]),
+      ...analysis.registrations.tools.filter(t => offered.includes(t.name))]
+    const base = snapshot.capabilities.length ? snapshot.capabilities : snapshot.defaultCapabilities
+    const required = [...(target ? ['llm.chat'] : []), 'tools', ...specs.map(t => t.capability)]
+    if (snapshot.catalogCapabilities?.length && required.some(c => !base.includes(c) && !snapshot.catalogCapabilities?.includes(c))) {
+      return fail('A required capability is unavailable on this runtime.')
+    }
+    proposal.addCapabilities = [...new Set(required.filter(c => !base.includes(c)))]
+    if (snapshot.skills.length) {
+      proposal.addSkills = [...new Set([...offered, ...specs.map(t => t.name)].filter(name => !snapshot.skills.includes(name)))]
+    } else {
+      proposal.notes.push('Empty skills inherits deployment policy. Check access before running live.')
+    }
+    if (snapshot.rawDirty) proposal.manualYamlPatch = formatManualYamlPatch(proposal.addCapabilities, proposal.addSkills)
+  }
+  if (!target) return register ? finish() : fail('No recognized call selected.')
 
-  if (intent.kind === 'add-preset') {
-    const presetTools = standardCatalog.presets[intent.preset as keyof typeof standardCatalog.presets] as ToolId[] | undefined
-    if (!presetTools) return { ok: false, reason: `Unknown preset: ${intent.preset}` }
-    const opts: Record<string, unknown> = {}
-    if (intent.only && intent.only.length > 0) opts.only = intent.only
-    if (intent.exclude && intent.exclude.length > 0) opts.exclude = intent.exclude
-    const effectiveIds = expandRegistrationIds(`preset.${intent.preset}`, opts) ?? []
-    if (effectiveIds.length === 0) return { ok: false, reason: 'Selected preset has no tools.' }
-
-    let nextEntry = editRegistration(entrySrc, undefined, registration(`preset.${intent.preset}`, opts))
-    if (analysis.chatCall && analysis.loopsBinding) {
-      const updated = findChatLoopInEntry(nextEntry, analysis.loopsBinding)
-      if (updated.chatCall && !updated.chatCall.dynamicFields.includes('tools')) {
-        const addedNames = effectiveIds.map((id) => standardCatalog.tools[id].name)
-        const nextTools = [...new Set([...(updated.chatCall.tools ?? []), ...addedNames])]
-        const optsText = formatChatOptions({
-          tools: nextTools,
-          maxToolRounds: updated.chatCall.maxToolRounds,
-          maxToolCalls: updated.chatCall.maxToolCalls,
-        })
-        nextEntry =
-          nextEntry.slice(0, updated.chatCall.from) +
-          `${analysis.loopsBinding}.chat(${optsText})` +
-          nextEntry.slice(updated.chatCall.to)
+  const file = target.file
+  const src = snapshot.files[file]
+  const missing: string[] = []
+  const patch = (key: OptionKey, value: string) => {
+    const existing = target.values[key]
+    if (existing) update(file, existing.from, existing.to, value)
+    else missing.push(key + ': ' + value)
+  }
+  if (intent.kind === 'set-limits') {
+    for (const key of ['maxToolRounds', 'maxToolCalls'] as const) {
+      const n = intent[key]
+      if (n === undefined) continue
+      if (target.dynamicFields.includes(key)) return fail('This limit comes from code.')
+      const { min, max } = standardLoopsDescriptor.bounds[key]
+      if (!Number.isInteger(n) || n < min || n > max) return fail(key + ' must be an integer between ' + min + ' and ' + max + '.')
+      patch(key, String(n))
+    }
+  }
+  if (names) {
+    if (target.dynamicFields.includes('tools')) return fail('This tool selection comes from code.')
+    if (names.some(n => !n || n !== n.trim()) || names.length !== new Set(names).size) return fail('Invalid or duplicate tool names.')
+    const list = target.values.tools
+    const literal = (items: string[]) => items.map(n => JSON.stringify(n)).join(', ')
+    if (list && target.tools?.every((name, i) => names[i] === name)) {
+      // Append after the last literal, leaving trailing commas and comments alone.
+      const extra = names.slice(target.tools.length)
+      if (extra.length) {
+        const last = target.toolsTokens?.[(target.tools.length - 1) * 2]
+        const at = last?.to ?? list.from + 1
+        update(file, at, at, (last ? ', ' : '') + literal(extra))
       }
-    }
-
-    const baseCaps = snapshot.capabilities.length > 0 ? snapshot.capabilities : snapshot.defaultCapabilities
-    const neededCaps = ['tools', ...effectiveIds.map((id) => standardCatalog.tools[id].capability)]
-    const addCaps = neededCaps.filter((c, i, arr) => arr.indexOf(c) === i && !baseCaps.includes(c))
-    const neededSkills = effectiveIds.map((id) => standardCatalog.tools[id].name)
-    const addSkills = snapshot.skills.length > 0 ? neededSkills.filter((s) => !snapshot.skills.includes(s)) : []
-    return planSingleFileTransform(
-      snapshot,
-      nextEntry,
-      {
-        addCapabilities: addCaps,
-        addSkills,
-        notes: [],
-        manualYamlPatch: snapshot.rawDirty ? formatManualYamlPatch(addCaps, addSkills) : undefined,
-      },
-      ['compose.plan.addPreset'],
-    )
-  }
-
-  if (intent.kind === 'set-chat-tools' || intent.kind === 'remove-from-chat' || intent.kind === 'set-limits') {
-    if (!analysis.chatCall || !analysis.loopsBinding) {
-      return { ok: false, reason: 'No simple loops.chat() call found in entry.' }
-    }
-    let nextEntry = entrySrc
-    if (intent.kind === 'remove-from-chat' && intent.removeRegistration) {
-      const match = analysis.registrations.registrations.find(
-        (r) =>
-          r.file === snapshot.entry &&
-          !r.reg.dynamicOptions &&
-          (standardCatalog.tools[r.reg.id as ToolId]?.name === intent.toolName),
-      )
-      if (match) {
-        nextEntry = editRegistration(nextEntry, match.reg, '')
+    } else if (list && target.tools && target.toolsTokens &&
+        JSON.stringify(target.tools.filter(name => names.includes(name))) === JSON.stringify(names)) {
+      // Remove only the literal and following comma. Previous commas stay
+      // valid as trailing commas and adjacent comments are never consumed.
+      for (const [i, token] of target.toolsTokens.entries()) {
+        if (!names.includes(target.tools[Math.floor(i / 2)])) update(file, token.from, token.to, '')
       }
+    } else {
+      if (list && /\/[/*]/.test(text(src, list))) return fail('Edit the commented tool list in code.')
+      patch('tools', '[' + literal(names) + ']')
     }
-    const updated = findChatLoopInEntry(nextEntry, analysis.loopsBinding)
-    if (!updated.chatCall) return { ok: false, reason: 'loops.chat() call changed unexpectedly.' }
-    if (intent.kind === 'set-limits' && updated.chatCall.dynamicFields.some((f) => f === 'maxToolRounds' || f === 'maxToolCalls')) {
-      return { ok: false, reason: 'Round or call limit comes from code.' }
-    }
-    const nextTools =
-      intent.kind === 'set-chat-tools'
-        ? intent.tools
-        : intent.kind === 'remove-from-chat'
-          ? (updated.chatCall.tools ?? []).filter((t) => t !== intent.toolName)
-          : updated.chatCall.tools
-    const rounds =
-      intent.kind === 'set-limits'
-        ? intent.maxToolRounds
-        : updated.chatCall.maxToolRounds
-    const calls =
-      intent.kind === 'set-limits'
-        ? intent.maxToolCalls
-        : updated.chatCall.maxToolCalls
-    if (rounds !== undefined && (!Number.isInteger(rounds) || rounds < standardLoopsDescriptor.bounds.maxToolRounds.min || rounds > standardLoopsDescriptor.bounds.maxToolRounds.max)) {
-      return { ok: false, reason: 'maxToolRounds must be an integer between 1 and 8.' }
-    }
-    if (calls !== undefined && (!Number.isInteger(calls) || calls < standardLoopsDescriptor.bounds.maxToolCalls.min || calls > standardLoopsDescriptor.bounds.maxToolCalls.max)) {
-      return { ok: false, reason: 'maxToolCalls must be an integer between 1 and 32.' }
-    }
-    const optsText = formatChatOptions({
-      tools: nextTools,
-      maxToolRounds: rounds,
-      maxToolCalls: calls,
-    })
-    nextEntry =
-      nextEntry.slice(0, updated.chatCall.from) +
-      `${analysis.loopsBinding}.chat(${optsText})` +
-      nextEntry.slice(updated.chatCall.to)
-
-    return planSingleFileTransform(
-      snapshot,
-      nextEntry,
-      { addCapabilities: [], addSkills: [], notes: [] },
-      ['compose.plan.updateChat'],
-    )
   }
-
-  return { ok: false, reason: 'Unsupported edit intent.' }
+  if (missing.length) {
+    const values = missing.join(', ')
+    if (target.argFrom === undefined) {
+      update(file, target.optionsAt, target.optionsAt, target.optionsPrefix + '{ ' + values + ' }')
+    } else {
+      const at = target.argFrom + 1
+      const spacing = /\s/.test(src[at]) ? '' : ' '
+      update(file, at, at, ' ' + values + (target.optionsNonempty ? ',' : '') + spacing)
+    }
+  }
+  return finish()
 }
 
 export function applyCompositionEdit(
@@ -758,7 +812,7 @@ export function applyCompositionEdit(
     if (cur.slice(edit.from, edit.to) !== edit.expectedOld) {
       return { ok: false, reason: 'stale' }
     }
-    inverseFiles[edit.file] = cur
+    inverseFiles[edit.file] ??= cur
     nextFiles[edit.file] = cur.slice(0, edit.from) + edit.insert + cur.slice(edit.to)
   }
 

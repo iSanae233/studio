@@ -20,6 +20,7 @@ export type ProjectTabInput =
   | { kind: 'package-file'; pkg: string; file: string }
 
 export interface ScenarioDraft {
+  generatedFromCommand?: boolean
   id: string
   name: string
   yaml: string

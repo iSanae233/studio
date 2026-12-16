@@ -1,5 +1,9 @@
-import { parse } from 'yaml'
+import { parse, stringify } from 'yaml'
 import type { LoopTestRequest, State } from '@/api/types'
+
+export function commandScenarioYaml(command: string, reply: string): string {
+  return stringify({ messages: [{ text: command }], expect: [reply] })
+}
 
 export interface DraftTestInput {
   agent: string

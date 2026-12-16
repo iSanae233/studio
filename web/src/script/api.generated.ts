@@ -29,7 +29,7 @@ export interface GeneratedInterfaceField {
 export const AF_DTS_METADATA = {
   "source": "api/ts/af.d.ts",
   "revision": "bf9c15a024a6",
-  "sha256": "6d0834c461abdad2722ae5b4e3d02ecd62fcb73ed5eba3b8f016c77cec4d4e74"
+  "sha256": "98dee237d5b3b3e99a40a2b0aeaa7b9227350b1c6f5ea5d55cda1cef26523ce0"
 } as const
 
 export const GENERATED_API: Record<string, GeneratedApiEntry> = {
@@ -1314,6 +1314,22 @@ export const GENERATED_API: Record<string, GeneratedApiEntry> = {
       "context": "top-level",
       "yields": "Pure in-VM registration",
       "failure": "Throws `TypeError` on invalid spec shape"
+    }
+  },
+  "tool.set": {
+    "path": "tool.set",
+    "kind": "function",
+    "signature": "tool.set(items: readonly (StandardToolName | StandardToolGroup | ToolDefSpec)[]): readonly string[]",
+    "overloads": [
+      "tool.set(items: readonly (StandardToolName | StandardToolGroup | ToolDefSpec)[]): readonly string[]"
+    ],
+    "returnType": "readonly string[]",
+    "doc": "Register standard tools, groups, presets and static definitions together. Returns frozen model-facing names for a loop's tools option. Visibility and capabilities are still checked at run time. Use tool.builtin for options.",
+    "effects": {
+      "context": "top-level",
+      "yields": "Pure in-VM registration",
+      "failure": "Throws before registration on invalid entries or duplicate static names",
+      "example": "const lookup = tool.set([\"files.list\", tool.builtin(\"files.read\", { fixed: { workspace: \"docs\" } })])"
     }
   },
   "tool.use": {
@@ -4093,7 +4109,7 @@ export const GENERATED_INTERFACES: Record<string, readonly GeneratedInterfaceFie
     },
     {
       "name": "tool",
-      "type": "{ /** * Register standard tools by name, group or preset. Requires a runtime with the standard tools library. * @context top-level * @example tool.use(\"files\", { only: [\"read\", \"grep\"] }) */ use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void; /** * Return a fresh editable definition without registering it. * @example tool.def(tool.builtin(\"files.read\")) */ builtin(name: StandardToolName, options?: Omit<StandardToolOptions, \"only\" | \"exclude\">): StandardToolDefinition; /** * Declares a model-visible script tool at chunk top level before `loop()`. * Pass a static `ToolDefSpec` or a `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()`. * @context top-level * @yields Pure in-VM registration * @failure Throws `TypeError` on invalid spec shape */ def(spec: ToolDefSpec): void; def(factory: ToolDefFactory): void; }",
+      "type": "{ /** * Register standard tools by name, group or preset. Requires a runtime with the standard tools library. * @context top-level * @example tool.use(\"files\", { only: [\"read\", \"grep\"] }) */ use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void; /** * Register standard tools, groups, presets and static definitions together. * Returns frozen model-facing names for a loop's tools option. Visibility and * capabilities are still checked at run time. Use tool.builtin for options. * @context top-level * @yields Pure in-VM registration * @failure Throws before registration on invalid entries or duplicate static names * @example const lookup = tool.set([\"files.list\", tool.builtin(\"files.read\", { fixed: { workspace: \"docs\" } })]) */ set(items: readonly (StandardToolName | StandardToolGroup | ToolDefSpec)[]): readonly string[]; /** * Return a fresh editable definition without registering it. * @example tool.def(tool.builtin(\"files.read\")) */ builtin(name: StandardToolName, options?: Omit<StandardToolOptions, \"only\" | \"exclude\">): StandardToolDefinition; /** * Declares a model-visible script tool at chunk top level before `loop()`. * Pass a static `ToolDefSpec` or a `ToolDefFactory` `(info: AgentInfo) => ToolDefSpec | ToolDefSpec[] | null | undefined` evaluated per turn inside `tools.list()`. * @context top-level * @yields Pure in-VM registration * @failure Throws `TypeError` on invalid spec shape */ def(spec: ToolDefSpec): void; def(factory: ToolDefFactory): void; }",
       "optional": false
     },
     {

@@ -4,9 +4,11 @@ import { errorMessage } from '@/api/client'
 import type { State } from '@/api/types'
 import { t } from '@/i18n'
 import { defaultEchoScenarioYaml, defaultScenarioForSource } from '@/script/starters'
+import { findLoopCommands } from '@/script/composition'
 import { lf } from '../builder/model'
 import {
   buildDraftLoopTestRequest,
+  commandScenarioYaml,
   computeDraftDigest,
   supportsDraftLoopTest,
 } from '../playground/draftTest'
@@ -18,7 +20,9 @@ import {
   type ScenarioDraft,
 } from './model'
 
-const DEFAULT_SCENARIO_ID = 'echo'
+export function commandScenarioId(command: string): string {
+  return `command-${command.slice(1)}`
+}
 
 export function useProjectsWorkspace({
   client,
@@ -64,11 +68,28 @@ export function useProjectsWorkspace({
 
   const getScenarios = useCallback(
     (agent: string): ScenarioDraft[] => {
-      const list = scenariosByAgent[agent]
-      if (list && list.length > 0) return list
-      return [defaultScenarioForAgent(agent)]
+      const defaults = [defaultScenarioForAgent(agent)]
+      const draft = drafts[agentDraftKey(agent, false)]
+      const files = draft && (draft.loopFiles ?? { [draft.loopEntry]: draft.loop })
+      if (files && draft && Object.values(files).some((source) => source.includes('onText'))) {
+        const commands = findLoopCommands(files, draft.loopEntry)
+        for (const { command, reply } of commands) {
+          const id = commandScenarioId(command)
+          if (defaults.some((scenario) => scenario.id === id)) continue
+          defaults.push({ id, name: `${id}.yaml`, yaml: commandScenarioYaml(command, reply), generatedFromCommand: true })
+        }
+      }
+      const edited = scenariosByAgent[agent] ?? []
+      const combined = new Map(defaults.map((scenario) => [scenario.id, scenario]))
+      for (const scenario of edited) {
+        // Running a generated scenario records its status. Only a manual YAML
+        // edit should detach the expected reply from its source command.
+        if (scenario.generatedFromCommand && combined.get(scenario.id)?.yaml !== scenario.yaml) continue
+        combined.set(scenario.id, scenario)
+      }
+      return [...combined.values()]
     },
-    [defaultScenarioForAgent, scenariosByAgent],
+    [defaultScenarioForAgent, drafts, scenariosByAgent],
   )
 
   const getActiveScenario = useCallback(
@@ -86,7 +107,7 @@ export function useProjectsWorkspace({
 
   const upsertScenario = useCallback((agent: string, scenario: ScenarioDraft) => {
     setScenariosByAgent((prev) => {
-      const cur = prev[agent]?.length ? prev[agent] : [defaultScenarioForAgent(agent)]
+      const cur = prev[agent] ?? []
       const idx = cur.findIndex((s) => s.id === scenario.id)
       const next = idx >= 0 ? cur.map((s, i) => (i === idx ? scenario : s)) : [...cur, scenario]
       return { ...prev, [agent]: next }
@@ -109,16 +130,14 @@ export function useProjectsWorkspace({
   )
 
   const updateScenarioYaml = useCallback((agent: string, scenarioId: string, yaml: string) => {
+    const seed = getScenarios(agent).find((sc) => sc.id === scenarioId)
+    if (!seed || seed.yaml === yaml) return
     setScenariosByAgent((prev) => {
-      const cur = prev[agent]?.length
-        ? prev[agent]
-        : [{ id: DEFAULT_SCENARIO_ID, name: `${DEFAULT_SCENARIO_ID}.yaml`, yaml: defaultEchoScenarioYaml() }]
-      return {
-        ...prev,
-        [agent]: cur.map((s) => (s.id === scenarioId ? { ...s, yaml } : s)),
-      }
+      const cur = new Map((prev[agent] ?? []).map((sc) => [sc.id, sc]))
+      cur.set(scenarioId, { ...seed, yaml, generatedFromCommand: false, lastStatus: undefined })
+      return { ...prev, [agent]: [...cur.values()] }
     })
-  }, [])
+  }, [getScenarios])
 
   const dirtyPackages = Object.values(pkgDrafts)
     .filter((p) => p.dirty)
@@ -193,8 +212,9 @@ export function useProjectsWorkspace({
       const seq = ++runSeqRef.current
       setTestingAgent(agent)
       setScenariosByAgent((prev) => {
-        const cur = prev[agent]?.length ? prev[agent] : [sc]
-        return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: 'running' } : item)) }
+        const cur = new Map((prev[agent] ?? []).map((item) => [item.id, item]))
+        cur.set(sc.id, { ...sc, lastStatus: 'running' })
+        return { ...prev, [agent]: [...cur.values()] }
       })
       try {
         const result = await client.runLoopTest(built.request)

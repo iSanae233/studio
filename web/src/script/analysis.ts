@@ -1726,6 +1726,7 @@ class Analyzer {
   /** Second pass: validate prelude calls, capabilities, yields, return-from-loop, and globals. */
   analyzeRefs() {
     const toks = this.tokens
+    let toolSites: ReturnType<typeof registrations> | undefined
     const funcDepthStack: number[] = []
     let inLoopBody = false
     const braceInLoop: boolean[] = []
@@ -1849,11 +1850,33 @@ class Analyzer {
 
       if (isGlobalName(rootName)) {
         this.checkPreludeChain(parts, funcDepth, isCall)
+        if (isCall && parts.length === 2 && rootName === 'tool' && parts[1].lit === 'set') {
+          toolSites ??= registrations(this.model.source)
+          const end = this.findMatchingParen(callCheckIdx)
+          const seen = new Set<string>()
+          for (let k = callCheckIdx + 1; k < end; k++) {
+            const tok = toks[k]
+            if (tok.kind !== 'string') continue
+            const at = this.model.text.toUtf16(tok.start)
+            // Nested tool.builtin calls are checked separately below.
+            const item = toolSites.find((r) => r.kind === 'set' && r.from === at)
+            if (!item?.id) continue
+            for (const id of expandRegistrationIds(item.id, item.options) ?? []) {
+              const cap = standardCatalog.tools[id].capability
+              if (cap === 'tools' || seen.has(cap) || !this.missingCapability(cap)) continue
+              seen.add(cap)
+              this.diag(tok, SeverityWarning, 'capability.missing',
+                i18n('script.diag.capabilityMissing', { path: item.id, capability: quote(cap) }), cap)
+            }
+          }
+        }
         if (isCall && parts.length === 2 && rootName === 'tool' && ['use', 'builtin'].includes(parts[1].lit)) {
           const arg = toks[callCheckIdx + 1]
           const name = arg?.kind === 'string' && /^["'][a-z_.]+["']$/.test(arg.lit) ? arg.lit.slice(1, -1) : ''
           if (name) {
-            const matchingReg = registrations(this.model.source).find((r) => r.id === name && r.from <= arg.start && r.to >= arg.end)
+            toolSites ??= registrations(this.model.source)
+            const at = this.model.text.toUtf16(arg.start)
+            const matchingReg = toolSites.find((r) => r.id === name && r.from <= at && r.to > at)
             const expanded = matchingReg ? expandRegistrationIds(matchingReg.id, matchingReg.options) : null
             const entries = expanded
               ? expanded.map((id) => standardCatalog.tools[id])

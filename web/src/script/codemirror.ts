@@ -314,15 +314,17 @@ export function scriptSources(ctx: AnalysisContext): ScriptSources {
       const model = analysisOf(context.state).model
       const prefix = model.source.slice(0, context.pos)
       const call = /\btool\.(use|builtin)\s*\(\s*["']([\w.]*)$/.exec(prefix)
-      if (call && !inCommentOrString(model, model.text.fromUtf16(call.index))) {
+      const set = /\btool\.(set)\s*\(\s*\[\s*(?:["'][\w.]+["']\s*,\s*)*["']([\w.]*)$/.exec(prefix)
+      const registration = call ?? set
+      if (registration && !inCommentOrString(model, model.text.fromUtf16(registration.index))) {
         const ids = Object.keys(standardCatalog.tools)
-        if (call[1] === 'use') {
+        if (registration[1] !== 'builtin') {
           ids.push(...new Set(Object.values(standardCatalog.tools).map(t => t.group)))
           ids.push(...Object.keys(standardCatalog.presets).map(id => 'preset.' + id))
         }
         return {
-          from: context.pos - call[2].length,
-          options: ids.filter(id => id.startsWith(call[2])).map(label => ({ label, type: 'constant' })),
+          from: context.pos - registration[2].length,
+          options: ids.filter(id => id.startsWith(registration[2])).map(label => ({ label, type: 'constant' })),
         }
       }
       const found = completionsIn(model, context.pos)

@@ -5,6 +5,7 @@ import { useClient } from '@/state/session'
 import { t } from '@/i18n'
 import { declaredStandardNames, configure, detached, editRegistration, groups, ids, mockToolRequest, presets, registration, registrations, type ToolId } from '@/script/standardTools'
 import { standardCatalog, standardToolsDigest } from '@/script/standardTools.generated'
+import type { CompositionIntent } from '@/script/composition'
 
 const label = (key: string) => t('projects.standard.' + key)
 const inputClass = 'w-full rounded-ctl border border-line bg-bg p-2 font-mono text-xs'
@@ -17,8 +18,8 @@ interface Props {
   files: Record<string, string>
   capabilities: readonly string[] | null
   onClose(): void
-  onEdit(source: string, file?: { path: string; code: string }): void
-  onSelectForCompose?(selection: { kind: 'tool'; id: ToolId; options: Record<string, unknown> } | { kind: 'preset'; preset: string; only?: ToolId[]; exclude?: ToolId[] }): void
+  onEdit?(source: string, file?: { path: string; code: string }): void
+  onSelectForCompose?(selection: Extract<CompositionIntent, { kind: 'add-tool' | 'add-tools' | 'add-preset' }>): void
 }
 
 export function StandardToolsDialog(props: Props) {
@@ -42,7 +43,8 @@ export function StandardToolsDialog(props: Props) {
   const spec = standardCatalog.tools[id]
   const raw = edits[id] ?? JSON.stringify(old?.options ?? {}, null, 2)
   const target = 'tools/' + spec.name + '.ts'
-  const blocked = !compatible || (!old && registered.has(spec.name)) || existing.filter(entry => entry.id === id).length > 1 || (!!old && !old.options && !old.detached)
+  const blocked = !compatible || old?.kind === 'set' || old?.kind === 'custom' || (!old && registered.has(spec.name)) ||
+    existing.filter(entry => entry.id === id).length > 1 || (!!old && !old.options && !old.detached)
   const missing = [...new Set(['tools', spec.capability])].filter(cap => capabilities && !capabilities.includes(cap))
   let options: Record<string, unknown> = {}
   let params: unknown
@@ -59,7 +61,7 @@ export function StandardToolsDialog(props: Props) {
       const settings = JSON.parse(edits[key] ?? '{}')
       if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return null
       const spec = configure(key, settings)
-      return { text: registration(key, settings), schema: JSON.stringify({name:spec.name, description:spec.description, parameters:spec.params}) }
+      return { id: key, options: settings, text: registration(key, settings), schema: JSON.stringify({name:spec.name, description:spec.description, parameters:spec.params}) }
     } catch { return null }
   })
   const tokens = Math.ceil(JSON.stringify({ name: spec.name, description: options?.description ?? spec.description, parameters: params }).length / 4)
@@ -85,7 +87,7 @@ export function StandardToolsDialog(props: Props) {
       setTesting(false)
     }
   }
-  const insert = (text: string) => onEdit(editRegistration(source, old, text))
+  const insert = (text: string) => onEdit?.(editRegistration(source, old, text))
   return (
     <Modal open title={label('title')} subtitle={label('hint')} width={980} onClose={onClose}>
       {!compatible && <p className="mb-3 text-xs text-warning">{label('mismatch')}</p>}
@@ -112,7 +114,15 @@ export function StandardToolsDialog(props: Props) {
           {batch.length > 0 && <div className="mt-2 space-y-1 border-t border-line pt-2">
             <p>~{Math.ceil(batch.reduce((sum, b) => sum + (b?.schema.length ?? 0), 0) / 4)} {label('tokens')}</p>
             <Button size="sm" disabled={!compatible || batch.some(b => !b)}
-              onClick={() => onEdit(editRegistration(source, undefined, batch.map(b => b?.text).join('\n')))}>
+              onClick={() => {
+                const ready = batch.filter((tool) => tool !== null)
+                if (ready.length !== batch.length) return
+                if (props.onSelectForCompose) {
+                  props.onSelectForCompose({ kind: 'add-tools', tools: ready.map(({ id, options }) => ({ id, options })) })
+                } else {
+                  onEdit?.(editRegistration(source, undefined, ready.map((tool) => tool.text).join('\n')))
+                }
+              }}>
               {label('batch')} ({batch.length})
             </Button>
           </div>}
@@ -168,19 +178,21 @@ export function StandardToolsDialog(props: Props) {
                 variant="primary"
                 disabled={blocked || !!problem}
                 onClick={() => {
-                  if (props.onSelectForCompose && !old) {
-                    props.onSelectForCompose({ kind: 'tool', id, options })
+                  if (props.onSelectForCompose) {
+                    props.onSelectForCompose({ kind: 'add-tool', id, options })
                     return
                   }
                   insert(short)
                 }}
               >
-                {props.onSelectForCompose && !old ? t('projects.compose.reviewChanges') : label(old ? 'update' : 'add')}
+                {props.onSelectForCompose ? t('projects.compose.reviewChanges') : label(old ? 'update' : 'add')}
               </Button>
-              <Button size="sm" disabled={blocked || !!problem} onClick={() => insert(definition)}>{label('detach')}</Button>
-              <Button size="sm" disabled={blocked || !!problem || target in files} onClick={() => onEdit(old ? editRegistration(source, old, '') : source, { path: target, code: '// af-prelude-version: 2\n' + definition + '\n' })}>{label('file')}</Button>
+              {onEdit && <>
+                <Button size="sm" disabled={blocked || !!problem} onClick={() => insert(definition)}>{label('detach')}</Button>
+                <Button size="sm" disabled={blocked || !!problem || target in files} onClick={() => onEdit(old ? editRegistration(source, old, '') : source, { path: target, code: '// af-prelude-version: 2\n' + definition + '\n' })}>{label('file')}</Button>
+              </>}
             </>}
-            {old && (['reset', 'remove'] as const).map(action => <Button key={action} size="sm" disabled={blocked} onClick={() => {
+            {onEdit && old && (['reset', 'remove'] as const).map(action => <Button key={action} size="sm" disabled={blocked} onClick={() => {
               if (review === action) insert(action === 'reset' ? registration(id) : '')
               else { setTab('compare'); setReview(action) }
             }}>{label(review === action ? (action === 'reset' ? 'confirmReset' : 'confirmRemove') : action)}</Button>)}
@@ -202,11 +214,11 @@ export function StandardToolsDialog(props: Props) {
                         onClick={() => {
                           const exc = presetExcludes[key] ?? []
                           if (props.onSelectForCompose) {
-                            props.onSelectForCompose({ kind: 'preset', preset: key, exclude: exc.length ? exc : undefined })
+                            props.onSelectForCompose({ kind: 'add-preset', preset: key, exclude: exc.length ? exc : undefined })
                             return
                           }
                           const opts = exc.length ? `, ${JSON.stringify({ exclude: exc })}` : ''
-                          onEdit(editRegistration(source, undefined, `tool.use("preset.${key}"${opts});`))
+                          onEdit?.(editRegistration(source, undefined, `tool.use("preset.${key}"${opts});`))
                         }}
                       >
                         + {key}

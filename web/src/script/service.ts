@@ -94,10 +94,17 @@ const STANDARD_LOOPS_ENTRIES: Record<string, ApiEntry> = {
   turn: {
     path: 'loops.turn',
     kind: 'function',
-    signature: '(input: string, options?: LoopOptions) => TurnResult',
-    summary: 'Runs one stateless model/tool turn for the given user input.',
+    signature: '(input: string | readonly ChatMessage[], options?: LoopOptions) => TurnResult',
+    summary: 'Runs a bounded model turn. Text uses the effective agent instructions. An explicit transcript supplies its own context. The caller handles delivery.',
     capability: 'llm.chat',
     insert: 'turn($1)',
+  },
+  onText: {
+    path: 'loops.onText',
+    kind: 'function',
+    signature: '(handler: (message: UserTextMessage) => string | TurnResult) => void',
+    summary: 'Waits for user text and delivers the text or turn result returned by the handler.',
+    insert: 'onText(message => {\n  $1\n  return loops.turn(message.text);\n})',
   },
 }
 
@@ -168,7 +175,14 @@ export function complete(m: Model | null | undefined, line: number, col: number)
   if (path !== '') {
     const loopsBindings = loopsBindingNames(m)
     if (loopsBindings.has(path)) {
-      for (const e of Object.values(STANDARD_LOOPS_ENTRIES)) add(completionFromEntry(e))
+      for (const e of Object.values(STANDARD_LOOPS_ENTRIES)) {
+        const item = completionFromEntry(e)
+        if (e.path === 'loops.onText') {
+          const param = path === 'message' ? 'msg' : 'message'
+          item.insert = `onText(${param} => {\n  $1\n  return ${path}.turn(${param}.text);\n})`
+        }
+        add(item)
+      }
       return items.sort(byLabel)
     }
     for (const e of children(path)) add(completionFromEntry(e))

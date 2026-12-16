@@ -810,6 +810,20 @@ const read = tool.builtin("files.read", { fixed: { workspace: "app" } });
 tool.def({ ...read, description: "Read an app source file." });
 ```
 
+### `tool.set`
+
+- **Signature** — `tool.set(items: readonly (StandardToolName | StandardToolGroup | ToolDefSpec)[]): readonly string[]`
+- **Execution** — Registration in the VM at chunk top level.
+
+Register tools together and reuse the returned model names in different turns. Items can be standard IDs, groups, presets or static tool definitions. Build configured definitions with `tool.builtin`. Invalid entries and duplicate static names fail before any member is registered. The host still checks tool visibility, capabilities and policy.
+
+```ts
+const readTools = tool.set([
+  "files.list",
+  tool.builtin("files.read", { fixed: { workspace: "docs" } }),
+]);
+```
+
 ### `tools.list`
 
 - **Signature**: `tools.list(): ToolSpec[]` — [ToolSpec](types-reference.md#toolspec)

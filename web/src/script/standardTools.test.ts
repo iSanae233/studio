@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { parse } from 'yaml'
 import { EditorState } from '@codemirror/state'
 import { scriptSources } from './codemirror'
-import { declaredStandardNames, configure, detached, editRegistration, ids, mockToolRequest, registration, registrations } from './standardTools'
+import { declaredStandardNames, configure, detached, editRegistration, ids, mockToolRequest, registration, registrations, resolveStandardRegistrations } from './standardTools'
 import { standardCatalog } from './standardTools.generated'
 import { analyzeSource } from './analysis'
 
@@ -59,6 +59,8 @@ describe('standard tools', () => {
     expect(diagnostics.map(d => d.capability)).toEqual(['files'])
     const groupNarrowed = '// af-prelude-version: 2\ntool.use("files", { only: ["read"] });'
     expect(analyzeSource(groupNarrowed, { preludeVersion: 2, capabilities: ['tools'], requireLoop: false }).diagnostics.map(d => d.capability)).toEqual(['files'])
+    const set = '// af-prelude-version: 2\n// 📖\nconst read = tool.set(["files.read", "files.list"]);'
+    expect(analyzeSource(set, { preludeVersion: 2, capabilities: ['tools'], requireLoop: false }).diagnostics.map(d => d.capability)).toEqual(['files'])
     const copy = analyzeSource('// af-prelude-version: 2\n' + detached('files.read'), {preludeVersion:2,capabilities:['tools','files'],requireLoop:false})
     expect(copy.diagnostics).toEqual([])
   })
@@ -68,7 +70,19 @@ describe('standard tools', () => {
     const sources = scriptSources({ preludeVersion: 2, capabilities: ['tools','files'], requireLoop: false })
     const list = sources.completions({state: EditorState.create({doc}),pos:doc.length,explicit:false} as never)
     expect(list?.options.map(o => o.label)).toContain('files.read')
+    const set = '// af-prelude-version: 2\nconst reader = tool.set(["files.read", "preset.re'
+    expect(sources.completions({state: EditorState.create({doc: set}),pos:set.length,explicit:false} as never)
+      ?.options.map(o => o.label)).toContain('preset.readonly')
     const {diagnostics} = analyzeSource(doc + 'ad");', {preludeVersion:2, capabilities:['tools','files'],requireLoop:false})
     expect(diagnostics).toEqual([])
+  })
+
+  it('inspects literal tool sets and custom definitions without treating them as editable registrations', () => {
+    const source = 'const reader = tool.set(["files.list", tool.builtin("files.read"), { name: "hours", handler() { return 9 } }])'
+    const result = resolveStandardRegistrations({ 'loop.ts': source }, 'loop.ts')
+    expect(result.declaredNames).toEqual(['files_list', 'files_read', 'hours'])
+    expect(declaredStandardNames(['export ' + source])).toEqual(result.declaredNames)
+    expect(result.tools.map((tool) => tool.registration.kind)).toEqual(['set', 'set'])
+    expect(resolveStandardRegistrations({ 'loop.ts': source + '\ntool.set(dynamic)' }, 'loop.ts').dynamicRegistrations).toHaveLength(1)
   })
 })
