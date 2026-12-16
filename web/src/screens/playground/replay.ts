@@ -293,7 +293,7 @@ export function findCandidateCallSites(files: Record<string, string>, op: string
   return out
 }
 
-export function exportTraceScenario(agent: string, messages: Message[], events: TraceEvent[]): ScenarioExportResult {
+export function exportTraceScenario(agent: string, messages: Message[], events: TraceEvent[], includeAgent = true): ScenarioExportResult {
   const target = agent.trim() || events.find((e) => e.agent)?.agent || 'assistant'
   let redactedCount = 0
   const redact = (s: string): string => {
@@ -421,7 +421,7 @@ export function exportTraceScenario(agent: string, messages: Message[], events: 
     '# Generated draft. Review mock outputs, redactions, and message matching before running.',
     ...(incomplete ? ['# NOTE: Marked incomplete — verify multi-call turns, repeated tools, or missing payloads.'] : []),
     ...(redactedCount > 0 ? [`# NOTE: Redacted ${redactedCount} secret-like value(s) from captured payloads.`] : []),
-    'agent: ' + yamlAgent(target),
+    ...(includeAgent ? ['agent: ' + yamlAgent(target)] : []),
     ...(missingInput ? ['# TODO: input was not captured. Replace the empty message.'] : []),
     'messages:',
   ]

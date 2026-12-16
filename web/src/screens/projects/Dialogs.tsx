@@ -163,7 +163,7 @@ export function ProjectSettingsDialog({
   )
 }
 
-export type NewResourceKind = 'agent' | 'spawn' | 'loop-file' | 'package' | 'package-file'
+export type NewResourceKind = 'loop-file' | 'package' | 'package-file'
 
 export function NewResourceDialog({
   open,
@@ -182,16 +182,8 @@ export function NewResourceDialog({
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  const titleKey =
-    kind === 'agent'
-      ? 'projects.newAgent'
-      : kind === 'spawn'
-        ? 'projects.newSpawn'
-        : kind === 'loop-file'
-          ? 'projects.addLoopFile'
-          : kind === 'package'
-            ? 'projects.newPackage'
-            : 'projects.addPackageFile'
+  const titleKey = kind === 'loop-file' ? 'projects.addLoopFile'
+    : kind === 'package' ? 'projects.newPackage' : 'projects.addPackageFile'
 
   const submit = async () => {
     const trimmed = val.trim()

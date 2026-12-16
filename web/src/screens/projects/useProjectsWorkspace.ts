@@ -13,6 +13,7 @@ import {
   supportsDraftLoopTest,
 } from '../playground/draftTest'
 import {
+  NEW_DRAFT,
   agentDraftKey,
   type AgentDraft,
   type DraftTestRun,
@@ -190,16 +191,17 @@ export function useProjectsWorkspace({
       })()
 
       const built = buildDraftLoopTestRequest({
-        agent: d.name,
-        spawn: d.spawn,
+        agent: d.form.name,
+        isNew: d.name === NEW_DRAFT,
+        spawn: d.form.spawn,
         yaml: sc.yaml,
         loop: d.loop,
         loopFiles: d.loopFiles ?? undefined,
         loopEntry: d.loopEntry,
         instructions: d.instructions,
         model: d.form.model,
-        savedInstructions: lf(d.detail?.instructions ?? ''),
-        savedModel: d.detail?.model ?? '',
+        savedInstructions: d.detail ? lf(d.detail.instructions) : undefined,
+        savedModel: d.detail?.model ?? d.detail?.agent?.model,
         dirtyPackages,
         hasUnsavedConfig: hasOtherConfigEdits,
       })
@@ -273,7 +275,27 @@ export function useProjectsWorkspace({
     [client, dirtyPackages, drafts, getActiveScenario, getScenarios, runtime],
   )
 
+  // Keep authored mock YAML and selection on first apply. Runs from the
+  // anonymous draft are not evidence about the installed definition.
+  function adoptScenarios(name: string) {
+    function move<T>(prev: Record<string, T>) {
+      const next = { ...prev }
+      if (prev[NEW_DRAFT]) next[name] = prev[NEW_DRAFT]
+      else delete next[name]
+      delete next[NEW_DRAFT]
+      return next
+    }
+    setScenariosByAgent(move)
+    setActiveScenarioByAgent(move)
+    setDraftRunsByAgent(prev => ({ ...prev, [NEW_DRAFT]: [], [name]: [] }))
+    setSelectedRunIdByAgent(prev => ({ ...prev, [NEW_DRAFT]: '', [name]: '' }))
+    runSeqRef.current++
+    setTestingAgent('')
+  }
+
   return {
+    clearNewDraft: () => adoptScenarios(NEW_DRAFT),
+    adoptScenarios,
     getScenarios,
     getActiveScenario,
     selectScenario,

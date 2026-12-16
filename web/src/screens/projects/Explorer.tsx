@@ -20,7 +20,7 @@ import type { AgentRow, ScriptPackage } from '@/api/types'
 import { Chip, IconButton, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { buildFileTree, type FileTreeNode } from '../builder/loopFiles'
-import { agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput, type ScenarioDraft } from './model'
+import { NEW_DRAFT, agentDraftKey, packageDraftKey, tabId, type AgentDraft, type PackageFileDraft, type ProjectTabInput, type ScenarioDraft } from './model'
 
 export function Explorer({
   agents,
@@ -44,7 +44,7 @@ export function Explorer({
   onNewPackage,
   onNewPackageFile,
   onChatAgent,
-  onOpenBuilder,
+  onFocusAgent,
   onDeleteAgent,
 }: {
   agents: AgentRow[]
@@ -68,7 +68,7 @@ export function Explorer({
   onNewPackage: () => void
   onNewPackageFile: (pkg: string) => void
   onChatAgent?: (name: string) => void
-  onOpenBuilder?: (name: string, spawn: boolean) => void
+  onFocusAgent?: (name: string, spawn: boolean) => void
   onDeleteAgent?: (name: string, spawn: boolean) => void
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -157,10 +157,11 @@ export function Explorer({
       )
     })
 
-  const renderMember = (row: AgentRow, spawn: boolean) => {
+  const renderMember = (row: Pick<AgentRow, 'name' | 'project' | 'sessions'>, spawn: boolean) => {
     const key = agentDraftKey(row.name, spawn)
     const open = isOpen(key, false)
     const draft = drafts[key]
+    const isNew = row.name === NEW_DRAFT
     const dirty = !!draft?.dirty
     const loopFiles = draft?.loopFiles
     const loopEntry = draft?.loopEntry || 'loop.ts'
@@ -181,7 +182,7 @@ export function Explorer({
           >
             {open ? <ChevronDown className="size-3 shrink-0 text-faint" /> : <ChevronRight className="size-3 shrink-0 text-faint" />}
             {spawn ? <Sparkles className="size-3.5 shrink-0 text-accent" /> : <Bot className="size-3.5 shrink-0 text-accent" />}
-            <span className="truncate">{row.name}</span>
+            <span className="truncate">{isNew ? draft?.form.name || t('projects.newDraft') : row.name}</span>
             {showProjectBadge && row.project && <Chip tone="neutral" className="max-w-[40%] shrink">{row.project}</Chip>}
             {row.sessions > 0 && (
               <span
@@ -192,7 +193,7 @@ export function Explorer({
             {dirty && <span className="size-1.5 shrink-0 rounded-full bg-accent" />}
           </button>
           <div className="flex shrink-0 items-center">
-            {!spawn && onChatAgent && (
+            {!isNew && !spawn && onChatAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
                   size="sm"
@@ -202,17 +203,17 @@ export function Explorer({
                 />
               </span>
             )}
-            {onOpenBuilder && (
+            {onFocusAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
                   size="sm"
                   icon={Pencil}
                   label={t('agents.editWhat', { name: row.name })}
-                  onClick={() => onOpenBuilder(row.name, spawn)}
+                  onClick={() => onFocusAgent(row.name, spawn)}
                 />
               </span>
             )}
-            {onDeleteAgent && (
+            {!isNew && onDeleteAgent && (
               <span className="hidden group-hover:inline-flex">
                 <IconButton
                   size="sm"
@@ -287,7 +288,7 @@ export function Explorer({
                 <span className="truncate font-mono">{t('projects.loopFile')}</span>
               </button>
             )}
-            {!spawn && getScenarios && (
+            {!draft?.form.spawn && !spawn && getScenarios && (
               <div className="mt-0.5">
                 <div className="flex h-6 items-center justify-between pl-7 pr-2 text-[10px] font-semibold uppercase tracking-wider text-faint">
                   <span>{t('projects.scenariosSection')}</span>
@@ -324,6 +325,10 @@ export function Explorer({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface/30 py-2">
+      {drafts[agentDraftKey(NEW_DRAFT, false)] && <div className="mb-2">
+        <div className="px-2.5 py-1 text-xs text-muted">{t('projects.newDraft')}</div>
+        {renderMember({ name: NEW_DRAFT, sessions: 0 }, false)}
+      </div>}
       {/* Agents */}
       <div className="mb-2">
         <div className="flex min-h-7 items-center justify-between px-2.5 text-[11px] font-semibold uppercase tracking-wider text-faint">

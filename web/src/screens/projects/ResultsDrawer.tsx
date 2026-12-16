@@ -13,7 +13,7 @@ import {
   type CandidateCallSite,
   type PlaygroundRun,
 } from '../playground/replay'
-import type { DraftTestRun } from './model'
+import { NEW_DRAFT, type DraftTestRun } from './model'
 
 export type DrawerTab = 'problems' | 'tests' | 'trace' | 'compare'
 
@@ -82,7 +82,7 @@ export function ResultsDrawer({
   onEditMock: (scenarioId: string) => void
   onJumpCallSite: (site: CandidateCallSite) => void
   onCreateRegressionScenario: (yaml: string) => void
-  onOpenPlayground: () => void
+  onOpenPlayground?: () => void
   onReturnFocus: () => void
 }) {
   const [traceFilter, setTraceFilter] = useState<TraceFilter>('All events')
@@ -264,7 +264,7 @@ export function ResultsDrawer({
                         size="sm"
                         icon={Sparkles}
                         onClick={() => {
-                          const exp = exportTraceScenario(selectedRun.agent, [], selectedRun.result!.events)
+                          const exp = exportTraceScenario(selectedRun.agent, [], selectedRun.result!.events, selectedRun.agent !== NEW_DRAFT)
                           setExportPreview({
                             yaml: exp.yaml,
                             redactedCount: exp.redactedCount,
@@ -392,7 +392,7 @@ export function ResultsDrawer({
                       <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
                       <span className="text-[11px] text-muted">{selectedRun.scenarioName}</span>
                     </div>
-                    <Button size="sm" onClick={onOpenPlayground}>
+                    <Button size="sm" disabled={!onOpenPlayground} onClick={onOpenPlayground}>
                       {t('projects.draftTest.openPlayground')}
                     </Button>
                   </div>
@@ -416,7 +416,7 @@ export function ResultsDrawer({
           {tab === 'compare' && (
             <div className="space-y-2">
               <div className="flex items-center justify-end">
-                <Button size="sm" onClick={onOpenPlayground}>
+                <Button size="sm" disabled={!onOpenPlayground} onClick={onOpenPlayground}>
                   {t('projects.draftTest.openPlayground')}
                 </Button>
               </div>

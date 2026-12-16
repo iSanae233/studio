@@ -1,4 +1,4 @@
-import type { AgentDetail, Catalog, LoopTestResult, Mtime } from '@/api/types'
+import type { AgentDetail, Catalog, Template, LoopTestResult, Mtime } from '@/api/types'
 import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
 import { buildYAML, initialForm, lf, type BuilderForm } from '../builder/model'
@@ -51,6 +51,9 @@ export interface AgentDraft {
   yaml: string
   rawDirty: boolean
   dirty: boolean
+  // Keep the new draft's chat composer through first apply, isolated from other agents.
+  runKey?: string
+  liveOnly?: boolean
   revision?: string
   mtime: number
 }
@@ -133,7 +136,7 @@ export function orderDirtyDrafts(agents: AgentDraft[], pkgFiles: PackageFileDraf
   for (const pf of pkgFiles) {
     if (pf.dirty) out.push({ kind: 'package-file', draft: pf })
   }
-  const dirtyAgents = agents.filter((a) => a.dirty)
+  const dirtyAgents = agents.filter(a => a.dirty || a.liveOnly)
   for (const a of dirtyAgents) {
     if (a.spawn) out.push({ kind: 'agent', draft: a })
   }
@@ -141,6 +144,27 @@ export function orderDirtyDrafts(agents: AgentDraft[], pkgFiles: PackageFileDraf
     if (!a.spawn) out.push({ kind: 'agent', draft: a })
   }
   return out
+}
+
+// Outside the legal agent name alphabet. This key stays stable while the
+// user types a name. Only form.name is sent when creating the definition.
+export const NEW_DRAFT = '$new'
+
+export function newAgentDraft(catalog: Catalog, template: Template | null, project: string, spawn: boolean): AgentDraft {
+  const form = initialForm(template?.name ?? '', null, template, catalog)
+  form.project = project
+  form.spawn = spawn
+  return {
+    name: NEW_DRAFT, spawn: false, detail: null, form, loop: lf(template?.loop),
+    loopFiles: null, loopEntry: 'loop.ts', instructions: lf(template?.instructions),
+    yaml: buildYAML(form, null), rawDirty: false, dirty: false, mtime: 0,
+  }
+}
+
+export function adoptTab(tab: ProjectTab, name: string, spawn: boolean): ProjectTab {
+  if (tab.kind === 'package-file' || tab.name !== NEW_DRAFT) return tab
+  const next = tab.kind === 'agent-scenario' ? { ...tab, name } : { ...tab, name, spawn }
+  return { ...next, id: tabId(next) }
 }
 
 export function draftFromDetail(detail: AgentDetail, catalog: Catalog): AgentDraft {

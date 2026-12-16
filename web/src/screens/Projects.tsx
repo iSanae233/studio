@@ -1,32 +1,33 @@
 // Projects Workbench: IDE-style explorer + multi-tab cross-resource editor
 // for managing multi-file loops, static agents, spawn profiles, and shared packages.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EditorView } from '@codemirror/view'
 import { startCompletion } from '@codemirror/autocomplete'
-import { BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, FolderKanban, Info, List, Play, Plus, RefreshCw, RotateCcw, Save, Search, Settings, Sparkles, Star } from 'lucide-react'
-import { errorMessage } from '@/api/client'
+import { ArrowLeft, PanelLeft, Trash2, BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, FolderKanban, Info, List, Play, Plus, RefreshCw, RotateCcw, Save, Search, Settings, Sparkles, Star } from 'lucide-react'
+import { ApiError, errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
-import { AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
+import { SplitButton, AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
 import { CodeEditor, applyEditorEdits } from '@/components/ui/CodeEditor'
 import { Split } from '@/components/ui/Split'
 import { t, useLang } from '@/i18n'
-import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useUnsavedGuard } from '@/lib/hooks'
+import { SKIP_GUARD, useAsync, useDebounced, useScreenActions, useStored, useUnsavedGuard } from '@/lib/hooks'
 import { isPathVisible } from '@/nav'
 import { analyze, scriptSupport, type ScriptDiagnostic, type ScriptOptions, type Severity } from '@/script'
 import { extractTopLevelSymbols } from '@/script/project'
 import { createSemanticProvider } from '@/script/semantic'
 import { declaredStandardNames } from '@/script/standardTools'
-import { defaultEchoStarter } from '@/script/starters'
 import { resetProjectsLayout, useEditorPrefs } from '@/state/editorPrefs'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast, toastError, useUI } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
+import { visibleTemplates } from './NewAgentDialog'
+import { AgentEditor } from './projects/AgentEditor'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
 import { RunPanel, type RunPanelHandle } from './builder/RunPanel'
 import { addBundleFile, convertSingleToBundle, deleteBundleFile, inferLoopEntry, relativeImportSnippet, starterModuleSource } from './builder/loopFiles'
-import { buildYAML, checkLabels, effectiveCapabilities, initialForm, loopHasToolDefs, loopStatus, type BuilderForm } from './builder/model'
+import { nameError, buildYAML, checkLabels, effectiveCapabilities, initialForm, loopHasToolDefs, loopStatus, type BuilderForm } from './builder/model'
 import { AgentsListView } from './projects/AgentsListView'
 import {
   NewProjectDialog,
@@ -57,6 +58,7 @@ import { TopologyView } from './projects/TopologyView'
 import { commandScenarioId, useProjectsWorkspace } from './projects/useProjectsWorkspace'
 import type { TopologyJumpTarget } from '@/lib/topology'
 import {
+  NEW_DRAFT, newAgentDraft, adoptTab,
   agentDraftKey,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
@@ -78,7 +80,15 @@ const SEVERITY_TONE: Record<Severity, Tone> = { error: 'danger', warning: 'warni
 const SEVERITY_ORDER: Record<Severity, number> = { error: 0, warning: 1, info: 2, hint: 3 }
 
 export default function Projects() {
-  const { project: paramProject = '' } = useParams()
+  const { project: paramProject = '', name: routeAgent } = useParams()
+  const location = useLocation()
+  const creating = location.pathname === '/new-agent'
+  const [focused, setFocused] = useState(creating || !!routeAgent)
+  const [sourceOpen, setSourceOpen] = useState(false)
+  const [persist, setPersist] = useStored('sandclave-studio:builder.persist', true)
+  const [conflictKey, setConflictKey] = useState('')
+  const [loadFailure, setLoadFailure] = useState('')
+  const [retry, setRetry] = useState(0)
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const client = useClient()
@@ -103,7 +113,7 @@ export default function Projects() {
   const plugins = useAsync((signal) => client.plugins(signal), [client])
   const { data: pluginsData, reload: reloadPlugins } = plugins
 
-  const wantAgent = searchParams.get('agent') ?? ''
+  const wantAgent = routeAgent || (creating ? NEW_DRAFT : searchParams.get('agent') ?? '')
   const wantSpawn = searchParams.get('spawn') === 'true'
   const wantOpen = searchParams.get('open') ?? 'loop'
   const wantFile = searchParams.get('file') ?? ''
@@ -120,7 +130,7 @@ export default function Projects() {
       setSelectedProject('__unassigned__')
       return
     }
-    if (!wantAgent) {
+    if (!wantAgent && !focused) {
       setSelectedProject('__all__')
     }
   }, [paramProject, wantAgent, wantUnassigned])
@@ -162,7 +172,7 @@ export default function Projects() {
   const [narrowViewport, setNarrowViewport] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 960 : false))
   const [newRes, setNewRes] = useState<{ open: boolean; kind: NewResourceKind; target?: string; spawn?: boolean }>({
     open: false,
-    kind: 'agent',
+    kind: 'loop-file',
   })
 
   useEffect(() => {
@@ -192,7 +202,7 @@ export default function Projects() {
   }, [])
 
   const dirtyCount = useMemo(() => {
-    const a = Object.values(drafts).filter((d) => d.dirty).length
+    const a = Object.values(drafts).filter(d => d.dirty || d.liveOnly).length
     const p = Object.values(pkgDrafts).filter((d) => d.dirty).length
     return a + p
   }, [drafts, pkgDrafts])
@@ -245,7 +255,8 @@ export default function Projects() {
   )
 
   const handleSelectTab = useCallback(
-    async (tab: ProjectTabInput, sourceList: PluginsList | undefined = pluginsData, createdFile = false) => {
+    async (tab: ProjectTabInput, options: { sourceList?: PluginsList; createdFile?: boolean; focus?: boolean } = {}) => {
+      const { sourceList = pluginsData, createdFile, focus } = options
       let resolved: ProjectTabInput = tab
       if (tab.kind === 'package-file') {
         const pkey = packageDraftKey(tab.pkg, tab.file)
@@ -264,10 +275,17 @@ export default function Projects() {
       } else {
         const d = await ensureAgentDraft(tab.name, !!tab.spawn)
         if (!d) return
-        if (!createdFile && tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
+        if (focus && tab.kind === 'agent-loop') resolved = { ...tab, file: d.loopEntry }
+        else if (!createdFile && tab.kind === 'agent-loop' && d.loopFiles && Object.keys(d.loopFiles).length > 0 && !(tab.file in d.loopFiles)) {
           const entry = inferLoopEntry(d.loopFiles, d.loopEntry)
           resolved = { ...tab, file: entry }
         }
+      }
+      if (focus && tab.kind !== 'package-file') {
+        setDock('')
+        setSourceOpen(false)
+        setFocused(true)
+        setRevealKey(agentDraftKey(tab.name, !!tab.spawn))
       }
       setViewMode('editor')
       setTabs((prev) => {
@@ -279,9 +297,60 @@ export default function Projects() {
     [ensureAgentDraft, pkgDrafts, pluginsData],
   )
 
+  const adopted = useRef('')
+  const openedRoute = useRef('')
+  useEffect(() => {
+    if (!creating && !routeAgent) {
+      openedRoute.current = ''
+      return
+    }
+    const key = JSON.stringify([location.key, location.pathname, location.search, retry])
+    if (openedRoute.current === key) return
+    if (routeAgent && adopted.current === agentDraftKey(routeAgent, wantSpawn)) {
+      adopted.current = ''
+      openedRoute.current = key
+      return
+    }
+    let cancelled = false
+    setLoadFailure('')
+    setFocused(true)
+    setViewMode('editor')
+    setSourceOpen(false)
+    setDock('')
+    const open = (draft: AgentDraft) => {
+      if (cancelled) return
+      openedRoute.current = key
+      const { name, spawn, loopEntry, form } = draft
+      const akey = agentDraftKey(name, spawn)
+      setDrafts(prev => ({ ...prev, [akey]: draft }))
+      setSelectedProject(form.project || '__unassigned__')
+      setRevealKey(akey)
+      const tab = openTab(tabs.filter(tab => tab.kind === 'package-file' || tab.name !== NEW_DRAFT || !creating), form.spawn ? { kind: 'agent-config', name, spawn }
+        : { kind: 'agent-loop', name, spawn, file: loopEntry })
+      setTabs(tab.tabs)
+      setActiveTabId(tab.activeId)
+    }
+    if (creating) {
+      workspace.clearNewDraft()
+      setComposeUndo(null)
+      setComposeSelection(null)
+      const id = searchParams.get('template')
+      const seed = visibleTemplates(catalog.templates).find(tpl => tpl.name === id) ?? null
+      setNotice(id && !seed ? { tone: 'warning', text: t('builder.missingTemplate', { name: id }) } : null)
+      open({ ...newAgentDraft(catalog, seed, searchParams.get('project') ?? '', wantSpawn), runKey: key })
+    } else if (routeAgent) {
+      const saved = drafts[agentDraftKey(routeAgent, wantSpawn)]
+      if (saved) open(saved)
+      else void client.agent(routeAgent, undefined, { spawn: wantSpawn }).then(detail => {
+        if (!cancelled) open(draftFromDetail(detail, catalog))
+      }).catch(err => { if (!cancelled) setLoadFailure(errorMessage(err)) })
+    }
+    return () => { cancelled = true }
+  }, [location.key, location.pathname, location.search, retry, routeAgent, creating, searchParams, wantSpawn, catalog, client, drafts])
+
   const deepLinkRef = useRef('')
   useEffect(() => {
-    if (!wantAgent || !allAgents) return
+    if (creating || routeAgent || !wantAgent || !allAgents) return
     const sig = `${paramProject}|${wantAgent}|${wantSpawn ? '1' : '0'}|${wantOpen}|${wantFile}|${wantLine}`
     if (deepLinkRef.current === sig) return
     deepLinkRef.current = sig
@@ -343,7 +412,7 @@ export default function Projects() {
     const last = pkg || !tabs.some((other) => other.id !== id && other.kind !== 'package-file' &&
       other.name === tab.name && other.spawn === tab.spawn)
     if (last) {
-      const dirty = pkg ? pkgDrafts[key]?.dirty : drafts[key]?.dirty
+      const dirty = pkg ? pkgDrafts[key]?.dirty : drafts[key]?.dirty || drafts[key]?.liveOnly
       if (dirty && !(await confirm({
         title: t('common.discardTitle'), message: t('projects.closeDraft', { key }),
         confirmLabel: t('common.discard'), danger: true,
@@ -459,15 +528,15 @@ export default function Projects() {
   }
 
   const saving = useRef(false)
-  const saveAll = async (only?: AgentDraft) => {
+  const saveAll = async (only?: AgentDraft, intent: 'save' | 'run' | 'live' | 'force' = 'save') => {
     if (busy || saving.current) return false
-    const items = only ? orderDirtyDrafts([only], []) : orderDirtyDrafts(Object.values(drafts), Object.values(pkgDrafts))
+    const items = only ? [{ kind: 'agent' as const, draft: only }] : orderDirtyDrafts(Object.values(drafts), Object.values(pkgDrafts))
     if (!items.length) return false
     saving.current = true
-    if (only || items.length > 1) {
+    if (intent === 'run' || items.length > 1) {
       const names = items.map((item) => item.kind === 'package-file'
         ? packageDraftKey(item.draft.pkg, item.draft.file)
-        : agentDraftKey(item.draft.name, item.draft.spawn))
+        : agentDraftKey(item.draft.form.name, item.draft.form.spawn))
       if (!(await confirm({
         title: t(only ? 'projects.saveRun' : 'projects.saveAll'),
         message: t('projects.saveTargets', { names: names.join(', ') }),
@@ -479,6 +548,7 @@ export default function Projects() {
     }
     setBusy(true)
     setNotice(null)
+    setConflictKey('')
     let savedCount = 0
     const inactive: string[] = []
     try {
@@ -497,32 +567,72 @@ export default function Projects() {
         } else {
           const d = item.draft
           const agentYaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
-          const res = await client.putAgent(d.name, {
+          const first = d.name === NEW_DRAFT
+          const name = first ? d.form.name.trim() : d.name
+          const spawn = d.form.spawn
+          const bad = nameError(name)
+          if (bad) {
+            void handleSelectTab({ kind: 'agent-config', name: d.name, spawn: d.spawn })
+            throw new Error(t(bad))
+          }
+          const akey = agentDraftKey(d.name, d.spawn)
+          const dest = agentDraftKey(name, spawn)
+          if (first && (drafts[dest]?.dirty || drafts[dest]?.liveOnly)) throw new Error(t('projects.pendingName', { name }))
+          if (first && intent !== 'force' && (drafts[dest] || runtime?.agents?.some(a => a.name === name) ||
+              allAgents?.some(a => a.name === name && !!a.spawn === spawn))) {
+            if (!await confirm({ title: t('builder.overwriteTitle'), message: t('builder.overwriteMessage', { name }),
+              confirmLabel: t('builder.forceSave'), danger: true })) return false
+          }
+          const res = await client.putAgent(name, {
             agent_yaml: agentYaml,
             loop: d.loopFiles ? (d.loopFiles[d.loopEntry] ?? d.loop) : d.loop,
             loop_files: d.loopFiles ?? undefined,
             loop_entry: d.loopFiles ? d.loopEntry : undefined,
             instructions: d.instructions,
-            spawn: d.spawn,
+            spawn,
             project: d.form.project || undefined,
             apply: true,
-            persist: true,
-            force: false,
+            persist: intent !== 'live',
+            force: intent === 'force',
             expect_mtime: d.mtime,
             expect_revision: d.revision,
           })
-          if (!res.persisted || res.persist_error) {
+          if (intent === 'live' && !res.applied) throw new Error(res.note || t('builder.notApplied'))
+          if (intent !== 'live' && (!res.persisted || res.persist_error)) {
             throw new Error(res.applied
-              ? t('builder.persistFailed', { error: res.persist_error || res.note || d.name })
+              ? t('builder.persistFailed', { error: res.persist_error || res.note || name })
               : res.note || t('builder.notApplied'))
           }
-          if (!res.applied) inactive.push(d.name)
-          const akey = agentDraftKey(d.name, d.spawn)
-          setDrafts((prev) => {
+          if (!res.applied) inactive.push(name)
+          const detail = first || d.rawDirty ? await client.agent(name, undefined, { spawn }).catch(() => null) : null
+          setDrafts(prev => {
             const cur = prev[akey]
             if (!cur) return prev
-            return { ...prev, [akey]: { ...cur, dirty: cur !== d, revision: res.files?.revision, mtime: res.files?.mtime ?? cur.mtime } }
+            const next = { ...prev }
+            delete next[akey]
+            next[dest] = {
+              ...cur, name, spawn, form: { ...cur.form, name, spawn },
+              detail: detail ?? (cur.detail && { ...cur.detail, instructions: d.instructions,
+                model: d.form.model, persisted: !!res.persisted, agent_yaml: agentYaml }),
+              dirty: cur !== d, liveOnly: !res.persisted,
+              revision: res.persisted ? res.files?.revision : cur.revision,
+              mtime: res.persisted ? res.files?.mtime ?? detail?.files?.mtime ?? cur.mtime : cur.mtime,
+            }
+            return next
           })
+          if (first) {
+            if (spawn) workspace.clearNewDraft()
+            else workspace.adoptScenarios(name)
+            setTabs(prev => prev.filter(tab => tab.kind === 'package-file' ||
+              (!(spawn && tab.kind === 'agent-scenario' && tab.name === NEW_DRAFT) && (tab.name !== name || !!tab.spawn !== spawn)))
+              .map(tab => adoptTab(tab, name, spawn)))
+            setActiveTabId(id => id.startsWith(akey + ':') ? dest + id.slice(akey.length) : id)
+            setRevealKey(dest)
+            if (creating) {
+              adopted.current = dest
+              navigate('/agents/' + encodeURIComponent(name) + (spawn ? '?spawn=true' : ''), { replace: true, state: SKIP_GUARD })
+            }
+          }
           savedCount++
         }
       }
@@ -530,11 +640,14 @@ export default function Projects() {
         setNotice({ text: t('projects.savedInactive', { names: inactive.join(', ') }), tone: 'warning' })
         return false
       }
-      toast(t('projects.savedAll', { n: savedCount }), 'success')
+      toast(intent === 'live' ? t('builder.appliedLive') : t('projects.savedAll', { n: savedCount }), 'success')
       return true
     } catch (err) {
       const item = items[savedCount]
-      const target = item.kind === 'agent' ? item.draft.name : item.draft.pkg + '/' + item.draft.file
+      if (item.kind === 'agent' && err instanceof ApiError && err.status === 409) {
+        setConflictKey(agentDraftKey(item.draft.name, item.draft.spawn))
+      }
+      const target = item.kind === 'agent' ? item.draft.form.name : item.draft.pkg + '/' + item.draft.file
       setNotice({ text: t('projects.partial', { target, saved: savedCount, pending: items.length - savedCount, error: errorMessage(err) }), tone: 'danger' })
       return false
     } finally {
@@ -551,7 +664,7 @@ export default function Projects() {
     const pkg = tab.kind === 'package-file'
     const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, !!tab.spawn)
     const before = pkg ? pkgDrafts[key] : drafts[key]
-    if (!before || (before.dirty && !await confirm({
+    if (!before || ((before.dirty || ('liveOnly' in before && before.liveOnly)) && !await confirm({
       title: t('projects.reload'), message: t('projects.closeDraft', { key }),
       confirmLabel: t('common.discard'), danger: true,
     }))) return
@@ -595,14 +708,19 @@ export default function Projects() {
         const d = drafts[agentDraftKey(activeTab.name, !!activeTab.spawn)]
         if (!d) return
         const agentYaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
+        const invalid = nameError(d.form.name)
+        if (invalid) {
+          void handleSelectTab({ kind: 'agent-config', name: d.name, spawn: d.spawn })
+          throw new Error(t(invalid))
+        }
         const res = await client.validateAgent({
-          name: d.name,
+          name: d.form.name.trim(),
           agent_yaml: agentYaml,
           loop: d.loopFiles ? (d.loopFiles[d.loopEntry] ?? d.loop) : d.loop,
           loop_files: d.loopFiles ?? undefined,
           loop_entry: d.loopFiles ? d.loopEntry : undefined,
           instructions: d.instructions,
-          spawn: d.spawn,
+          spawn: d.form.spawn,
           project: d.form.project || undefined,
         })
         if (res.ok) {
@@ -687,31 +805,6 @@ export default function Projects() {
   const handleNewResourceSubmit = async (value: string) => {
     const kind = newRes.kind
     const prelude = catalog.prelude_version > 0 ? catalog.prelude_version : 2
-    if (kind === 'agent' || kind === 'spawn') {
-      const spawn = kind === 'spawn'
-      const form: BuilderForm = {
-        ...initialForm(value, null, null, catalog),
-        project: selectedProject === '__all__' || selectedProject === '__unassigned__' ? '' : selectedProject,
-        spawn,
-        model: catalog.models?.[0] ?? '',
-        capabilities: [...(catalog.default_capabilities ?? ['llm.chat'])],
-      }
-      const loopSrc = defaultEchoStarter(prelude)
-      await createAgent(value, {
-        agent_yaml: buildYAML(form, null),
-        loop: loopSrc,
-        instructions: '',
-        spawn,
-        project: form.project || undefined,
-        apply: true,
-        persist: true,
-        force: false,
-        expect_mtime: 0,
-      })
-      refreshAll()
-      await handleSelectTab({ kind: 'agent-loop', name: value, spawn, file: 'loop.ts' })
-      return
-    }
     if (kind === 'loop-file' && newRes.target !== undefined) {
       const spawn = !!newRes.spawn
       const d = await ensureAgentDraft(newRes.target, spawn)
@@ -721,7 +814,7 @@ export default function Projects() {
       if ('errorKey' in res) throw new Error(t(res.errorKey))
       const akey = agentDraftKey(d.name, spawn)
       patchAgentDraft(akey, (cur) => ({ ...cur, loopFiles: res.files }))
-      await handleSelectTab({ kind: 'agent-loop', name: d.name, spawn, file: res.path })
+      await handleSelectTab({ kind: 'agent-loop', name: d.name, spawn, file: res.path }, { createdFile: true })
       return
     }
     if (kind === 'package') {
@@ -740,7 +833,7 @@ export default function Projects() {
     if (kind === 'package-file' && newRes.target) {
       const list = await client.savePackageFile(newRes.target, value, starterModuleSource(value, prelude))
       refreshAll()
-      await handleSelectTab({ kind: 'package-file', pkg: newRes.target, file: value }, list)
+      await handleSelectTab({ kind: 'package-file', pkg: newRes.target, file: value }, { sourceList: list })
     }
   }
 
@@ -770,6 +863,7 @@ export default function Projects() {
     async (name: string, spawn: boolean) => {
       const gone = await deleteSandclave(client, name, spawn)
       if (!gone) return
+      if (focused) backToAgents()
       const next = closeAgentTabs(tabs, activeTabId, name, spawn)
       setTabs(next.tabs)
       setActiveTabId(next.activeId)
@@ -782,14 +876,14 @@ export default function Projects() {
       })
       refreshAll()
     },
-    [client, tabs, activeTabId, refreshAll],
+    [client, tabs, activeTabId, refreshAll, focused, routeAgent, creating],
   )
 
   const activeStaticAgent =
     viewMode === 'editor' &&
     activeTab &&
     activeTab.kind !== 'package-file' &&
-    (activeTab.kind === 'agent-scenario' || !activeTab.spawn)
+    !drafts[agentDraftKey(activeTab.name, !!activeTab.spawn)]?.form.spawn && !activeTab.spawn
       ? activeTab.name
       : ''
   const activeRunAgent = activeStaticAgent
@@ -857,6 +951,7 @@ export default function Projects() {
   const composeTargetKey = activeTab && activeTab.kind !== 'package-file' ? agentDraftKey(activeTab.name, !!activeTab.spawn) : ''
   const composeCallId = composeSelection?.agent === composeTargetKey ? composeSelection.id : undefined
   const composeDraft = composeTargetKey ? drafts[composeTargetKey] : undefined
+  const isNew = composeDraft?.name === NEW_DRAFT
   const composeFiles = useMemo(() => {
     if (!composeDraft) return {}
     return composeDraft.loopFiles && Object.keys(composeDraft.loopFiles).length > 0
@@ -870,7 +965,7 @@ export default function Projects() {
       endpoint: client.displayURL,
       cellId: runtime?.cell?.id ?? '',
       agent: composeDraft.name,
-      spawn: composeDraft.spawn,
+      spawn: composeDraft.form.spawn,
       entry: composeEntry,
       files: composeFiles,
       rawDirty: composeDraft.rawDirty,
@@ -952,7 +1047,7 @@ export default function Projects() {
       akey: composeTargetKey, snapshot: afterSnap, inverseFiles: applied.inverseFiles,
       prevCaps, prevSkills, prevYaml: composeDraft.yaml, nextYaml,
     })
-    if ((lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') && !composeDraft.spawn) {
+    if ((lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') && !composeDraft.form.spawn) {
       workspace.selectScenario(composeDraft.name, commandScenarioId(lastComposeIntent.command))
     }
     setComposePlan(null)
@@ -983,12 +1078,13 @@ export default function Projects() {
   const quickOpenItems = useMemo<QuickOpenItem[]>(() => {
     const items: QuickOpenItem[] = []
     if (activeStaticAgent) {
+      const label = activeStaticAgent === NEW_DRAFT ? t('projects.newDraft') : activeStaticAgent
       for (const file of Object.keys(activeAgentLoopFiles).sort()) {
         items.push({
           id: `file:${file}`,
           kind: 'file',
           label: file,
-          detail: activeStaticAgent,
+          detail: label,
           onSelect: () => void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file }),
         })
         for (const sym of extractTopLevelSymbols(file, activeAgentLoopFiles[file] ?? '')) {
@@ -1012,7 +1108,7 @@ export default function Projects() {
           id: `sc:${sc.id}`,
           kind: 'scenario',
           label: sc.name,
-          detail: activeStaticAgent,
+          detail: label,
           onSelect: () => void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId: sc.id }),
         })
       }
@@ -1038,12 +1134,13 @@ export default function Projects() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault()
+        if (focused) expand()
         setQuickOpen(true)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [focused, activeTabId, routeAgent, creating])
   const runDraft = drafts[agentDraftKey(activeRunAgent, false)]
   const run = async () => {
     if (!activeRunAgent || !runDraft || busy || saving.current) return
@@ -1053,15 +1150,19 @@ export default function Projects() {
       requestAnimationFrame(() => runPanel.current?.focus())
       return
     }
-    if (runDraft.dirty && !(await saveAll(runDraft))) return
+    if ((runDraft.dirty || runDraft.name === NEW_DRAFT) && !(await saveAll(runDraft, 'run'))) return
     // React may replace the imperative handle on every render. Check the
     // actual target, thread and message before sending after an async save.
     const current = runPanel.current
-    if (current?.thread === panel.thread && current.message === panel.message) current.run(activeRunAgent)
+    if (current?.thread === panel.thread && current.message === panel.message) current.run(activeRunAgent === NEW_DRAFT ? runDraft.form.name.trim() : activeRunAgent)
   }
 
   useScreenActions({
-    save: () => void saveAll(),
+    save: () => {
+      if (focused && composeDraft) void saveAll(composeDraft, isVirtualCell || persist ? 'save' : 'live')
+      else if (viewMode === 'editor' && isNew && composeDraft && !composeDraft.dirty) void saveAll(composeDraft)
+      else if (!focused) void saveAll()
+    },
     send: activeRunAgent ? () => void run() : undefined,
     refresh: refreshAll,
     help: () => setDock((d) => (d === 'docs' ? '' : 'docs')),
@@ -1239,7 +1340,7 @@ export default function Projects() {
               })
             }
             catalog={catalog}
-            isNew={false}
+            isNew={draft.name === NEW_DRAFT}
             isVirtualCell={isVirtualCell}
             rawDirty={draft.rawDirty}
             onRebuild={() =>
@@ -1251,7 +1352,11 @@ export default function Projects() {
                 }
               })
             }
-            hasToolDefs={loopHasToolDefs(draft.loop)}
+            loopSummary={{
+              path: draft.detail?.files?.loop_path || draft.detail?.agent?.loop || draft.loopEntry,
+              fileCount: Object.keys(composeFiles).length,
+            }}
+            hasToolDefs={Object.values(composeFiles).some(src => loopHasToolDefs(src))}
             capLabels={capLabels}
             skillLabels={skillLabels}
             onConfigureModel={() => navigate('/configuration/models')}
@@ -1318,78 +1423,80 @@ export default function Projects() {
     const isEntry = !isMulti || activeTab.file === draft.loopEntry
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-mono text-muted">{activeTab.file}</span>
-            {isEntry && (
-              <Chip tone="accent">
-                <Star className="mr-1 inline size-3 fill-current" />
-                {t('builder.entryFileBadge')}
-              </Chip>
-            )}
-            {activeLoopStatus && (
-              <span className="flex min-w-0 items-center gap-1.5" role="status">
-                <Dot tone={activeLoopStatus.tone} />
-                <span className={cx('truncate', activeLoopStatus.tone === 'neutral' ? 'text-muted' : toneText(activeLoopStatus.tone))}>
-                  {activeLoopStatus.text}
+        {(!focused || draft.form.spawn) && (
+          <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line bg-surface/20 px-3 py-1 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate font-mono text-muted">{activeTab.file}</span>
+              {isEntry && (
+                <Chip tone="accent">
+                  <Star className="mr-1 inline size-3 fill-current" />
+                  {t('builder.entryFileBadge')}
+                </Chip>
+              )}
+              {activeLoopStatus && (
+                <span className="flex min-w-0 items-center gap-1.5" role="status">
+                  <Dot tone={activeLoopStatus.tone} />
+                  <span className={cx('truncate', activeLoopStatus.tone === 'neutral' ? 'text-muted' : toneText(activeLoopStatus.tone))}>
+                    {activeLoopStatus.text}
+                  </span>
                 </span>
-              </span>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {isMulti && !isEntry && (
-              <CopyButton
-                text={relativeImportSnippet(draft.loopEntry || 'loop.ts', activeTab.file)}
-                what={t('builder.importSnippet')}
+              )}
+            </div>
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto">
+              {isMulti && !isEntry && (
+                <CopyButton
+                  text={relativeImportSnippet(draft.loopEntry || 'loop.ts', activeTab.file)}
+                  what={t('builder.importSnippet')}
+                  size="sm"
+                />
+              )}
+              <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
+              {!focused && <Button
                 size="sm"
+                aria-pressed={dock === 'compose'}
+                onClick={() => {
+                  setComposeReturnFocus(document.activeElement as HTMLElement | null)
+                  setDock((d) => (d === 'compose' ? '' : 'compose'))
+                }}
+              >
+                {t('projects.compose.button')}
+              </Button>}
+              <Button size="sm" onClick={() => setStandardOpen(true)}>{t('projects.standard.title')}</Button>
+              <Button size="sm" icon={Sparkles} onClick={() => setRecipesOpen(true)}>
+                {t('projects.recipesButton')}
+              </Button>
+              <Button size="sm" icon={FilePlus2} onClick={() => setExtractOpen(true)}>
+                {t('projects.extractButton')}
+              </Button>
+              <Button
+                size="sm"
+                aria-pressed={semanticAssist}
+                onClick={() => setSemanticAssist(!semanticAssist)}
+                className={cx(!semanticAssist && 'text-muted hover:text-text')}
+              >
+                <span
+                  aria-hidden
+                  className={cx(
+                    'size-1.5 shrink-0 rounded-full transition-colors duration-100',
+                    semanticAssist ? 'bg-success' : 'border border-faint bg-transparent',
+                  )}
+                />
+                {t('projects.semanticAssistBeta')}
+              </Button>
+              <IconButton
+                icon={List}
+                size="sm"
+                label={t('builder.preludeApi')}
+                onClick={() => {
+                  const v = editorViewRef.current
+                  if (!v) return
+                  v.focus()
+                  startCompletion(v)
+                }}
               />
-            )}
-            <CopyButton text={value} what={t('builder.whatLoop')} size="sm" />
-            <Button
-              size="sm"
-              aria-pressed={dock === 'compose'}
-              onClick={() => {
-                setComposeReturnFocus(document.activeElement as HTMLElement | null)
-                setDock((d) => (d === 'compose' ? '' : 'compose'))
-              }}
-            >
-              {t('projects.compose.button')}
-            </Button>
-            <Button size="sm" onClick={() => setStandardOpen(true)}>{t('projects.standard.title')}</Button>
-            <Button size="sm" icon={Sparkles} onClick={() => setRecipesOpen(true)}>
-              {t('projects.recipesButton')}
-            </Button>
-            <Button size="sm" icon={FilePlus2} onClick={() => setExtractOpen(true)}>
-              {t('projects.extractButton')}
-            </Button>
-            <Button
-              size="sm"
-              aria-pressed={semanticAssist}
-              onClick={() => setSemanticAssist(!semanticAssist)}
-              className={cx(!semanticAssist && 'text-muted hover:text-text')}
-            >
-              <span
-                aria-hidden
-                className={cx(
-                  'size-1.5 shrink-0 rounded-full transition-colors duration-100',
-                  semanticAssist ? 'bg-success' : 'border border-faint bg-transparent',
-                )}
-              />
-              {t('projects.semanticAssistBeta')}
-            </Button>
-            <IconButton
-              icon={List}
-              size="sm"
-              label={t('builder.preludeApi')}
-              onClick={() => {
-                const v = editorViewRef.current
-                if (!v) return
-                v.focus()
-                startCompletion(v)
-              }}
-            />
+            </div>
           </div>
-        </div>
+        )}
         <CodeEditor
           key={activeTab.id}
           language="typescript"
@@ -1452,6 +1559,71 @@ export default function Projects() {
     [navigate, handleSelectTab],
   )
 
+  const composePanel = composeDraft && composeAnalysis ? (
+    <ComposePanel
+      key={composeTargetKey}
+      guided={focused && !sourceOpen}
+      analysis={composeAnalysis}
+      entry={composeEntry}
+      activeFile={activeTab?.kind === 'agent-loop' ? activeTab.file : undefined}
+      targetId={composeCallId}
+      onSelectTarget={(id) => setComposeSelection({ agent: composeTargetKey, id })}
+      onOpenEntry={() =>
+        void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file: composeEntry })
+      }
+      onAddTools={(id) => {
+        setToolTarget({ agent: composeTargetKey, id })
+        setStandardOpen(true)
+      }}
+      onPlanIntent={handlePlanCompose}
+      onJumpToSource={(file, line) => {
+        pendingJumpLineRef.current = line
+        if (focused) setSourceOpen(true)
+        if (narrowViewport) setDock('')
+        if ((!focused || sourceOpen) && activeTab?.kind === 'agent-loop' && activeTab.file === file) applyPendingLineJump(editorViewRef.current)
+        else void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file })
+      }}
+      onJumpToConfig={() =>
+        void handleSelectTab({ kind: composeDraft.rawDirty ? 'agent-yaml' : 'agent-config', name: composeDraft.name, spawn: composeDraft.spawn })
+      }
+    />
+  ) : null
+
+  const lastFile = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (activeTab?.kind === 'agent-loop') lastFile.current.set(composeTargetKey, activeTab.file)
+  }, [activeTab, composeTargetKey])
+  const recent = lastFile.current.get(composeTargetKey)
+  const file = recent && Object.hasOwn(composeFiles, recent) ? recent : composeEntry
+  const focusAgent = async (name: string, spawn: boolean) => {
+    await handleSelectTab(spawn ? { kind: 'agent-config', name, spawn } : { kind: 'agent-loop', name, spawn, file: 'loop.ts' }, { focus: true })
+  }
+  function expand() {
+    setFocused(false)
+    setDock('')
+    if (composeDraft && activeTab?.kind === 'agent-loop' && !sourceOpen && !composeDraft.form.spawn) {
+      void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file: composeEntry })
+    }
+    if (routeAgent || creating) navigate(activeProjectName ? '/projects/' + encodeURIComponent(activeProjectName) : '/projects', { replace: true, state: SKIP_GUARD })
+  }
+  const testFocused = () => {
+    if (!composeDraft) return
+    if (activeTab?.kind !== 'agent-loop') void handleSelectTab({
+      kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file,
+    })
+    void handleTestDraft(composeDraft.name)
+  }
+  const undo = composeUndo?.akey === composeTargetKey && composeSnapshot &&
+    composeUndo.snapshot === computeCompositionSnapshotDigest(composeSnapshot) && composeDraft?.yaml === composeUndo.nextYaml
+    ? <Button size="sm" onClick={handleUndoCompose}>{t('projects.compose.undo')}</Button> : null
+  const agentBody = composeDraft && activeTab && activeTab.kind !== 'package-file' ? (
+    <AgentEditor focused={focused} canEditRawConfig={canEditRawConfig} key={composeTargetKey} draft={composeDraft} tab={activeTab} workspace={workspace}
+      compose={composePanel} sourceOpen={sourceOpen} onSource={setSourceOpen} lastFile={file}
+      onSelect={tab => void handleSelectTab(tab)} onTest={testFocused} undo={undo}>
+      {editorBody}
+    </AgentEditor>
+  ) : null
+
   const center = viewMode === 'agents' ? (
     <AgentsListView
       rows={allAgents ?? null}
@@ -1463,7 +1635,7 @@ export default function Projects() {
       onRetry={refreshAll}
       onEditLoop={(row, isSpawn) => void handleSelectTab({ kind: 'agent-loop', name: row.name, spawn: isSpawn, file: 'loop.ts' })}
       onChat={(name) => navigate('/playground?agent=' + encodeURIComponent(name))}
-      onOpenBuilder={(name, isSpawn) => navigate('/agents/' + encodeURIComponent(name) + (isSpawn ? '?spawn=true' : ''))}
+      onFocusAgent={focusAgent}
       onDeleteAgent={handleDeleteAgent}
       onNewAgent={openNewAgentDialog}
       onNewSpawn={openNewSpawn}
@@ -1489,16 +1661,16 @@ export default function Projects() {
     />
   ) : (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-      <TabBar
+      {!focused && <TabBar
         tabs={tabs}
         activeId={activeTabId}
         drafts={drafts}
         pkgDrafts={pkgDrafts}
         onSelect={setActiveTabId}
         onClose={handleCloseTab}
-      />
-      {editorBody}
-      <ResultsDrawer
+      />}
+      {agentBody ?? editorBody}
+      {!focused && <ResultsDrawer
         open={issuesOpen}
         onToggleOpen={() => setIssuesOpen((o) => !o)}
         tab={drawerTab}
@@ -1532,9 +1704,9 @@ export default function Projects() {
           const sc = workspace.addScenario(activeStaticAgent, `regression-${Date.now()}`, yaml)
           void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId: sc.id })
         }}
-        onOpenPlayground={() => activeStaticAgent && navigate('/playground?agent=' + encodeURIComponent(activeStaticAgent))}
+        onOpenPlayground={isNew ? undefined : () => activeStaticAgent && navigate('/playground?agent=' + encodeURIComponent(activeStaticAgent))}
         onReturnFocus={() => editorViewRef.current?.focus()}
-      />
+      />}
     </div>
   )
 
@@ -1556,99 +1728,43 @@ export default function Projects() {
         void handleSelectTab({ kind: 'agent-scenario', name, scenarioId: sc.id })
       }}
       onSelectTab={(tab) => void handleSelectTab(tab)}
-      onNewAgent={() => setNewRes({ open: true, kind: 'agent' })}
-      onNewSpawn={() => setNewRes({ open: true, kind: 'spawn' })}
+      onNewAgent={openNewAgentDialog}
+      onNewSpawn={openNewSpawn}
       onNewLoopFile={(name, spawn) => setNewRes({ open: true, kind: 'loop-file', target: name, spawn })}
       onSetLoopEntry={handleSetLoopEntry}
       onDeleteLoopFile={handleDeleteLoopFile}
       onNewPackage={() => setNewRes({ open: true, kind: 'package' })}
       onNewPackageFile={(pkg) => setNewRes({ open: true, kind: 'package-file', target: pkg })}
       onChatAgent={(name) => navigate('/playground?agent=' + encodeURIComponent(name))}
-      onOpenBuilder={(name, spawn) => navigate('/agents/' + encodeURIComponent(name) + (spawn ? '?spawn=true' : ''))}
+      onFocusAgent={focusAgent}
       onDeleteAgent={(name, spawn) => void handleDeleteAgent(name, spawn)}
     />
   )
 
-  const rightDock = (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-l border-line bg-bg">
-      <div className={dock === 'run' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        {activeRunAgent ? (
-          <RunPanel
-            key={activeRunAgent}
-            ref={runPanel}
-            client={client}
-            agent={activeRunAgent}
-            onRun={() => void run()}
-            hint={runDraft?.dirty ? t('projects.saveRun') : t('projects.runLive', { name: activeRunAgent })}
-            onOpenPlayground={() => navigate('/playground?agent=' + encodeURIComponent(activeRunAgent))}
-          />
-        ) : <p className="p-3 text-muted">{t('projects.pickRun')}</p>}
-      </div>
-      <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        <DocsPane onOpenDocs={(path) => navigate(path)} />
-      </div>
-      <div
-        className={dock === 'compose' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setDock('')
-            composeReturnFocus?.focus()
-          }
-        }}
-      >
-        {composeDraft && composeAnalysis ? (
-          <ComposePanel
-            key={composeTargetKey}
-            analysis={composeAnalysis}
-            entry={composeEntry}
-            activeFile={activeTab?.kind === 'agent-loop' ? activeTab.file : undefined}
-            targetId={composeCallId}
-            onSelectTarget={(id) => setComposeSelection({ agent: composeTargetKey, id })}
-            onOpenEntry={() =>
-              void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file: composeEntry })
-            }
-            onAddTools={(id) => {
-              setToolTarget({ agent: composeTargetKey, id })
-              setStandardOpen(true)
-            }}
-            onPlanIntent={handlePlanCompose}
-            onJumpToSource={(file, line) => {
-              pendingJumpLineRef.current = line
-              if (narrowViewport) setDock('')
-              if (activeTab?.kind === 'agent-loop' && activeTab.file === file) applyPendingLineJump(editorViewRef.current)
-              else void handleSelectTab({ kind: 'agent-loop', name: composeDraft.name, spawn: composeDraft.spawn, file })
-            }}
-            onJumpToConfig={() =>
-              void handleSelectTab({ kind: 'agent-config', name: composeDraft.name, spawn: composeDraft.spawn })
-            }
-          />
-        ) : (
-          <p className="p-3 text-muted">{t('projects.pickRun')}</p>
-        )}
-      </div>
-      <div className={dock === 'inspector' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        <InspectorPane
-          selectedRun={activeSelectedRun}
-          selectedEvent={activeSelectedRun?.result?.events.find((e) => !e.ok) ?? activeSelectedRun?.result?.events[0] ?? null}
-          loopFiles={activeAgentLoopFiles}
-          onEditMock={(scenarioId) => {
-            if (!activeStaticAgent) return
-            void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId })
-          }}
-          onJumpCallSite={(site) => {
-            if (!activeStaticAgent) return
-            pendingJumpLineRef.current = site.line
-            void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file: site.file })
-          }}
-        />
-      </div>
-    </div>
+  function backToAgents() {
+    setFocused(false)
+    setDock('')
+    setViewMode('agents')
+    if (routeAgent || creating) navigate(activeProjectName ? '/projects/' + encodeURIComponent(activeProjectName) : '/projects', { replace: true, state: SKIP_GUARD })
+  }
+  const draftStatus = composeDraft && (
+    composeDraft.dirty ? t('builder.statusUnsaved') : isNew ? t('builder.statusNotApplied') :
+    composeDraft.liveOnly || !composeDraft.detail?.persisted ? t('builder.statusLive') :
+    composeDraft.revision ? t('projects.statusRevision', { rev: composeDraft.revision.slice(0, 7) }) : t('builder.statusSaved')
+  )
+  const saveButton = viewMode === 'editor' && isNew && composeDraft && !composeDraft.dirty ? (
+    <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll(composeDraft)} disabled={busy}>
+      {t(isVirtualCell ? 'common.save' : 'builder.applySave')}
+    </Button>
+  ) : (
+    <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
+      {dirtyCount > 0 ? t('projects.saveAllCount', { n: dirtyCount }) : t('projects.saveAll')}
+    </Button>
   )
 
-  return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
-      {/* Workbench Header */}
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-1.5">
+  const workspaceHeader = (
+    <header className="shrink-0 border-b border-line">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-1.5">
         <FolderKanban className="size-4 shrink-0 text-accent" />
         <Select
           value={selectedProject}
@@ -1662,17 +1778,15 @@ export default function Projects() {
         {activeProjectObj && (
           <IconButton icon={Settings} label={t('projects.settings')} onClick={() => setSettingsOpen(true)} />
         )}
-        {activeStaticAgent && (
-          <div className="flex items-center gap-1.5">
-            <Chip tone={drafts[agentDraftKey(activeStaticAgent, false)]?.dirty ? 'warning' : 'neutral'}>
-              {drafts[agentDraftKey(activeStaticAgent, false)]?.dirty
-                ? t('projects.statusDraftEdited')
-                : drafts[agentDraftKey(activeStaticAgent, false)]?.revision
-                  ? t('projects.statusRevision', { rev: drafts[agentDraftKey(activeStaticAgent, false)]!.revision!.slice(0, 7) })
-                  : t('projects.statusUnknown')}
-            </Chip>
-          </div>
-        )}
+        <Segmented
+          value={viewMode}
+          onChange={setViewMode}
+          options={[
+            { value: 'agents', label: t('projects.viewAgents') },
+            { value: 'editor', label: t('projects.viewEditor') },
+            { value: 'topology', label: t('projects.viewTopology') },
+          ]}
+        />
         <div className="flex-1" />
         {busy && <Spinner />}
         <IconButton icon={Search} label={t('projects.quickOpen.button')} onClick={() => setQuickOpen(true)} />
@@ -1685,62 +1799,146 @@ export default function Projects() {
           }}
         />
         <IconButton icon={RefreshCw} label={t('projects.refreshLists')} onClick={refreshAll} disabled={busy} />
-        {viewMode === 'editor' && activeTab && <Button size="sm" disabled={busy} onClick={() => void reloadActive()}>{t('projects.reload')}</Button>}
-        <Button size="sm" icon={Check} onClick={() => void validateActive()} disabled={busy || !activeTab}>
-          {t('builder.validate')}
-        </Button>
-        {activeStaticAgent && (
-          <Button
-            size="sm"
-            icon={FlaskConical}
-            loading={workspace.testingAgent === activeStaticAgent}
-            onClick={() => void handleTestDraft(activeStaticAgent)}
-          >
-            {t('projects.testDraft')}
-          </Button>
-        )}
-        <Button size="sm" variant="primary" icon={Save} onClick={() => void saveAll()} disabled={busy || dirtyCount === 0}>
-          {dirtyCount > 0 ? t('projects.saveAllCount', { n: dirtyCount }) : t('projects.saveAll')}
-        </Button>
-        <Segmented
-          value={viewMode}
-          onChange={setViewMode}
-          options={[
-            { value: 'agents', label: t('projects.viewAgents') },
-            { value: 'editor', label: t('projects.viewEditor') },
-            { value: 'topology', label: t('projects.viewTopology') },
-          ]}
-        />
-        <Button
-          size="sm"
-          icon={Play}
-          aria-pressed={dock === 'run'}
-          onClick={() => setDock((d) => (d === 'run' ? '' : 'run'))}
-        >
-          {t('builder.run')}
-        </Button>
-        <IconButton
-          icon={Info}
-          label={t('projects.inspectorButton')}
-          aria-pressed={dock === 'inspector'}
-          onClick={() => setDock((d) => (d === 'inspector' ? '' : 'inspector'))}
-        />
         <IconButton
           icon={BookOpen}
           label={t('builder.docsButton')}
           aria-pressed={dock === 'docs'}
           onClick={() => setDock((d) => (d === 'docs' ? '' : 'docs'))}
         />
-      </header>
+        {viewMode !== 'editor' && dirtyCount > 0 && saveButton}
+      </div>
+      {viewMode === 'editor' && activeTab && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface/40 px-4 py-1.5">
+          {composeDraft && <Button size="sm" icon={PanelLeft} onClick={() => {
+            setDock('')
+            setSourceOpen(activeTab?.kind === 'agent-loop')
+            if (activeTab?.kind === 'agent-scenario') {
+              workspace.selectScenario(activeTab.name, activeTab.scenarioId)
+              void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: false, file })
+            }
+            setFocused(true)
+          }}>{t('projects.focus')}</Button>}
+          {composeDraft && (
+            <span className="max-w-48 truncate font-medium">{composeDraft.form.name || t('builder.newAgent')}</span>
+          )}
+          {composeDraft && <Chip tone={composeDraft.dirty ? 'warning' : 'neutral'}>{draftStatus}</Chip>}
+          {undo}
+          <div className="flex-1" />
+          {!isNew && <Button size="sm" disabled={busy} onClick={() => void reloadActive()}>{t('projects.reload')}</Button>}
+          <Button size="sm" icon={Check} onClick={() => void validateActive()} disabled={busy}>{t('builder.validate')}</Button>
+          {activeStaticAgent && <>
+            <Button size="sm" icon={FlaskConical} loading={workspace.testingAgent === activeStaticAgent}
+              onClick={() => void handleTestDraft(activeStaticAgent)}>{t('projects.testDraft')}</Button>
+            <Button
+              size="sm"
+              icon={Play}
+              aria-pressed={dock === 'run'}
+              onClick={() => setDock((d) => (d === 'run' ? '' : 'run'))}
+            >
+              {t('builder.run')}
+            </Button>
+            <IconButton
+              icon={Info}
+              label={t('projects.inspectorButton')}
+              aria-pressed={dock === 'inspector'}
+              onClick={() => setDock((d) => (d === 'inspector' ? '' : 'inspector'))}
+            />
+          </>}
+          {saveButton}
+        </div>
+      )}
+    </header>
+  )
+
+  const focusHeader = (
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 py-2">
+      <IconButton icon={ArrowLeft} label={t('projects.backToAgents')} onClick={backToAgents} disabled={busy} />
+      {composeDraft && <>
+        <div className="min-w-0 flex-1 basis-36">
+          <h1 className="truncate text-lg font-semibold">{isNew ? t('builder.newAgent') : composeDraft.name}</h1>
+          <span className="text-xs text-muted">{draftStatus}</span>
+        </div>
+        <Button size="sm" icon={PanelLeft} title={t('projects.expandHint')} onClick={expand}>{t('projects.expand')}</Button>
+        <Button size="sm" icon={Check} disabled={busy} onClick={() => void validateActive()}>{t('builder.validate')}</Button>
+        {!composeDraft.form.spawn && activeTab?.kind !== 'agent-loop' && (
+          <Button size="sm" icon={FlaskConical} onClick={testFocused} loading={workspace.testingAgent === composeDraft.name}>{t('projects.testDraft')}</Button>
+        )}
+        {isVirtualCell ?
+          <Button variant="primary" icon={Save} disabled={busy} onClick={() => void saveAll(composeDraft)}>{t('common.save')}</Button> :
+          <SplitButton label={t(persist ? 'builder.applySave' : 'common.apply')} icon={Save} onClick={() => void saveAll(composeDraft, persist ? 'save' : 'live')} disabled={busy}
+            menuLabel={t('builder.applyOptions')} options={[
+              { label: t('builder.applySave'), hint: t('builder.applySaveHint'), checked: persist, onSelect: () => { setPersist(true); void saveAll(composeDraft) } },
+              { label: t('common.apply'), hint: t('builder.applyHint'), checked: !persist, onSelect: () => { setPersist(false); void saveAll(composeDraft, 'live') } },
+            ]} />}
+        {!composeDraft.form.spawn && <Button size="sm" icon={Play} aria-pressed={dock === 'run'}
+          onClick={() => setDock(d => d === 'run' ? '' : 'run')}>{t('builder.run')}</Button>}
+        {!isNew && !composeDraft.form.spawn && <Button size="sm" onClick={() => navigate('/channels')}>{t('builder.connectChannel')}</Button>}
+        <IconButton icon={BookOpen} label={t('builder.docsButton')} aria-pressed={dock === 'docs'} onClick={() => setDock(d => d === 'docs' ? '' : 'docs')} />
+        {!isNew && <IconButton icon={Trash2} label={t('common.delete')} disabled={busy} onClick={() => void handleDeleteAgent(composeDraft.name, composeDraft.spawn)} />}
+      </>}
+    </header>
+  )
+
+  const rightDock = (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-l border-line bg-bg">
+      <div className={dock === 'run' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        {activeRunAgent ? (
+          <RunPanel
+            key={runDraft?.runKey ?? activeRunAgent}
+            ref={runPanel}
+            client={client}
+            agent={activeRunAgent === NEW_DRAFT ? '' : activeRunAgent}
+            onRun={() => void run()}
+            hint={runDraft?.dirty ? t('projects.saveRun') : t('projects.runLive', { name: activeRunAgent })}
+            onOpenPlayground={() => navigate('/playground?agent=' + encodeURIComponent(activeRunAgent))}
+          />
+        ) : <p className="p-3 text-muted">{t('projects.pickRun')}</p>}
+      </div>
+      <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        {dock === "docs" && <DocsPane onOpenDocs={(path) => navigate(path)} />}
+      </div>
+      <div
+        className={dock === 'compose' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setDock('')
+            composeReturnFocus?.focus()
+          }
+        }}
+      >
+        {dock === 'compose' && (composePanel ?? <p className="p-3 text-muted">{t('projects.pickRun')}</p>)}
+      </div>
+      <div className={dock === 'inspector' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        {dock === 'inspector' && <InspectorPane
+          selectedRun={activeSelectedRun}
+          selectedEvent={activeSelectedRun?.result?.events.find((e) => !e.ok) ?? activeSelectedRun?.result?.events[0] ?? null}
+          loopFiles={activeAgentLoopFiles}
+          onEditMock={(scenarioId) => {
+            if (!activeStaticAgent) return
+            void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId })
+          }}
+          onJumpCallSite={(site) => {
+            if (!activeStaticAgent) return
+            pendingJumpLineRef.current = site.line
+            void handleSelectTab({ kind: 'agent-loop', name: activeStaticAgent, spawn: false, file: site.file })
+          }}
+        />}
+      </div>
+    </div>
+  )
+
+  return (
+    <div className={cx('flex h-full min-h-0 min-w-0 flex-1 flex-col', focused && !dock && 'mx-auto w-full max-w-7xl')}>
+      {focused ? focusHeader : workspaceHeader}
       {notice && (
         <Banner tone={notice.tone} onClose={() => setNotice(null)} className="mx-3 mt-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 flex-1 whitespace-pre-wrap">{notice.text}</span>
-            {composeUndo?.akey === composeTargetKey && composeSnapshot &&
-              composeUndo.snapshot === computeCompositionSnapshotDigest(composeSnapshot) && composeDraft?.yaml === composeUndo.nextYaml && (
-              <Button size="sm" onClick={handleUndoCompose}>
-                {t('projects.compose.undo')}
-              </Button>
+            {conflictKey && conflictKey === composeTargetKey && composeDraft && (
+              <>
+                {composeDraft.name !== NEW_DRAFT && <Button size="sm" disabled={busy} onClick={() => void reloadActive()}>{t('plugins.reloadNow')}</Button>}
+                {!composeDraft.detail?.files?.managed && <Button size="sm" disabled={busy} onClick={() => void saveAll(composeDraft, 'force')}>{t('builder.forceSave')}</Button>}
+              </>
             )}
           </div>
         </Banner>
@@ -1754,8 +1952,10 @@ export default function Projects() {
         ) : state.loading ? <span key={label} className="px-3 text-muted">{t(label)} · {t('projects.loading')}</span> : null)}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <AsyncView loading={projLoad} error={projErr} hasData={!!projects} retry={refreshAll} loadingText={t('projects.loading')}>
-          <Split
+        <AsyncView loading={projLoad} error={projErr} hasData={focused || !!projects} retry={refreshAll} loadingText={t('projects.loading')}>
+          {focused && (loadFailure || !agentBody) ? (
+            loadFailure ? <Banner tone="danger">{loadFailure} <Button onClick={() => setRetry(n => n + 1)}>{t('common.retry')}</Button></Banner> : <Spinner />
+          ) : <Split
             key={`split-${layoutTick}`}
             storageKey="projects:explorer"
             fixed="left"
@@ -1763,7 +1963,7 @@ export default function Projects() {
             min={180}
             max={380}
             minOther={400}
-            collapsed={narrowViewport}
+            collapsed={focused || narrowViewport}
             left={explorerPane}
             right={
               <Split
@@ -1778,7 +1978,7 @@ export default function Projects() {
                 right={rightDock}
               />
             }
-          />
+          />}
         </AsyncView>
       </div>
 
@@ -1849,7 +2049,7 @@ export default function Projects() {
               return { ...cur, loopEntry: entry, loopFiles: files, loop: files[entry] ?? cur.loop }
             })
             setStandardOpen(false)
-            if (file) void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: activeTab.spawn, file: file.path }, pluginsData, true)
+            if (file) void handleSelectTab({ kind: 'agent-loop', name: activeTab.name, spawn: activeTab.spawn, file: file.path }, { createdFile: true })
           }}
         />
       )}

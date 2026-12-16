@@ -1,5 +1,5 @@
 // New agent: start from a template or a blank definition.
-// Everything can be edited in the builder afterwards.
+// Everything can be edited in Projects afterwards.
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { standardLoopsDigest } from '@/script/standardLoops.generated'
@@ -39,7 +39,7 @@ export function templateDescription(tpl: Pick<Template, 'name' | 'description'>)
   return hasMessage(key) ? t(key) : tpl.description
 }
 
-/** The builder route for a new agent, optionally seeded from a template and/or project. */
+/** The focused Projects route for a new agent, optionally seeded from a template and/or project. */
 export function newAgentPath(template?: string, project?: string): string {
   const qs = new URLSearchParams()
   if (template) qs.set('template', template)

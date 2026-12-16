@@ -1,4 +1,10 @@
 {
+  "projects.pendingName": "{name} 仍有未保存的修改。请先保存，或选择其他名称。",
+  "projects.focus": "专注编辑",
+  "projects.expand": "展开工作区",
+  "projects.backToAgents": "返回智能体列表",
+  "projects.newDraft": "未保存的草稿",
+  "projects.expandHint": "打开完整工作区，查看文件、包和诊断",
   "projects.loading": "加载项目中…",
   "projects.newProject": "新建项目",
   "projects.newProjectTitle": "创建项目",

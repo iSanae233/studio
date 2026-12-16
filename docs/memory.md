@@ -274,7 +274,7 @@ search on `facts`. Time bounds are RFC3339 strings.
   built-in. Saving your first backend writes `main_db` into the file as well, so
   agents on `conversational` keep their store.
 
-In the agent builder, **Memory profile** (beside the safety profile) offers
+In the agent’s **Config** tab, **Memory profile** (beside the safety profile) offers
 *none*, *conversational (built-in)*, every named profile, and an inline profile
 the agent already has, which is kept as written.
 

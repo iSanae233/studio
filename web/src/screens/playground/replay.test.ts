@@ -129,6 +129,8 @@ describe('replay evidence', () => {
       { seq: 5, ts: '2026-01-01T10:00:04Z', agent: 'a', session: 'a|1', turn: 't1', kind: 'op.end', op: 'llm.chat', ok: true, text: 'sk-abc1234567890XYZ…' },
     ]
     const exp = exportTraceScenario('a', [], events)
+    expect(exp.yaml).toMatch(/^agent:/m)
+    expect(exportTraceScenario('$new', [], events, false).yaml).not.toMatch(/^agent:/m)
     expect(exp.incomplete).toBe(true)
     expect(exp.redactedCount).toBe(2)
     expect(exp.warnings).toEqual(expect.arrayContaining(['multi_llm_per_turn', 'repeated_tool_calls', 'truncated_payload']))

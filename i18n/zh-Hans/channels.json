@@ -312,7 +312,7 @@
   "channels.slack.connected": "工作区正常",
   "channels.hint.feishuReplies": "为飞书 / Lark 回复开启 Markdown 或交互卡片格式。",
   "channels.hint.wecomReplies": "为企业微信开启 Markdown 回复格式。",
-  "channels.runtimeOnlyAgentWarn": "智能体“{name}”目前只存在于内存中（尚未写入配置）。请先在构建器中保存该智能体，否则下次启动时校验会失败。",
+  "channels.runtimeOnlyAgentWarn": "智能体“{name}”目前只存在于内存中（尚未写入配置）。请先在项目工作台中保存该智能体，否则下次启动时校验会失败。",
   "channels.openEvents": "在事件中心查看",
   "channels.modeVirtualCell": "虚拟单元存储",
   "channels.telegram.managedWebhookHint": "托管 Telegram Webhook：Sandclave 会自动分配 Webhook 路径，调用 setWebhook 注册并验证请求。",

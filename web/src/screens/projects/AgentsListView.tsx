@@ -17,7 +17,7 @@ export function AgentsListView({
   onRetry,
   onEditLoop,
   onChat,
-  onOpenBuilder,
+  onFocusAgent,
   onDeleteAgent,
   onNewAgent,
   onNewSpawn,
@@ -31,7 +31,7 @@ export function AgentsListView({
   onRetry: () => void
   onEditLoop: (row: AgentRow, isSpawn: boolean) => void
   onChat: (name: string) => void
-  onOpenBuilder: (name: string, isSpawn: boolean) => void
+  onFocusAgent: (name: string, isSpawn: boolean) => void
   onDeleteAgent: (name: string, isSpawn: boolean) => Promise<void>
   onNewAgent: () => void
   onNewSpawn: () => void
@@ -68,7 +68,7 @@ export function AgentsListView({
 
   const renderRow = (row: AgentRow, isSpawn: boolean) => {
     const caps = row.capabilities ?? []
-    const open = () => onOpenBuilder(row.name, isSpawn)
+    const open = () => onFocusAgent(row.name, isSpawn)
     const openLoop = () => onEditLoop(row, isSpawn)
     return (
       <div

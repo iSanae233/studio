@@ -1,20 +1,21 @@
 import { FileCode2, FileText, FlaskConical, Package, Settings2, X } from 'lucide-react'
 import { cx } from '@/components/ui'
 import { t } from '@/i18n'
-import { agentDraftKey, packageDraftKey, type AgentDraft, type PackageFileDraft, type ProjectTab } from './model'
+import { NEW_DRAFT, agentDraftKey, packageDraftKey, type AgentDraft, type PackageFileDraft, type ProjectTab } from './model'
 
 function tabLabel(tab: ProjectTab): string {
+  const name = tab.kind === 'package-file' ? '' : tab.name === NEW_DRAFT ? t('projects.newDraft') : tab.name
   switch (tab.kind) {
     case 'agent-config':
-      return `${tab.name}/config`
+      return `${name}/config`
     case 'agent-prompt':
-      return `${tab.name}/instructions`
+      return `${name}/instructions`
     case 'agent-yaml':
-      return `${tab.name}/agent.yaml`
+      return `${name}/agent.yaml`
     case 'agent-scenario':
-      return `${tab.name}/${tab.scenarioId}.yaml`
+      return `${name}/${tab.scenarioId}.yaml`
     case 'agent-loop':
-      return `${tab.name}/${tab.file}`
+      return `${name}/${tab.file}`
     case 'package-file':
       return `${tab.pkg}/${tab.file}`
   }

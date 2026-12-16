@@ -41,7 +41,7 @@
   "shell.palette.count": "{shown} of {total}",
   "shell.palette.goTo": "Go to {screen}",
   "shell.palette.editAgent": "Edit agent {name}",
-  "shell.palette.editAgentHint": "Open {name} in the builder",
+  "shell.palette.editAgentHint": "Open {name} in Projects",
   "shell.palette.chatWith": "Chat with {name}",
   "shell.palette.chatWithHint": "Open the playground on {name}",
   "shell.palette.newAgentHint": "Create an agent from a template",

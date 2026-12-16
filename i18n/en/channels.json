@@ -312,7 +312,7 @@
   "channels.slack.connected": "Workspace OK",
   "channels.hint.feishuReplies": "Optional Markdown / interactive card formatting for Feishu/Lark replies.",
   "channels.hint.wecomReplies": "Optional Markdown reply formatting for WeCom.",
-  "channels.runtimeOnlyAgentWarn": "Agent \"{name}\" is currently runtime-only (not persisted to config). Save the agent in Builder before restarting the runtime, or boot will reject this channel.",
+  "channels.runtimeOnlyAgentWarn": "Agent \"{name}\" is currently runtime-only (not persisted to config). Save the agent in Projects before restarting the runtime, or boot will reject this channel.",
   "channels.openEvents": "View in Event Center",
   "channels.modeVirtualCell": "virtual cell store",
   "channels.telegram.managedWebhookHint": "Managed Telegram webhook: Sandclave allocates the webhook path, registers setWebhook on Telegram, and verifies requests automatically.",

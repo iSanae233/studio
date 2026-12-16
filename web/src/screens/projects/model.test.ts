@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  adoptTab, NEW_DRAFT, tabId,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
   closeTab,
@@ -12,6 +13,14 @@ import {
 import { initialForm } from '../builder/model'
 
 describe('projects/model', () => {
+  it('adopts only the new draft tabs and keeps each file identity', () => {
+    const tab = openTab([], { kind: 'agent-loop', name: NEW_DRAFT, spawn: false, file: 'lib/reply.ts' }).tabs[0]
+    const saved = adoptTab(tab, 'helper', true)
+    expect(saved).toEqual({ kind: 'agent-loop', name: 'helper', spawn: true, file: 'lib/reply.ts', id: tabId(saved) })
+    expect(adoptTab(saved, 'other', false)).toBe(saved)
+  })
+
+
   it('opens, dedupes, and closes tabs cleanly', () => {
     let tabs: ProjectTab[] = []
     const r1 = openTab(tabs, { kind: 'agent-config', name: 'lead', spawn: false })

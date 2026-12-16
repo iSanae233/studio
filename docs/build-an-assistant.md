@@ -44,7 +44,7 @@ Choose **Edit source** to see the generated `loops.onText` handler. The command 
 ## Customize one part at a time
 
 - Add a [standard tool](standard-tools.md) in **Compose**. Review the capabilities and skills it needs. **Update code only** keeps your current grants.
-- In **Projects**, open the loop. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
+- Choose **Show workspace** for the file explorer, then **Compose** beside the source. Use **Focus** to return without saving. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
 - For timers or custom delivery, see [how to take over the inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). If composition actions are unavailable, check that Studio and the connected Runtime have matching standard libraries.
 
 ## Try a live turn

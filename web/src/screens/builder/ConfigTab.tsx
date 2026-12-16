@@ -70,9 +70,6 @@ function ManageLink({ onClick }: { onClick: () => void }) {
 export interface LoopSummary {
   path: string
   fileCount: number
-  errors: number
-  warnings: number
-  isNew?: boolean
 }
 
 export function ConfigTab({
@@ -184,16 +181,7 @@ export function ConfigTab({
               {loopSummary.fileCount > 1 && (
                 <Chip tone="accent">{t('builder.loopSourceFileCount', { n: loopSummary.fileCount })}</Chip>
               )}
-              {loopSummary.errors > 0 && (
-                <Chip tone="danger">{t('builder.loopErrors', { n: loopSummary.errors })}</Chip>
-              )}
-              {loopSummary.errors === 0 && loopSummary.warnings > 0 && (
-                <Chip tone="warning">{t('builder.loopWarnings', { n: loopSummary.warnings })}</Chip>
-              )}
             </div>
-            {loopSummary.isNew && (
-              <p className="mt-1 text-xs text-muted">{t('builder.loopSourceNewHint')}</p>
-            )}
           </div>
         </Panel>
       )}

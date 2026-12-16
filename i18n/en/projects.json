@@ -1,4 +1,10 @@
 {
+  "projects.pendingName": "{name} has unsaved edits. Save them first or choose a different name.",
+  "projects.focus": "Focus",
+  "projects.expand": "Show workspace",
+  "projects.backToAgents": "Back to agents",
+  "projects.newDraft": "Unsaved draft",
+  "projects.expandHint": "Open full workspace with files, packages and diagnostics",
   "projects.loading": "Loading projects…",
   "projects.newProject": "New project",
   "projects.newProjectTitle": "Create project",

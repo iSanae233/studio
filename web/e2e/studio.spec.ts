@@ -33,7 +33,7 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     expect(errors).toEqual([])
   })
 
-  test('builder hands off loop editing to Projects with TypeScript QuickJS-NG diagnostics', async ({ page }) => {
+  test('focused agent expands in place with TypeScript QuickJS-NG diagnostics', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
@@ -42,7 +42,7 @@ test.describe('Sandclave Studio E2E (mock admin API)', () => {
     await expect(page.getByRole('heading', { name: 'helper' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Loop' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
+    await page.getByRole('button', { name: 'Show workspace' }).first().click()
     await expect(page).toHaveURL(/#\/projects/)
     await expect(page.locator('.cm-content')).toContainText('llm.chat')
     await expect(page.getByText(/Ln \d+, Col \d+\s+·\s+(TypeScript|TS)\s+·/i)).toBeVisible()
@@ -370,7 +370,7 @@ test('Projects Test draft runs dirty loop edits without saving and marks stale a
 test('standard tools edit only the draft and detach as a standalone definition', async ({ page }) => {
   await connectToMock(page)
   await page.goto('/#/agents/helper')
-  await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
+  await page.getByRole('button', { name: 'Show workspace' }).first().click()
   const panel = page.getByRole('button', { name: 'Standard tools', exact: true })
   await panel.click()
   await page.getByRole('button', { name: 'files.read', exact: true }).click()
@@ -520,7 +520,7 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   expect(loopTestPayloads[0].agent).toBeUndefined()
   expect(loopTestPayloads[0].loop_source).toContain('tool.use("files.read")')
 
-  // 4. Explicit Apply -> Edit loop in Projects -> Compose -> Expand chat
+  // 4. Explicit Apply -> Show workspace -> Compose -> Expand chat
   await page.getByRole('button', { name: /Apply/ }).first().click()
   await expect(page).toHaveURL(/#\/agents\/standard-chat-v1/)
   const compose = page.getByRole('tab', { name: 'Compose', selected: true })
@@ -534,7 +534,7 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   await expect(page.getByText('Passed', { exact: true })).toBeVisible()
   expect(loopTestPayloads[1]).toMatchObject({ agent: 'standard-chat-v1', loop_source: loopTestPayloads[0].loop_source })
   expect(putCalls).toHaveLength(1)
-  await page.getByRole('button', { name: 'Edit loop in Projects' }).first().click()
+  await page.getByRole('button', { name: 'Show workspace' }).first().click()
   await expect(page).toHaveURL(/#\/projects/)
   await page.getByRole('button', { name: 'Compose', exact: true }).click()
   await page.getByRole('button', { name: 'Expand chat into editable TypeScript' }).click()
@@ -653,7 +653,7 @@ test('Overview leads to a mock draft with no agents, model or channel', async ({
   expect(writes).toEqual([])
 })
 
-test('saved Builder keeps bundle edits across tabs and only writes on Apply', async ({ page }) => {
+test('saved workspace keeps bundle edits across tabs and only writes on Apply', async ({ page }) => {
   await connectToMock(page)
   const writes: unknown[] = []
   const entry = '// af-prelude-version: 2\nimport { loops } from "sandclave:loops/v1"\nfunction loop() { loops.chat() }'
@@ -687,8 +687,68 @@ test('saved Builder keeps bundle edits across tabs and only writes on Apply', as
   expect((await request).postDataJSON()).toMatchObject({ agent: 'helper', ...bundle })
   await expect(page.getByText('Passed', { exact: true })).toBeVisible()
   await expect(editor).toContainText('// changed')
+  await page.getByRole('button', { name: 'Show workspace' }).click()
+  await expect(editor).toContainText('// changed')
+  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await expect(page.getByLabel('Source file')).toHaveValue('lib.ts')
   expect(writes).toHaveLength(0)
   await page.getByRole('button', { name: /Apply/ }).first().click()
   await expect.poll(() => writes.length).toBe(1)
   expect(writes[0]).toMatchObject({ expect_revision: 'bundle-1', loop: entry, ...bundle })
+})
+
+test('guided edits, source and mock results survive layout changes before first save', async ({ page }) => {
+  await connectToMock(page)
+  const writes: string[] = []
+  page.on('request', req => { if (req.method() === 'PUT') writes.push(req.url()) })
+  await page.goto('/#/new-agent?template=standard-chat-v1')
+  await page.getByRole('button', { name: 'Add a command' }).click()
+  await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('A shared draft')
+  await page.getByRole('dialog').getByRole('button', { name: 'Review changes' }).click()
+  await page.getByRole('button', { name: 'Update draft', exact: true }).click()
+  await page.getByRole('button', { name: 'Test draft' }).click()
+  await expect(page.getByText('Passed', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Show workspace' }).click()
+  const editor = page.locator('.cm-content:visible').first()
+  await expect(editor).toContainText('A shared draft')
+  await editor.press('Control+End')
+  await page.keyboard.insertText('\n// still local')
+  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await expect(editor).toContainText('still local')
+  await editor.press('Control+z')
+  await expect(editor).not.toContainText('still local')
+  await editor.press('Control+Shift+z')
+  await expect(editor).toContainText('still local')
+  await expect(page.getByText('Stale', { exact: true })).toBeVisible()
+  const req = page.waitForRequest(r => r.url().endsWith('/admin/api/studio/loop/test'))
+  await page.getByRole('button', { name: 'Test draft' }).click()
+  const body = (await req).postDataJSON()
+  expect(body.agent).toBeUndefined()
+  expect(body.loop_source).toContain('still local')
+  expect(body.yaml).toContain('A shared draft')
+  expect(writes).toEqual([])
+})
+
+test('a new draft can grow into a multi-file loop before its first apply', async ({ page }) => {
+  await connectToMock(page)
+  const writes: string[] = []
+  page.on('request', req => { if (req.method() === 'PUT') writes.push(req.url()) })
+  await page.goto('/#/new-agent?template=standard-chat-v1')
+  await page.getByRole('button', { name: 'Show workspace' }).click()
+  for (const name of ['first', 'second']) {
+    await page.getByRole('button', { name: 'Add loop file' }).first().click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByPlaceholder('lib/helpers.ts').fill('lib/' + name + '.ts')
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+    await expect(page.locator('.cm-content:visible')).toContainText('export function ' + name)
+  }
+  await page.getByRole('button', { name: 'Focus', exact: true }).click()
+  await expect(page.getByLabel('Source file')).toHaveValue('lib/second.ts')
+  const request = page.waitForRequest(req => req.url().endsWith('/admin/api/studio/loop/test'))
+  await page.getByRole('button', { name: 'Test draft' }).click()
+  const payload = (await request).postDataJSON()
+  expect(payload.agent).toBeUndefined()
+  expect(payload.loop_files[payload.loop_entry]).toContain('loops.chat()')
+  expect(Object.keys(payload.loop_files).sort()).toEqual(['lib/first.ts', 'lib/second.ts', 'loop.ts'])
+  expect(writes).toEqual([])
 })

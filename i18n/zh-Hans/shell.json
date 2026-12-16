@@ -40,7 +40,7 @@
   "shell.palette.count": "{shown} / {total}",
   "shell.palette.goTo": "前往{screen}",
   "shell.palette.editAgent": "编辑智能体 {name}",
-  "shell.palette.editAgentHint": "在构建器中打开 {name}",
+  "shell.palette.editAgentHint": "在项目工作台中打开 {name}",
   "shell.palette.chatWith": "与 {name} 对话",
   "shell.palette.chatWithHint": "在调试台中打开 {name}",
   "shell.palette.newAgentHint": "从模板创建智能体",
