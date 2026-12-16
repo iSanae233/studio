@@ -1,3 +1,4 @@
+import { loopCapabilities } from './loopMethods'
 import { lookup } from './api'
 import { lex } from './lexer'
 import { parseImports, resolveRelativeImport } from './project'
@@ -175,7 +176,8 @@ export function extractLoopCalls(source: string): LoopHostCall[] {
     if (!path || parenIdx < 0) continue
 
     const [lRoot, lMethod] = path.split('.')
-    if (loopsBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn')) {
+    if (loopsBindings.has(lRoot) && lMethod === 'delegate') path = 'agent.request'
+    if (loopsBindings.has(lRoot) && loopCapabilities(lMethod).includes('llm.chat')) {
       const line = t0.line + 1
       const key = `llm.chat:${lMethod}:${line}`
       if (!seen.has(key)) {
@@ -183,7 +185,7 @@ export function extractLoopCalls(source: string): LoopHostCall[] {
         out.push({
           op: 'llm.chat',
           capability: 'llm.chat',
-          target: lMethod === 'chat' ? 'Chat' : 'Turn',
+          target: lMethod[0].toUpperCase() + lMethod.slice(1),
           dynamicTarget: false,
           line,
         })

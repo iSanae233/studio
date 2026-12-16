@@ -686,6 +686,45 @@ function loop() {
 
 Import `{ loops }` using ES named import syntax (`import { loops } from "sandclave:loops/v1"`). See [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for the exact TypeScript contract.
 
+### Built-in behaviors and single-message helpers
+
+Call only one inbox owner in `loop()`. Use a single-message helper inside a handler. All calls use the synchronous Prelude API. Callbacks must return synchronously.
+
+| Inbox owner | Callable inside your code | Contract |
+| --- | --- | --- |
+| `assistant(options?)` | `respond(msg, options?)` | Accepts the same tool options as chat plus `history` (1–100 recent turns, default 20). Requires `memory` and a dialogue store. |
+| `agent(options?)` | `execute(goal, options?)` | Calls `plan(goal)` without tools, then runs one bounded turn with the plan. A failed plan stops execution. |
+| `events(handlers)` | `dispatch(msg, handlers)` | Handles one of `text`, `request`, `timer`, `cron`, `boot`, `shellResult` or `fallback`. Unhandled events are skipped. Text returns a reply. Requests return a payload. Other handlers own side effects. |
+| `worker(handler)` | `delegate(address, payload, timeoutSeconds?)` | Workers reply using host request IDs. Delegation returns the reply payload and defaults to 30 seconds. Requires `agent.request` and an authorized contact. Timeout and contact errors propagate. |
+| `router(options)` | `route(msg, options)` | Match the first word exactly, or return a key from `select(msg)`. Provide a `routes` map and a `fallback`. Each destination is a function or a fixed address expecting a text reply. |
+| `schedule(when, handler)` | `events({ timer: handler })` for existing timers | Supply seconds (minimum 0.1) or a supported `scheduler.cron` expression. Requires the host scheduler and `session.state`. Reserves `sandclave.loops.v1.timer` to replace the previous timer on startup. Use one per session. |
+
+`history(msg, limit?)` reads recent user and assistant messages for the same session, sender, channel and tenant identity. `context(msg, limit?)` adds effective instructions and current input, then applies the history budget. `remember(msg, text)` saves a text pair. `respond` saves only a successful pair before delivery, so a failed send can still leave history. Fixed commands bypass that path. `recall(msg, limit?)` searches this partition (default 6, maximum 20). Storage durability and search support depend on the memory profile.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.events({
+    text: msg => {
+      const messages = loops.context(msg, 8);
+      const result = loops.turn(messages);
+      if (result.ok) loops.remember(msg, result.text);
+      return result;
+    },
+    request: req => ({ text: String(req.payload.text ?? "").trim() }),
+  });
+}
+```
+
+- `workflow(input, steps)` passes text through 1–16 prompts or callbacks. A failed result stops the chain. Each model step has its own limits.
+- `evaluate(draft, criteria)` revises text once. `review(draft, criteria, iterations?)` applies 1–3 revisions. `retry(input, attempts?)` retries only tool-free model failures (default 2 attempts, maximum 3).
+- `batch(items, process)` processes up to 32 items in order. Exceptions stop processing. Use `session.state` to checkpoint explicit progress. Host approval policies continue to govern tool execution.
+- Test scenarios accept `type: timer` for a synthetic tick and `type: request` for a synthetic worker request. Mock `agent.request` under `ops` with a JSON message containing `payload`. The mock keeps up to 100 dialogue records within a run. Timer tests simulate delivery immediately. They do not verify real scheduling, hot reload, or delivery guarantees.
+
+### Chat and turn options
+
 - `loops.chat(options?)`: validates `options`, parks on `session.inbox()`, skips non-user or blank messages with `"expected_user_text"`, calls `loops.turn(msg.text, options)`, and sends the reply (or generic failure message) once.
 - `loops.onText(handler)` parks on `session.inbox()`, calls the handler for each nonblank user-text message and attempts to send its string or turn result once. The handler can use its own TypeScript and call `loops.turn` as needed.
 - `loops.turn(input, options?)`: validates `input` and `options`, uses effective agent instructions for string input or uses the complete caller-supplied `ChatMessage[]`, calls `tools.list()` once when `options.tools` is non-empty (requiring exact `1` match per requested name), runs up to `maxToolRounds` (default `3`, bounds `1..8`) and `maxToolCalls` (default `8`, bounds `1..32`) with sequential `tools.run` dispatch, bounds serialized UTF-8 tool results (`16 KiB` per result, `64 KiB` cumulative), and returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }`.

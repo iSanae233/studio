@@ -16,10 +16,10 @@ try {
   writeFileSync(join(temp, 'standard_loops.d.ts'), stdLoopsTypes)
   const files = [join(temp, 'af.d.ts'), join(temp, 'standard_tools.d.ts'), join(temp, 'standard_loops.d.ts')]
   for (const lang of ['', 'zh-Hans']) {
-    for (const guide of ['quick-start', 'testing', 'build-an-assistant', 'shell-jobs', 'ops-reference', 'types-reference', 'standard-tools', 'loops', 'loops-reference']) {
+    for (const guide of ['quick-start', 'testing', 'build-an-assistant', 'shell-jobs', 'ops-reference', 'types-reference', 'standard-tools', 'built-in-loops', 'loops', 'loops-reference']) {
       const text = readFileSync(join(docs, lang, guide + '.md'), 'utf8')
       const lines = ["import type { " + exports.join(',') + " } from './af'"]
-      const onlyModules = guide === 'loops' || guide === 'loops-reference'
+      const onlyModules = guide === 'built-in-loops' || guide === 'loops' || guide === 'loops-reference'
       let fenceCount = 0
       let modIndex = 0
       for (const match of text.matchAll(/^```(?:ts|typescript)\r?\n([\s\S]*?)^```/gm)) {

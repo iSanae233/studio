@@ -17,6 +17,44 @@ You now have two paths. An exact `/help` gets your fixed reply without asking th
 
 **Missing Start a draft?** Connect Studio to a compatible runtime. If you see **Browse templates**, check which assistants that runtime offers. [Setup and connections](getting-started.md) covers connecting Studio.
 
+## Choose a behavior
+
+Start with **Projects → New agent**. You can also use **Compose → Behavior** on a simple text draft. Review the change before updating your draft. Keep **Text assistant** if every question stands on its own.
+
+| Pick | What happens | Try it |
+| --- | --- | --- |
+| Text assistant | `loops.chat()` replies independently to each message. | Test two greetings. |
+| Assistant with history | `loops.assistant()` recalls recent replies for this sender and saves successful exchanges. | Click **Test draft**. The second question needs the project name from the first reply. Change **Recent turns** under **Limits**. |
+| Task agent | `loops.agent()` first asks the model for a plan, then uses a bounded turn to work on the goal. | Try the welcome message scenario. Inspect the two model calls in **Results**. |
+
+Switching to history can propose the `memory` capability. Check the dialogue store in **Config** before live use. Switching away stops automatic history for new messages. Previously saved records and grants remain. A task agent uses at least two model calls on success. Use **Add tool** to offer specific tools. Existing access rules still apply.
+
+### Keep history when adding code
+
+Select **Assistant with history** and click **Add a command**. Enter `/help` and a reply, review the change, then update the draft. Studio keeps the history option and moves the everyday reply into `respond`. Your command bypasses both the model and memory.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text === "/help") return "Ask about this project.";
+    return loops.respond(msg, { history: 6 });
+  });
+}
+```
+
+For a task agent the fallback is `loops.execute(msg.text)`. To control the inbox and delivery yourself, choose **More code options → Expand loop into TypeScript** on a simple draft. If your options come from a variable, edit them in code. Studio leaves custom expressions intact.
+
+### Start from a recipe
+
+Open **Loop → Recipes** and search by task. Review the source, scenario and required grants. Inserting a recipe replaces the entry file in the draft and adds a mock scenario. Check **Config** before running live.
+
+- **Route a command** handles local commands and forwards a request to a fixed worker. **Answer agent requests** shows the receiving end. Configure authorized contacts before connecting them.
+- **Handle multiple events** mixes chat with background job results. **Scheduled report** and **Monitor changes** use session timers. For unattended runs configure a persistent agent.
+- **Write and review** chains prompts and functions. **Coordinate workers** combines two replies. **Research with sources** uses web search. **Search past conversations** needs a searchable dialogue store.
+
 ## Write your first custom reply
 
 Already added `/help`? Look in **Loop**. You already have a `loops.onText` handler. Insert `if (msg.text === "/ping") return "pong";` just before `return loops.turn(...)` and skip to step 3.
@@ -87,6 +125,4 @@ In **Compose**, choose a call by file and line. Changing the first call’s limi
 
 ## When to write your own inbox
 
-Both chat and text handlers skip blank messages and other events. For timers, background job results or direct control over sending, [write your own inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). You can keep calling `loops.turn` for just the model work.
-
-For conversation history, pass a complete message array to `loops.turn`, including instructions and the current message. See [memory](memory.md) and the [loop API](loops-reference.md#standard-loops-sandclaveloopsv1) for limits and failure handling.
+Start with `loops.events` for timers, agent requests and background job results. If you need to control when to receive messages, [write your own inbox](loops.md#14-composing-loops-with-sandclaveloopsv1) and call `loops.dispatch` or individual helpers. See the [loop reference](loops-reference.md#standard-loops-sandclaveloopsv1) for context, delivery and failure handling.

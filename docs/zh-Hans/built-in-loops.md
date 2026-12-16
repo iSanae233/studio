@@ -17,6 +17,44 @@
 
 **找不到新建草稿？** 请先连接兼容的运行时。如果看到**浏览模板**，请查看此运行时提供的助手模板。连接步骤见[安装和连接](getting-started.md)。
 
+## 选择行为
+
+在**项目 → 新建智能体**中选择模板，也可以在简单草稿的**组合 → 行为**中切换。预览差异后再更新草稿。
+
+| 模板 | 行为 | 试一试 |
+| --- | --- | --- |
+| 文本助手 | `loops.chat()` 每条消息独立处理。 | 测试两次问候。 |
+| 记忆助手 | `loops.assistant()` 记住当前会话中每位发送者的成功对话。 | 测试草稿。第二个问题需要第一轮回复中的项目名称。在限制中调整历史轮数。 |
+| 任务智能体 | `loops.agent()` 先规划再执行。 | 试写欢迎语，在结果中查看两次模型调用。 |
+
+记忆助手需要 `memory` 权限和对话存储，默认保留最近 20 轮。切换行为不会删除已有记录或权限。任务智能体成功时至少调用两次模型，按需添加工具。
+
+### 在添加代码时保留历史
+
+先选择记忆助手，再添加 `/help`。固定命令直接回复，不调用模型或读写历史。普通消息继续调用 `respond`。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text === "/help") return "Ask about this project.";
+    return loops.respond(msg, { history: 6 });
+  });
+}
+```
+
+任务智能体的普通消息会调用 `loops.execute(msg.text)`。在更多代码选项中可展开收件循环。如果选项来自变量，请在源码中修改。
+
+### 从示例开始
+
+打开循环示例，搜索路由、协作、定时、检索或审阅，预览代码和模拟场景。插入示例会替换草稿入口文件，请先检查差异和权限。
+
+- 路由命令示例在本地处理 `/help`，将 `/ask` 发送给工作智能体。运行前请配置获准联系的地址。
+- 多事件示例同时处理聊天和后台任务。定时报表和变化监测使用会话定时器。无人值守时请配置常驻智能体。
+- 撰写与审阅可组合提示词和函数。协调工作智能体示例会汇总两次回复。网页研究需要搜索引擎，检索历史对话需要可搜索的存储。
+
 ## 从内置对话开始写代码
 
 如果已经添加了 `/help`，打开**循环**。草稿里已经有 `loops.onText`。在 `return loops.turn(...)` 之前添加 `if (msg.text === "/ping") return "pong";`，然后跳到第 3 步。
@@ -87,6 +125,4 @@ function loop() {
 
 ## 什么时候需要自行接收消息
 
-对话循环和文本处理函数都会跳过空白消息和其他事件。若需处理定时器、后台任务结果或自行控制发送，请[编写自己的收件循环](loops.md#14-composing-loops-with-sandclaveloopsv1)。模型部分仍可使用 `loops.turn`。
-
-如需对话历史，请向 `loops.turn` 传入完整消息数组，包括指令和当前消息。记忆、限制与错误处理详见[记忆](memory.md)和[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)。
+处理多种事件可使用 `loops.events`。如果要[自行接收消息](loops.md#14-composing-loops-with-sandclaveloopsv1)，可在收件循环中调用 `loops.dispatch` 或单独的辅助函数。详见[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)。

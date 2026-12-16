@@ -1,3 +1,4 @@
+import { loopCapabilities } from './loopMethods'
 import { typescriptLanguage } from '@codemirror/lang-javascript'
 import type { SyntaxNode } from '@lezer/common'
 import { lookup } from './api'
@@ -479,15 +480,15 @@ export function extractLoopFlow(
         const path = memberPath(callee, pf.src)
         if (!path) return
         const [lRoot, lMethod, extra] = path.split('.')
-        if (!extra && pf.loopBindings.has(lRoot) && (lMethod === 'chat' || lMethod === 'turn' || lMethod === 'onText')) {
+        if (!extra && pf.loopBindings.has(lRoot) && ['chat', 'turn', 'onText', 'assistant', 'agent', 'respond', 'execute', 'plan', 'review', 'evaluate', 'retry', 'events', 'router', 'worker', 'schedule'].includes(lMethod)) {
           const handler = lMethod === 'onText' && argList
             ? argList.getChild('ArrowFunction') ?? argList.getChild('FunctionExpression') : null
           out.push({
             kind: 'op',
             textHandler: handler?.lastChild ?? undefined,
-            op: lMethod === 'turn' ? 'llm.chat' : 'session.inbox',
-            capability: lMethod === 'onText' ? undefined : 'llm.chat',
-            target: lMethod === 'chat' ? 'Chat' : lMethod === 'turn' ? 'Turn' : 'onText',
+            op: ['turn', 'respond', 'execute', 'plan', 'review', 'evaluate', 'retry'].includes(lMethod) ? 'llm.chat' : 'session.inbox',
+            capability: loopCapabilities(lMethod)[0],
+            target: lMethod === 'chat' ? 'Chat' : lMethod === 'turn' ? 'Turn' : lMethod,
             callText: pf.src.slice(cur.from, cur.to),
             line,
           })
@@ -586,7 +587,7 @@ export function extractLoopFlow(
     if (call.kind === 'op' && call.op) {
       const isInbox = call.op === 'session.inbox'
       const label = isInbox
-        ? call.target === 'onText' ? 'loops.onText()' : 'session.inbox()'
+        ? call.target && call.target !== 'Chat' ? 'loops.' + call.target + '()' : 'session.inbox()'
         : call.target
           ? `${call.op}(${truncate(call.target, 14)})`
           : `${call.op}()`

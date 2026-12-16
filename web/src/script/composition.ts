@@ -15,6 +15,7 @@ import {
 import { standardCatalog, standardToolsDigest } from './standardTools.generated'
 
 export interface CompositionConfigState {
+  memory?: string
   capabilities: string[]
   skills: string[]
   rawDirty: boolean
@@ -26,6 +27,7 @@ export interface CompositionIssue {
     | 'registered-not-in-chat'
     | 'missing-capability'
     | 'missing-skill'
+    | 'missing-memory'
     | 'unknown-policy'
     | 'dynamic-option'
     | 'incompatible-loops'
@@ -56,7 +58,8 @@ export interface LoopTarget extends ChatCallInfo {
   id: string
   file: string
   line: number
-  method: 'chat' | 'turn'
+  method: 'chat' | 'turn' | 'assistant' | 'respond' | 'agent' | 'execute'
+  history?: number
   binding: string
   canExpand: boolean
   canAddCommand: boolean
@@ -92,6 +95,7 @@ export interface CompositionSnapshot {
   catalogToolsDigest?: string
   preludeVersion: number
   configSource?: string
+  memory?: string
   configuredPackages?: string[]
   catalogTools?: string[]
   catalogCapabilities?: string[]
@@ -106,7 +110,8 @@ export type CompositionIntent = { targetId?: string } & (
   | { kind: 'add-preset'; preset: string; only?: ToolId[]; exclude?: ToolId[] }
   | { kind: 'set-chat-tools'; tools: string[] }
   | { kind: 'remove-from-chat'; toolName: string; removeRegistration?: boolean }
-  | { kind: 'set-limits'; maxToolRounds?: number; maxToolCalls?: number }
+  | { kind: 'set-behavior'; behavior: 'chat' | 'assistant' | 'agent' }
+  | { kind: 'set-limits'; history?: number; maxToolRounds?: number; maxToolCalls?: number }
   | { kind: 'customize-reply' }
   | { kind: 'expand-chat' }
 )
@@ -120,6 +125,7 @@ export interface TextRangeEdit {
 }
 
 export interface ConfigProposal {
+  memory?: string
   addCapabilities: string[]
   addSkills: string[]
   notes: string[]
@@ -142,7 +148,8 @@ export type CompositionApplyResult =
       ok: true
       files: Record<string, string>
       inverseFiles: Record<string, string>
-      capabilities?: string[]
+      memory?: string
+    capabilities?: string[]
       skills?: string[]
     }
   | { ok: false; reason: string }
@@ -159,7 +166,7 @@ function fnv1a(text: string): string {
 export function computeCompositionSnapshotDigest(s: CompositionSnapshot): string {
   return fnv1a(JSON.stringify([
     s.endpoint, s.cellId, s.agent, s.spawn, s.entry, Object.entries(s.files).sort(([a], [b]) => a.localeCompare(b)),
-    s.rawDirty, s.configSource, s.capabilities, s.skills, s.defaultCapabilities, s.catalogLoopsDigest, s.catalogToolsDigest,
+    s.rawDirty, s.configSource, s.memory, s.capabilities, s.skills, s.defaultCapabilities, s.catalogLoopsDigest, s.catalogToolsDigest,
     s.preludeVersion, s.configuredPackages, s.catalogTools, s.catalogCapabilities,
   ]))
 }
@@ -179,13 +186,14 @@ function unquote(raw: string): string | null {
   return raw.includes('\\') ? null : raw.slice(1, -1)
 }
 
-type OptionKey = 'tools' | 'maxToolRounds' | 'maxToolCalls'
+type OptionKey = 'history' | 'tools' | 'maxToolRounds' | 'maxToolCalls'
 type Range = { from: number; to: number }
 interface ParsedTarget extends LoopTarget {
   loopBodyRange?: Range
   values: Partial<Record<OptionKey, Range>>
   optionsAt: number
   optionsPrefix: string
+  historyProperty?: Range
   optionsNonempty: boolean
   args: Range
   commandSlot?: {
@@ -219,7 +227,7 @@ function parseOptions(source: string, arg: SyntaxNode | undefined, target: Parse
   target.argFrom = arg.from
   target.argTo = arg.to
   const manual = () => {
-    target.dynamicFields = ['tools', 'maxToolRounds', 'maxToolCalls']
+    target.dynamicFields = ['history', 'tools', 'maxToolRounds', 'maxToolCalls']
     target.tools = target.maxToolRounds = target.maxToolCalls = undefined
   }
   if (arg.name !== 'ObjectExpression') return manual()
@@ -233,13 +241,21 @@ function parseOptions(source: string, arg: SyntaxNode | undefined, target: Parse
       : keyNode.name === 'PropertyDefinition' ? text(source, keyNode) : null
     if (!key || seen.has(key)) return manual()
     seen.add(key)
-    if (key !== 'tools' && key !== 'maxToolRounds' && key !== 'maxToolCalls') {
+    if (!(key === 'history' && ['assistant', 'respond'].includes(target.method)) && key !== 'tools' && key !== 'maxToolRounds' && key !== 'maxToolCalls') {
       target.dynamicFields.push(key)
       continue
     }
     if (colon?.name !== ':' || !value) {
       target.dynamicFields.push(key)
       continue
+    }
+    if (key === 'history') {
+      const next = prop.nextSibling
+      const prev = prop.prevSibling
+      target.historyProperty = {
+        from: next?.name !== ',' && prev?.name === ',' ? prev.from : prop.from,
+        to: next?.name === ',' ? next.to : prop.to,
+      }
     }
     target.values[key] = range(value)
     if (key !== 'tools') {
@@ -307,7 +323,9 @@ function commandSlot(source: string, call: SyntaxNode, binding: string): ParsedT
   const nameArg = text(source, param)
   if (![nameArg + '=>', '(' + nameArg + ')=>'].includes(source.slice(arrow.from, body.from).replace(/\s/g, ''))) return
   const arg = call.getChild('ArgList')?.firstChild?.nextSibling
-  const directFallback = arg != null && text(source, arg) === nameArg + '.text' && ret.firstChild?.nextSibling?.from === call.from
+  const needsMessage = call.firstChild && text(source, call.firstChild) === binding + '.respond'
+  const directFallback = arg != null && text(source, arg) === (needsMessage ? nameArg : nameArg + '.text') &&
+    ret.firstChild?.nextSibling?.from === call.from
   const commands: NonNullable<LoopTarget['commands']> = []
   const ranges = new Map<string, { branch: Range; reply: Range }>()
   for (const branch of block) {
@@ -356,20 +374,20 @@ function findTargets(files: Record<string, string>, entry: string, compatible: b
     } })
     if (invalid) continue
     const loopBody = file === entry ? onlyLoopBody(source, tree.topNode) : undefined
-    const ordinal = { chat: 0, turn: 0 }
+    const ordinal = { chat: 0, turn: 0, assistant: 0, respond: 0, agent: 0, execute: 0 }
     for (const call of calls) {
       const callee = call.firstChild
       const list = call.getChild('ArgList')
       if (!callee || callee.name !== 'MemberExpression' || !list) continue
       const [object, dot, property] = children(callee)
       if (object?.name !== 'VariableName' || dot?.name !== '.' || !property) continue
-      const method = text(source, property)
+      const method = text(source, property) as LoopTarget['method']
       const binding = text(source, object)
-      if ((method !== 'chat' && method !== 'turn') || !bindings.has(binding)) continue
+      if (!Object.hasOwn(ordinal, method) || !bindings.has(binding)) continue
       if (shadows.some(s => s.name === binding && s.scope.from <= call.from && s.scope.to >= call.to)) continue
       const parts = children(list, ['(', ')'])
       const args = parts.filter(n => n.name !== ',')
-      const argIndex = method === 'chat' ? 0 : 1
+      const argIndex = ['chat', 'assistant', 'agent'].includes(method) ? 0 : 1
       if (args.some(n => n.name === 'Spread') || args.length < argIndex || args.length > argIndex + 1) continue
       const statement = call.parent!
       const options = args[argIndex]
@@ -379,18 +397,18 @@ function findTargets(files: Record<string, string>, entry: string, compatible: b
         ...range(call), stmtFrom: statement.from, stmtTo: statement.to, hasArgs: !!options,
         args: { from: list.from + 1, to: list.to - 1 },
         optionsAt: list.to - 1,
-        optionsPrefix: method === 'chat' ? '' : parts.at(-1)?.name === ',' ? ' ' : ', ',
+        optionsPrefix: argIndex === 0 ? '' : parts.at(-1)?.name === ',' ? ' ' : ', ',
         optionsNonempty: false, values: {}, dynamicFields: [], canExpand: false, canAddCommand: false,
       }
       parseOptions(source, options, target)
-      if (method === 'chat' && loopBody && statement.name === 'ExpressionStatement' &&
+      if (argIndex === 0 && loopBody && statement.name === 'ExpressionStatement' &&
           statement.parent?.from === loopBody.from && !target.dynamicFields.length &&
           !['msg', 'result', '_err', 'session'].includes(binding) &&
-          text(source, callee) === binding + '.chat' && !source.slice(callee.to, list.from).trim()) {
+          text(source, callee) === binding + '.' + method && !source.slice(callee.to, list.from).trim()) {
         target.loopBodyRange = range(loopBody)
         target.canExpand = compatible
       }
-      if (method === 'turn') target.commandSlot = commandSlot(source, call, binding)
+      if (argIndex === 1) target.commandSlot = commandSlot(source, call, binding)
       target.commands = target.commandSlot?.commands
       target.canAddCommand = compatible && standardLoopsDescriptor.methods.includes('onText') && !!(target.canExpand || target.commandSlot?.canInsert)
       targets.push(target)
@@ -465,6 +483,12 @@ export function analyzeComposition(
         capability: 'llm.chat',
         message: 'Chat loop requires the llm.chat capability.',
       })
+    }
+    if (hasCaps && ['assistant', 'respond'].includes(selected.method) && !effectiveCaps.includes('memory')) {
+      issues.push({ code: 'missing-capability', capability: 'memory', message: 'Conversation history requires memory.' })
+    }
+    if (!config.rawDirty && config.memory === '' && ['assistant', 'respond'].includes(selected.method)) {
+      issues.push({ code: 'missing-memory', message: 'Select a memory profile with a dialogue store in Config.' })
     }
     const offered = selected.tools ?? []
     if (offered.length > 0 && hasCaps && !effectiveCaps.includes('tools')) {
@@ -634,6 +658,29 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
     }
   }
 
+  if (intent.kind === 'set-behavior') {
+    if (!target?.canExpand) return fail('Edit the behavior in code to preserve custom options.')
+    if (target.historyProperty && intent.behavior !== 'assistant') {
+      const field = target.historyProperty
+      if (/\/[/*]/.test(text(snapshot.files[target.file], field))) return fail('Edit the commented history option in code.')
+      update(target.file, field.from, field.to, '')
+    }
+    const base = snapshot.capabilities.length ? snapshot.capabilities : snapshot.defaultCapabilities
+    if (intent.behavior === 'assistant' && !base.includes('memory')) {
+      if (snapshot.catalogCapabilities?.length && !snapshot.catalogCapabilities.includes('memory')) return fail('Memory is unavailable.')
+      proposal.addCapabilities = ['memory']
+    }
+    if (intent.behavior === 'assistant' && snapshot.memory === '') proposal.memory = 'conversational'
+    if (snapshot.rawDirty && (proposal.memory || proposal.addCapabilities.length)) {
+      proposal.manualYamlPatch = [
+        formatManualYamlPatch(proposal.addCapabilities, []),
+        proposal.memory && 'memory: ' + proposal.memory,
+      ].filter(Boolean).join('\n')
+    }
+    const start = target.from + target.binding.length + 1
+    update(target.file, start, start + target.method.length, intent.behavior)
+    return finish()
+  }
   if (intent.kind === 'edit-command' || intent.kind === 'remove-command') {
     const ranges = target?.commandSlot?.ranges.get(intent.command)
     if (!target || !standardLoopsDescriptor.methods.includes('onText') || !ranges) return fail('This command needs a manual edit.')
@@ -659,6 +706,7 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
     const src = snapshot.files[file]
     const indent = indentation(src, target.from)
     const args = text(src, target.args)
+    const fallback = target.method === 'assistant' ? 'respond(msg' : target.method === 'agent' ? 'execute(msg.text' : 'turn(msg.text'
     const suffix = (target.hasArgs ? ', ' : '') + args
     if (intent.kind !== 'expand-chat') {
       if (intent.kind === 'add-command' && (!/^\/[a-zA-Z0-9_-]+$/.test(intent.command) || !intent.reply.trim())) {
@@ -675,12 +723,13 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
         update(file, target.from, target.to, [
           target.binding + '.onText(msg => {',
           indent + '  ' + branch,
-          indent + '  return ' + target.binding + '.turn(msg.text' + suffix + ');',
+          indent + '  return ' + target.binding + '.' + fallback + suffix + ');',
           indent + '})',
         ].join('\n'))
       }
     } else {
       const expanded = standardLoopsChatBody.trimEnd().split('\n').join('\n' + indent)
+        .replace('.turn(msg.text', '.' + fallback)
         .replaceAll('/*__LOOPS_BINDING__*/', () => target.binding)
         .replaceAll('/*__LOOPS_OPTS_ARG__*/', () => suffix)
       const end = src[target.to] === ';' ? target.to + 1 : target.to
@@ -757,6 +806,11 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
     else missing.push(key + ': ' + value)
   }
   if (intent.kind === 'set-limits') {
+    if (intent.history !== undefined) {
+      if (!['assistant', 'respond'].includes(target.method) || target.dynamicFields.includes('history') ||
+          !Number.isInteger(intent.history) || intent.history < 1 || intent.history > 100) return fail('History must be 1–100 turns.')
+      patch('history', String(intent.history))
+    }
     for (const key of ['maxToolRounds', 'maxToolCalls'] as const) {
       const n = intent[key]
       if (n === undefined) continue
@@ -839,6 +893,7 @@ export function applyCompositionEdit(
     ok: true,
     files: nextFiles,
     inverseFiles,
+    memory: applyConfig && !currentSnapshot.rawDirty ? plan.configProposal.memory : undefined,
     capabilities: nextCaps,
     skills: nextSkills,
   }

@@ -37,6 +37,7 @@ export function ComposeDiffDialog({
   if (!open || !plan) return null
   const changedFiles = [...new Set(plan.edits.map((edit) => edit.file))]
   const hasConfigChanges =
+    Boolean(plan.configProposal.memory) ||
     plan.configProposal.addCapabilities.length > 0 ||
     plan.configProposal.addSkills.length > 0 ||
     Boolean(plan.configProposal.manualYamlPatch)
@@ -95,6 +96,12 @@ export function ComposeDiffDialog({
         {(hasConfigChanges || plan.configProposal.notes.length > 0) && (
           <div className="space-y-3 rounded-card border border-line bg-surface2/60 p-4">
             <div className="font-medium text-text">{t('projects.compose.configProposal')}</div>
+            {plan.configProposal.memory && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-muted">{t('builder.memoryProfile')}</span>
+                <Chip tone="accent">{plan.configProposal.memory}</Chip>
+              </div>
+            )}
             {plan.configProposal.addCapabilities.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-muted">{t('projects.compose.addCaps')}</span>

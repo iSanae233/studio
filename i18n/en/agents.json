@@ -1,4 +1,8 @@
 {
+  "agents.template.standard-assistant-v1.title": "Assistant with history",
+  "agents.template.standard-assistant-v1.description": "Remember up to 20 recent turns by default for each sender in this session. Requires a dialogue store and memory access.",
+  "agents.template.standard-agent-v1.title": "Task agent",
+  "agents.template.standard-agent-v1.description": "Make a plan, then work on each goal with the tools you choose. Uses at least two model calls on success.",
   "agents.title": "Agents",
   "agents.subtitle": "Prototype a loop, apply it live, and keep the definition in your deployment config.",
   "agents.count": "{n, plural, one {# agent} other {# agents}}",

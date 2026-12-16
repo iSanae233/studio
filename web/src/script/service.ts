@@ -1,3 +1,5 @@
+import { loopCapabilities } from './loopMethods'
+import { standardLoopMembers } from './standardLoops.generated'
 import { hasMessage, t as i18n } from '@/i18n'
 import type { Local, Model } from './analysis'
 import { relativeImportCandidates } from './project'
@@ -82,31 +84,11 @@ export function completionScope(m: Model, line: number, col: number): Completion
   return { start, end: off, prefix: m.text.slice(start, off), path }
 }
 
-const STANDARD_LOOPS_ENTRIES: Record<string, ApiEntry> = {
-  chat: {
-    path: 'loops.chat',
-    kind: 'function',
-    signature: '(options?: LoopOptions) => void',
-    summary: 'Runs the standard inbox chat loop using sandclave:loops/v1.',
-    capability: 'llm.chat',
-    insert: 'chat($1)',
-  },
-  turn: {
-    path: 'loops.turn',
-    kind: 'function',
-    signature: '(input: string | readonly ChatMessage[], options?: LoopOptions) => TurnResult',
-    summary: 'Runs a bounded model turn. Text uses the effective agent instructions. An explicit transcript supplies its own context. The caller handles delivery.',
-    capability: 'llm.chat',
-    insert: 'turn($1)',
-  },
-  onText: {
-    path: 'loops.onText',
-    kind: 'function',
-    signature: '(handler: (message: UserTextMessage) => string | TurnResult) => void',
-    summary: 'Waits for user text and delivers the text or turn result returned by the handler.',
-    insert: 'onText(message => {\n  $1\n  return loops.turn(message.text);\n})',
-  },
-}
+const STANDARD_LOOPS_ENTRIES: Record<string, ApiEntry> = Object.fromEntries(
+  Object.entries(standardLoopMembers).map(([method, entry]) => [
+    method, { ...entry, path: 'loops.' + method, kind: 'function' as const, capability: loopCapabilities(method)[0], insert: method + '($1)' },
+  ]),
+)
 
 function loopsBindingNames(m: Model): Set<string> {
   const names = new Set<string>()
@@ -181,6 +163,10 @@ export function complete(m: Model | null | undefined, line: number, col: number)
           const param = path === 'message' ? 'msg' : 'message'
           item.insert = `onText(${param} => {\n  $1\n  return ${path}.turn(${param}.text);\n})`
         }
+        if (e.path === 'loops.worker') item.insert = 'worker(request => ({ text: String(request.payload.text ?? "") }))'
+        if (e.path === 'loops.events') item.insert = 'events({\n  text: msg => msg.text,\n  $1\n})'
+        if (e.path === 'loops.schedule') item.insert = 'schedule(3600, tick => {\n  $1\n})'
+        if (e.path === 'loops.router') item.insert = 'router({\n  routes: { "/help": () => "Hello!" },\n  fallback: msg => msg.text,\n})'
         add(item)
       }
       return items.sort(byLabel)

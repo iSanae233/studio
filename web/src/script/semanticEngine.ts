@@ -1,3 +1,4 @@
+import { standardLoopMembers } from './standardLoops.generated'
 import { GENERATED_API, GENERATED_INTERFACES } from './api.generated'
 import { lex } from './lexer'
 import type {
@@ -73,6 +74,19 @@ const LOOP_INTERFACES: Record<string, readonly { name: string; type: string; doc
   ],
 }
 
+LOOP_INTERFACES.AssistantOptions = [
+  ...LOOP_INTERFACES.LoopOptions,
+  { name: 'history', type: 'number', doc: 'Recent dialogue turns for this sender (1–100, default 20).' },
+]
+
+function loopOptions(method: string) {
+  if (!['chat', 'agent', 'assistant', 'turn', 'execute', 'respond'].includes(method)) return
+  return {
+    paramIndex: ['chat', 'agent', 'assistant'].includes(method) ? 0 : 1,
+    iface: ['assistant', 'respond'].includes(method) ? 'AssistantOptions' : 'LoopOptions',
+  }
+}
+
 function resolveInterfaceFields(name: string) {
   return GENERATED_INTERFACES[name] ?? LOOP_INTERFACES[name]
 }
@@ -137,7 +151,7 @@ function inferVarTypes(tokens: Token[], source: string): Map<string, string> {
         if (tokens[k + 1]?.lit === '(') {
           const callPath = parts.join('.')
           let ret = CALL_RETURN_TYPES[callPath]
-          if (!ret && parts.length === 2 && parts[1] === 'turn' && loopBindingsFromSource(source).has(parts[0])) {
+          if (!ret && parts.length === 2 && ['turn', 'execute', 'respond', 'plan', 'workflow', 'evaluate', 'review', 'retry'].includes(parts[1]) && loopBindingsFromSource(source).has(parts[0])) {
             ret = 'TurnResult'
           }
           if (ret) types.set(nameTok.lit, ret)
@@ -240,8 +254,8 @@ export function semanticCompletions(source: string, utf16Pos: number): { from: n
     let spec = CALL_OPT_TYPES[call.path]
     if (!spec) {
       const [root, method] = call.path.split('.')
-      if ((method === 'chat' || method === 'turn') && loopBindingsFromSource(source).has(root)) {
-        spec = { paramIndex: method === 'chat' ? 0 : 1, iface: 'LoopOptions' }
+      if (loopOptions(method) && loopBindingsFromSource(source).has(root)) {
+        spec = loopOptions(method)!
       }
     }
     if (spec && call.paramIndex === spec.paramIndex) {
@@ -275,11 +289,8 @@ export function semanticSignatureHelp(source: string, utf16Pos: number): Semanti
   const call = findEnclosingCall(tokens, cpPos)
   if (!call) return null
   const [root, method] = call.path.split('.')
-  if ((method === 'chat' || method === 'turn') && loopBindingsFromSource(source).has(root)) {
-    return {
-      label: method === 'chat' ? '(options?: LoopOptions) => void' : '(input: string, options?: LoopOptions) => TurnResult',
-      activeParam: call.paramIndex,
-    }
+  if (Object.hasOwn(standardLoopMembers, method) && loopBindingsFromSource(source).has(root)) {
+    return { label: standardLoopMembers[method as keyof typeof standardLoopMembers].signature, activeParam: call.paramIndex }
   }
   const entry = GENERATED_API[call.path]
   if (!entry || entry.kind !== 'function') return null
@@ -306,8 +317,8 @@ export function semanticDiagnostics(source: string): ScriptDiagnostic[] {
     }
     const callPath = parts.join('.')
     let spec = CALL_OPT_TYPES[callPath]
-    if (!spec && parts.length === 2 && (parts[1] === 'chat' || parts[1] === 'turn') && loopBindingsFromSource(source).has(parts[0])) {
-      spec = { paramIndex: parts[1] === 'chat' ? 0 : 1, iface: 'LoopOptions' }
+    if (!spec && parts.length === 2 && loopOptions(parts[1]) && loopBindingsFromSource(source).has(parts[0])) {
+      spec = loopOptions(parts[1])!
     }
     if (!spec) continue
     const fields = resolveInterfaceFields(spec.iface)

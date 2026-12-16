@@ -955,7 +955,7 @@ export default function Projects() {
 
   const [composePlan, setComposePlan] = useState<Extract<CompositionPlan, { ok: true }> | null>(null)
   const [lastComposeIntent, setLastComposeIntent] = useState<CompositionIntent | null>(null)
-  const [composeUndo, setComposeUndo] = useState<{ akey: string; snapshot: string; inverseFiles: Record<string, string>; prevCaps: string[]; prevSkills: string[]; prevYaml: string; nextYaml: string } | null>(null)
+  const [composeUndo, setComposeUndo] = useState<{ akey: string; snapshot: string; inverseFiles: Record<string, string>; prevCaps: string[]; prevSkills: string[]; prevMemory: string; prevYaml: string; nextYaml: string } | null>(null)
   const [composeSelection, setComposeSelection] = useState<{ agent: string; id: string } | null>(null)
   const [toolTarget, setToolTarget] = useState<{ agent: string; id?: string } | null>(null)
 
@@ -982,6 +982,7 @@ export default function Projects() {
       files: composeFiles,
       rawDirty: composeDraft.rawDirty,
       configSource: composeDraft.rawDirty ? composeDraft.yaml : undefined,
+      memory: composeDraft.form.memory,
       capabilities: composeDraft.form.capabilities,
       skills: composeDraft.form.skills,
       defaultCapabilities: catalog.default_capabilities ?? [],
@@ -998,7 +999,7 @@ export default function Projects() {
     return analyzeComposition(
       composeFiles,
       composeEntry,
-      { capabilities: composeDraft.form.capabilities, skills: composeDraft.form.skills, rawDirty: composeDraft.rawDirty },
+      { memory: composeDraft.form.memory, capabilities: composeDraft.form.capabilities, skills: composeDraft.form.skills, rawDirty: composeDraft.rawDirty },
       catalog,
       (pluginsData?.packages ?? []).map((p) => p.name),
       composeCallId,
@@ -1027,11 +1028,12 @@ export default function Projects() {
     const prevSkills = [...composeDraft.form.skills]
     const nextForm = {
       ...composeDraft.form,
+      memory: applied.memory ?? composeDraft.form.memory,
       capabilities: applied.capabilities ?? prevCaps,
       skills: applied.skills ?? prevSkills,
     }
     let nextYaml = composeDraft.yaml
-    if (!composeDraft.rawDirty && (applied.capabilities || applied.skills)) {
+    if (!composeDraft.rawDirty && (applied.memory || applied.capabilities || applied.skills)) {
       try {
         nextYaml = buildYAML(nextForm, composeDraft.detail)
       } catch (err) {
@@ -1052,12 +1054,13 @@ export default function Projects() {
     const afterSnap = computeCompositionSnapshotDigest({
       ...composeSnapshot,
       files: applied.files,
+      memory: applied.memory ?? composeDraft.form.memory,
       capabilities: applied.capabilities ?? prevCaps,
       skills: applied.skills ?? prevSkills,
     })
     setComposeUndo({
       akey: composeTargetKey, snapshot: afterSnap, inverseFiles: applied.inverseFiles,
-      prevCaps, prevSkills, prevYaml: composeDraft.yaml, nextYaml,
+      prevCaps, prevSkills, prevMemory: composeDraft.form.memory, prevYaml: composeDraft.yaml, nextYaml,
     })
     if ((lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') && !composeDraft.form.spawn) {
       workspace.selectScenario(composeDraft.name, commandScenarioId(lastComposeIntent.command))
@@ -1082,7 +1085,7 @@ export default function Projects() {
     }
     patchAgentDraft(composeUndo.akey, (cur) => {
       const nextFiles = { ...(cur.loopFiles ?? {}), ...composeUndo.inverseFiles }
-      const nextForm = { ...cur.form, capabilities: composeUndo.prevCaps, skills: composeUndo.prevSkills }
+      const nextForm = { ...cur.form, memory: composeUndo.prevMemory, capabilities: composeUndo.prevCaps, skills: composeUndo.prevSkills }
       return {
         ...cur,
         form: nextForm,
@@ -2015,6 +2018,7 @@ export default function Projects() {
         />
       )}
       <RecipesDialog
+        compatibleLoops={!!composeAnalysis?.compatibleLoops}
         open={recipesOpen}
         preludeVersion={catalog.prelude_version > 0 ? catalog.prelude_version : 2}
         currentCode={composeDraft ? (composeFiles[composeEntry] ?? composeDraft.loop) : undefined}

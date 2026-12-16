@@ -682,6 +682,44 @@ function loop() {
 
 ## 标准循环包（`sandclave:loops/v1`）
 
+### 内置行为与单次操作
+
+每个入口只运行一个收件循环。请在同步处理函数中调用单次操作。
+
+| 收件循环 | 单次操作 | 约定 |
+| --- | --- | --- |
+| `assistant(options?)` | `respond(msg, options?)` | 支持对话工具选项和 history（1–100 轮，默认 20）。需要 memory 权限和对话存储。 |
+| `agent(options?)` | `execute(goal, options?)` | 先通过 plan 无工具规划，再执行一次有界工具对话。规划失败则停止。 |
+| `events(handlers)` | `dispatch(msg, handlers)` | 支持 text、request、timer、cron、boot、shellResult 和 fallback。文本返回回复，请求返回对象，其他事件自行处理，未匹配事件跳过。 |
+| `worker(handler)` | `delegate(address, payload, timeoutSeconds?)` | 按请求 ID 回复。委派需要 agent.request 权限和已授权联系人，默认超时 30 秒。超时或联系人错误会抛出异常。 |
+| `router(options)` | `route(msg, options)` | 按首词或 select 函数选择 routes 中的处理函数或固定地址，未命中时使用 fallback。 |
+| `schedule(when, handler)` | `events({ timer: handler })` | 支持秒数（至少 0.1）或调度器支持的 cron 表达式。需要调度器和 session.state。每个会话使用一个定时器，保留键 sandclave.loops.v1.timer 以便重启时替换。 |
+
+`history` 按会话、发送者、渠道和租户身份分区。`context` 组合指令、历史和当前消息，按预算裁剪。`respond` 成功后在发送前使用 `remember` 保存文本对。若发送失败，记录仍可能存在。`recall` 在同一分区检索，默认 6 条，最多 20 条。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.events({
+    text: msg => {
+      const messages = loops.context(msg, 8);
+      const result = loops.turn(messages);
+      if (result.ok) loops.remember(msg, result.text);
+      return result;
+    },
+    request: req => ({ text: String(req.payload.text ?? "").trim() }),
+  });
+}
+```
+
+- `workflow` 顺序执行 1–16 步，失败即停止。`evaluate` 修改一次，`review` 可修改 1–3 次。`retry` 仅重试无工具的模型失败，总计最多 3 次。`batch` 顺序处理最多 32 项。
+- 模拟场景支持 type 为 timer 或 request。可在 ops 中为 agent.request 配置包含 payload 的 JSON 回复。模拟对话记录最多 100 条，仅在单次测试中保留。
+
+
+### 对话和轮次选项
+
 使用 ES 具名导入语法引入 `{ loops }`（`import { loops } from "sandclave:loops/v1"`）。完整 TypeScript 契约见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)。
 
 - `loops.chat(options?)`：先校验 `options`，随后挂起在 `session.inbox()` 上，对非用户消息或空白消息调用 `session.skip("expected_user_text")`，对其余消息调用 `loops.turn(msg.text, options)` 并发送一次回复（或通用失败提示）。

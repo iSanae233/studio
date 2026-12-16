@@ -7,6 +7,7 @@ import { LOOP_RECIPES, type LoopRecipe } from '@/script/starters'
 export function RecipesDialog({
   open,
   preludeVersion,
+  compatibleLoops,
   currentCode,
   targetLabel,
   onClose,
@@ -14,17 +15,23 @@ export function RecipesDialog({
 }: {
   open: boolean
   preludeVersion: number
+  compatibleLoops: boolean
   currentCode?: string
   targetLabel?: string
   onClose: () => void
   onInsert: (recipe: LoopRecipe, code: string) => void
 }) {
   const [selected, setSelected] = useState<string>(LOOP_RECIPES[0].id)
+  const [filter, setFilter] = useState('')
   const [previewing, setPreviewing] = useState(false)
-  const recipe = LOOP_RECIPES.find((r) => r.id === selected) ?? LOOP_RECIPES[0]
+  const recipes = LOOP_RECIPES.filter(r => !r.standard || compatibleLoops)
+  const matches = recipes.filter(r =>
+    [r.id, t(r.titleKey), t(r.summaryKey)].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+  const recipe = matches.find(r => r.id === selected) ?? matches[0] ?? LOOP_RECIPES[0]
   const code = recipe.code(preludeVersion)
   const close = () => {
     setPreviewing(false)
+    setFilter('')
     onClose()
   }
   const hasExisting = Boolean(currentCode && currentCode.trim() && currentCode !== code)
@@ -34,7 +41,10 @@ export function RecipesDialog({
       detailKey={recipe.id + String(previewing)}
       sidebar={
         <div className="space-y-1 p-3">
-          {LOOP_RECIPES.map(r => (
+          <input type="search" value={filter} onChange={event => { setFilter(event.target.value); setPreviewing(false) }}
+            aria-label={t('projects.recipes.search')} placeholder={t('projects.recipes.search')}
+            className="mb-2 w-full rounded-ctl border border-line bg-bg px-3 py-2 text-sm" />
+          {matches.map(r => (
             <button key={r.id} type="button" aria-pressed={r.id === recipe.id} className={catalogRow}
               onClick={() => { setSelected(r.id); setPreviewing(false) }}>
               {t(r.titleKey)}
@@ -44,12 +54,13 @@ export function RecipesDialog({
       }
       footer={<>
         <Button onClick={close}>{t('common.cancel')}</Button>
-        {hasExisting && !previewing ? (
+        {matches.length === 0 ? null : hasExisting && !previewing ? (
           <Button variant="primary" onClick={() => setPreviewing(true)}>{t('projects.compose.reviewChanges')}</Button>
         ) : (
           <Button variant="primary" onClick={() => { onInsert(recipe, code); close() }}>{t('projects.recipes.insert')}</Button>
         )}
       </>}>
+      {matches.length === 0 ? <p role="status" className="text-muted">{t('common.noMatches')}</p> : (
       <section className="space-y-5">
         <div className="space-y-2 leading-relaxed">
           <h3 className="text-lg font-semibold">{t(recipe.titleKey)}</h3>
@@ -70,7 +81,7 @@ export function RecipesDialog({
             <DialogPreview title={t('projects.compose.mockScenario')}>{recipe.scenarioYaml}</DialogPreview>
           </>
         )}
-      </section>
+      </section>)}
     </Modal>
   )
 }

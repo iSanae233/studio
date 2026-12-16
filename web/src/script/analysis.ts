@@ -1,3 +1,4 @@
+import { loopCapabilities } from './loopMethods'
 import { standardCatalog } from './standardTools.generated'
 import { expandRegistrationIds, registrations } from './standardTools'
 import { t as i18n } from '@/i18n'
@@ -1901,12 +1902,13 @@ class Analyzer {
       if (
         isCall &&
         parts.length === 2 &&
-        (parts[1].lit === 'chat' || parts[1].lit === 'turn') &&
         this.model.importedSymbols?.some((s) => s.name === rootName && s.fromFile === 'package:sandclave:loops/v1')
       ) {
-        if (this.missingCapability('llm.chat')) {
-          this.diag(parts[1], SeverityWarning, 'capability.missing',
-            i18n('script.diag.capabilityMissing', { path: `${rootName}.${parts[1].lit}`, capability: quote('llm.chat') }), 'llm.chat')
+        for (const cap of loopCapabilities(parts[1].lit)) {
+          if (this.missingCapability(cap)) {
+            this.diag(parts[1], SeverityWarning, 'capability.missing',
+              i18n('script.diag.capabilityMissing', { path: rootName + '.' + parts[1].lit, capability: quote(cap) }), cap)
+          }
         }
         // Check if options object includes non-empty tools array: tools: ["..."]
         let depth = 1

@@ -303,3 +303,57 @@ describe('progressive loop customization', () => {
     expect(planCompositionEdit(edit(snap, add), add).ok).toBe(false)
   })
 })
+
+describe('progressive built-in behaviors', () => {
+  for (const [behavior, fallback] of [['assistant', 'respond(msg'], ['agent', 'execute(msg.text']] as const) {
+    it('keeps ' + behavior + ' options and command editing across expansion', () => {
+      const start = baseSnapshot({ 'loop.ts': 'import { loops as L } from "sandclave:loops/v1";\nfunction loop() { L.chat({ maxToolCalls: 2 }); }' })
+      const change = planCompositionEdit(start, { kind: 'set-behavior', behavior })
+      expect(change.ok).toBe(true)
+      if (!change.ok) return
+      expect(change.configProposal.addCapabilities).toEqual(behavior === 'assistant' ? ['memory'] : [])
+      const snapshot = baseSnapshot(change.nextFiles)
+      const command = planCompositionEdit(snapshot, { kind: 'add-command', command: '/help', reply: 'hi' })
+      expect(command.ok && command.nextFiles['loop.ts']).toContain('return L.' + fallback + ', { maxToolCalls: 2 })')
+      if (!command.ok) return
+      const second = planCompositionEdit(baseSnapshot(command.nextFiles), { kind: 'add-command', command: '/ping', reply: 'pong' })
+      expect(second.ok && second.nextFiles['loop.ts']).toContain('/ping')
+      const expanded = planCompositionEdit(snapshot, { kind: 'expand-chat' })
+      expect(expanded.ok && expanded.nextFiles['loop.ts']).toContain('const result = L.' + fallback)
+    })
+  }
+
+  it('preserves computed history and rejects incompatible ranges', () => {
+    const snapshot = baseSnapshot({ 'loop.ts': 'import { loops } from "sandclave:loops/v1";\nfunction loop() { loops.assistant({ history: count }); }' })
+    expect(planCompositionEdit(snapshot, { kind: 'set-limits', history: 3 }).ok).toBe(false)
+    snapshot.files['loop.ts'] = snapshot.files['loop.ts'].replace('count', '6')
+    expect(planCompositionEdit(snapshot, { kind: 'set-limits', history: 101 }).ok).toBe(false)
+    const change = planCompositionEdit(snapshot, { kind: 'set-limits', history: 3 })
+    expect(change.ok && change.nextFiles['loop.ts']).toContain('history: 3')
+  })
+})
+
+it('reviews removal of history when switching back to a stateless loop', () => {
+  for (const options of ['history: 6, maxToolCalls: 4', 'maxToolCalls: 4, history: 6']) {
+    const snapshot = baseSnapshot({ 'loop.ts': 'import { loops } from "sandclave:loops/v1";\nfunction loop() { loops.assistant({ ' + options + ' }); }' })
+    const change = planCompositionEdit(snapshot, { kind: 'set-behavior', behavior: 'chat' })
+    expect(change.ok && change.nextFiles['loop.ts']).toMatch(/loops\.chat\(\{\s*maxToolCalls: 4\s*\}\)/)
+  }
+})
+
+it('proposes storage only for empty profiles and respects manual YAML and code-only updates', () => {
+  const files = { 'loop.ts': 'import { loops } from "sandclave:loops/v1";\nfunction loop() { loops.chat(); }' }
+  for (const memory of ['', 'custom', '__inline__']) {
+    for (const rawDirty of [false, true]) {
+      const snapshot = baseSnapshot(files, { memory, rawDirty })
+      const plan = planCompositionEdit(snapshot, { kind: 'set-behavior', behavior: 'assistant' })
+      expect(plan.ok).toBe(true)
+      if (!plan.ok) return
+      const codeOnly = applyCompositionEdit(snapshot, plan, false)
+      expect(codeOnly.ok && codeOnly.memory).toBeUndefined()
+      const updated = applyCompositionEdit(snapshot, plan, true)
+      expect(updated.ok && updated.memory).toBe(!memory && !rawDirty ? 'conversational' : undefined)
+      expect(applyCompositionEdit({ ...snapshot, memory: 'changed' }, plan, true).ok).toBe(false)
+    }
+  }
+})

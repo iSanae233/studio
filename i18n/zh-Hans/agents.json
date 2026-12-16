@@ -1,4 +1,8 @@
 {
+  "agents.template.standard-assistant-v1.title": "记忆助手",
+  "agents.template.standard-assistant-v1.description": "默认记住此会话中每位发送者最近的 20 轮对话。需要对话存储和记忆权限。",
+  "agents.template.standard-agent-v1.title": "任务智能体",
+  "agents.template.standard-agent-v1.description": "先制定计划，再使用所选工具完成目标。成功执行至少需要两次模型调用。",
   "agents.title": "智能体",
   "agents.subtitle": "试写循环、实时应用，并把定义保存到部署配置中。",
   "agents.count": "{n} 个智能体",

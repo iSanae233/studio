@@ -332,6 +332,12 @@ function generateStandardLoopsModule() {
   const combined = `${library}\n---\n${chatBody}\n---\n${descriptorRaw}\n---\n${dts}`
   const loopsDigest = crypto.createHash('sha256').update(combined).digest('hex')
   const descriptor = JSON.parse(descriptorRaw)
+  // Keep completions and signature help in sync with the public loop contract.
+  const members = Object.fromEntries([...dts.matchAll(/^    \/\*\*((?:(?!\*\/)[\s\S])*)\*\/\n    readonly (\w+): (.*);/gm)]
+    .map(([, summary, name, signature]) => [name, { summary: summary.replace(/\n\s*\*?\s*/g, ' ').trim(), signature: signature.replaceAll('import("./af").', '') }]))
+  for (const method of descriptor.methods) {
+    if (!members[method]) throw new Error('Missing loop declaration for ' + method)
+  }
   const expandedChat = chatBody
     .replace(/\n+$/, '')
     .replaceAll('/*__LOOPS_BINDING__*/.turn(msg.text/*__LOOPS_OPTS_ARG__*/)', 'handler(msg)')
@@ -347,6 +353,8 @@ export const standardLoopsDigest = ${JSON.stringify(loopsDigest)}
 export const standardLoopsSpecifier = ${JSON.stringify(descriptor.specifier)}
 
 export const standardLoopsDescriptor = ${JSON.stringify(descriptor, null, 2)} as const
+
+export const standardLoopMembers = ${JSON.stringify(members, null, 2)} as const
 
 export const standardLoopsChatBody = ${JSON.stringify(chatBody)}
 
