@@ -83,6 +83,8 @@ files: [greeting.ts, index.ts]
 
 没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，省略 `entry:` 时自动推断入口）共用同一套加载器，支持相对导入（`// af-import: ./helper`）和 ES import 语法（`import { a } from './helper'`、`import type { ... } from './types'`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动包或多文件包中的任意文件，都会重启使用它的会话。
 
+运行时还内置了两个标准包：`sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入，参见[编写脚本循环](loops.md#14-composing-loops-with-sandclaveloopsv1)）与 `standard_tools`（由 `tool.use(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入，参见[标准工具](standard-tools.md)）。
+
 ## 4. 哪些还得靠 Go
 
 编译进去的驱动还是得编译：新的 LLM 线路协议、新的记忆/向量后端、新的搜索引擎或 Shell 提供方、新的原生聊天渠道驱动，以及新的一类 Go 原生安全过滤器。基于模型的审核用 `safety.classifiers`（`classifier:<name>`），脚本过滤器用 `safety.script_filters`（`script:<name>`）。其余的绕法有：
@@ -156,7 +158,7 @@ expect_contains: ["help"]
 expect_not_contains: ["error"]
 ```
 
-`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景。完整的场景结构见 `internal/looptest`。
+`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景，或在**项目**、**构建器**与**组合**面板中直接运行零写入的**测试草稿**。完整的场景结构与示例见 `internal/looptest` 和 `examples/ts-loop-starter`（`chat`、`file_reader`、`file_reader_expanded`、`bundle`）。
 
 ## 钩子与扩展点
 

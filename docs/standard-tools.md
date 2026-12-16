@@ -30,7 +30,9 @@ Choose [a preset](#presets) for a task or [a group](#groups) for one API family.
 3. Under **Test**, use `{"path":"README.md","limit":20}` and a sample result such as `{"ok":true,"content":"Hello"}`. Choose **Run mock test**. Use sample data only. Some operations use scenario handlers.
 4. Choose **Add to draft**. Review the change before saving. Studio can edit top-level literal registrations with JSON options. Edit computed expressions and group selections in source.
 
-**Detach inline** or **Detach into file** gives you the handler inside `tool.def`. **Compare** shows changes against the library. Mock tests still exercise the built-in version. Use Replay & Eval to test your edited loop. **Reset to built-in** replaces custom code.
+**Detach inline** or **Detach into file** gives you the handler inside `tool.def`. **Compare** shows changes against the library. Mock tests still exercise the built-in version. Use zero-write **Test draft** in **Projects** or **Builder** (or **Replay & Eval**) to test your edited loop without saving. **Reset to built-in** replaces custom code.
+
+You can also browse groups or expand presets with individual member checkboxes inside **Standard tools**, and pair them with the **Compose** dock (see [Composing loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) to update `tool.use(...)` and `loops.chat({ tools })` through a diff preview with capability/skill proposals and **Undo compose edit**.
 
 If editing or tests are disabled, check for a Studio/runtime catalog mismatch or a registration elsewhere in the bundle. If a tool is missing from `tools.list()`, check capabilities, skills and policy. Registration grants no permissions. `files_delete` requires host approval. A policy requiring confirmation hides other standard tools without an approval path.
 

@@ -277,10 +277,10 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 **Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪、流程拓扑图与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave/studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
 
-- **概览** —— 落地页：实例、区域、版本、运行时长和配置世代，活跃会话、智能体、渠道，以及采样计数器的迷你图（`/admin/api/state`、`/admin/api/metrics`）。
-- **项目工作台** —— 集成**智能体**、**编辑器**与**拓扑图**的统一工作台：按项目筛选、从新手模板或空白创建、对话或删除智能体与派生方案，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
-- **构建器** —— 聚焦智能体配置的三个标签页（**配置**、**指令**、**原始 YAML**），编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（循环代码编辑已整合进**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
-- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
+- **概览** —— 落地页：实例、区域、版本、运行时长和配置世代，活跃会话、智能体、渠道、**新建文本助手草稿**快速入门入口，以及采样计数器的迷你图（`/admin/api/state`、`/admin/api/metrics`）。
+- **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
+- **构建器** —— 聚焦智能体配置的三个标签页（**配置**、**指令**、**原始 YAML**），并在新建静态草稿上提供**组合**与**测试草稿**，编辑模型、安全、记忆方案、能力、技能、历史预算、常驻标志、`can_contact`、凭据、extras、指令与原始 YAML（完整多文件包编辑在**项目工作台**）。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
+- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety`、`safety.classifiers` 与 `safety.script_filters`）、**凭据**（全局与按用户）、**限额与预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始 YAML**（`/admin/api/config*`）。
 - **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
@@ -309,7 +309,7 @@ make desktop
 | Studio 路由 | 作用 |
 | --- | --- |
 | `POST /admin/api/runtime/restart` | 仅限提供 `can_restart` 的宿主实例。确认后发送 `{"confirm":true}`。202 表示已接受，需检查同一实例的新启动时间。 |
-| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本和模板。 |
+| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本、`standard_tools_digest`、`standard_loops_digest` 和模板（`standard-chat-v1`、`standard-file-reader-v1` 及群聊机器人模板）。 |
 | `GET /admin/api/studio/agents` · `/{name}` | 智能体列表；单个智能体连同其 YAML、循环、指令和持久化文件元数据。 |
 | `POST /admin/api/studio/agents/validate` | 对提交的定义和循环做无副作用校验。 |
 | `PUT /admin/api/studio/agents/{name}` | 若返回 `files.revision`，持久化时回传 `expect_revision`。配置、循环或提示词文件冲突会返回 409。 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |
@@ -329,7 +329,7 @@ make desktop
 | `GET /admin/api/studio/events` | 查询事件中心所需的近期入站与出站渠道事件。 |
 | `GET /admin/api/studio/plugins` · `POST .../validate` · `PUT/DELETE .../builtins/{name}` · `POST/DELETE .../packages[/{name}]` | 查看、校验并编辑内置插件覆写与自定义 TypeScript 插件包。 |
 | `GET /admin/api/workers` · `GET/POST /admin/api/worker-tokens` · `DELETE /admin/api/worker-tokens/{id}` | 列举远程 Worker 节点和活跃租约/作业，并列举/签发/吊销 Worker Bearer 令牌。 |
-| `POST /admin/api/studio/loop/test` | 使用模拟操作运行确定性的 `sandclave loop test` 场景测试。 |
+| `POST /admin/api/studio/loop/test` | 使用模拟操作运行确定性的 `sandclave loop test` 场景测试（同时驱动**回放与评估**和零写入**测试草稿**，优先级为请求 > YAML > 已保存 > 默认）。 |
 | `GET /admin/api/studio/approvals` · `POST /admin/api/studio/approvals/{id}/decision` | 查看待审批工具调用并提交允许/拒绝决定。 |
 
 **限制。** 在区域集群中，`replyrelay` 会把演练场回复与实时追踪都转发回已连接的节点，即使会话归另一个实例所有。Studio 不存聊天历史 —— 智能体的记忆才是事实来源 —— 追踪环在内存里，重启即重置。
@@ -855,7 +855,7 @@ browser:
   max_sessions: 4            # 最大并发浏览器上下文数（默认 4）
 ```
 
-配置供循环通过原生 `browser.*` 操作（`open`、`goto`、`click`、`fill`、`type`、`press`、`wait_for`、`content`、`screenshot`、`eval`、`close`，需 `net.browser` 能力）调用的 Playwright 无头浏览器引擎。若希望模型使用浏览器动作，可在循环中用 `tool.def(...)` 显式封装 `browser.*`。
+配置供循环通过原生 `browser.*` 操作（`open`、`goto`、`click`、`fill`、`type`、`press`、`wait_for`、`content`、`screenshot`、`eval`、`close`，需 `net.browser` 能力）调用的 Playwright 无头浏览器引擎。若希望模型使用浏览器动作，可通过 `tool.use("browser")` / `tool.use("preset.research")` 或在循环中用 `tool.def(...)` 显式封装 `browser.*`。
 
 `browser.goto` 及页面内请求受统一 `net` ACL 策略（包含按智能体收窄的 `agents.<name>.net`）约束，在导航前拦截回环、内网、链路本地与被拒绝的目标。`browser.screenshot` 将截图保存为媒体句柄（及可选会话 scratch 文件），而不是把原始字节塞进模型上下文。
 
@@ -983,6 +983,8 @@ packages:
   my_agent: ./loops/my-agent   # 智能体通过 loop: package:my_agent 引用
 ```
 
+运行时还内置了两个标准包：`standard_tools`（由 `tool.use(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入）与 `sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入）。
+
 ### `tools.policy` 与 `tools.http`
 
 ```
@@ -1011,7 +1013,7 @@ tools:
 
 覆盖在启动时一次性地烤进注册表，在所有工具都注册完（`tools.http`、MCP）之后、任何智能体集合暴露之前。`params` 条目点名一个 schema 没有声明的参数时会被跳过并给出警告，绝不报错。策略字段按工具生效；`kind`（`read`、`write`、`destructive`）用于分类副作用以供托管模式授权校验，而 `permission: forbidden` 把工具从每个暴露集合里移除。`tools.http` 声明的 REST 端点会以 `http:<name>` 注册，由运行时负责凭据注入与 `net` ACL 校验。
 
-**触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def` 声明的工具 —— 见下文。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
+**触达脚本声明的工具**：覆盖也可以点名循环用 `tool.def`（静态定义或工厂函数）、`tool.use` 或 `tool.builtin` 声明的工具 —— 见下文。那些条目不在启动时烤入（代码块加载之前工具并不存在）；它们在循环构建列表时解析，对着活跃的提示词注册表，所以编辑一个基于 `file:` 的提示词，会在下一次 `tools.list()` 时生效。拼错的*提示词键*对两类工具都仍是启动错误。一个既没注册、也没被任何已加载循环声明的工具名，无法在启动时抓到，所以启动时会记一行「保留给脚本声明」（列出这些名字，让拼错在任何智能体跑起来之前就可见），之后在某个循环首次声明工具却没认领它时，按名字警告一次。
 
 ### `agents`
 
@@ -1041,9 +1043,9 @@ agents:
       workflow: release-train
 ```
 
-**能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`agent.request` 和 `agent.spawn` *不是*默认值，必须显式声明。
+**能力上限**：`plugins.allow_capabilities`（全局）⊇ `agents.<name>.capabilities`（按智能体）⊇ 派生时授予（子会话）。你无法委派自己没有的能力。智能体省略 `capabilities` 时得到默认值 `[llm.chat, memory, tools, agent.send, net.http, users]` —— 注意 `net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`os.env`、`agent.request` 和 `agent.spawn` *不是*默认值，必须显式声明。
 
-**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*` 与 `openai.request`，`memory` → `memory.*` 与 `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request`/`http.get`/`http.post`（在虚拟单元模式下含 `os.env`，标准智能体下 `os.env` 由 `os.env` 能力门控），`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`scheduler` → `scheduler.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
+**能力在运行时强制执行**，而不只是在启动时校验。每种能力门控其后的脚本操作：`llm.chat` → `llm.*` 与 `openai.request`，`memory` → `memory.*` 与 `store.*`，`tools` → `tools.*`，`shell.exec` → `shell.*`，`net.ssh` → `ssh.*`，`net.http` → `http.request`/`http.get`/`http.post`，`os.env` → `os.env`（托管/虚拟单元模式下禁用），`net.search` → `search.*`，`net.browser` → `browser.*`，`net.mail` → `mail.*`，`scheduler` → `scheduler.*`，`files` → `files.*`，`session.state` → `session.state.*`，`users` → `user.*`，`channel.push` → `session.push` / `session.push_user`。省略了某个能力的智能体会被拒绝，消息点名操作、智能体和缺失的能力 —— 操作仍然可达，只是明确失败，而不是消失成 undefined 属性错误。`agent.send`、`agent.request` 和 `agent.spawn` 一直就是这样强制的；其余现在也对齐了。`runtime.*` 和 `credential.get` 刻意不受门控 —— 前者是每个智能体都需要的循环机制，后者已经由智能体自己的凭据列表划定范围。启动警告会逐条列出从每个智能体和方案收回了什么。只有为了让一个依赖「每个智能体都有每个操作」的配置继续跑，才把 `plugins.enforce_capabilities: false`（默认 `true`）。
 
 **清晰区分循环、工具与记忆命名。** 各类对象使用互不混淆的写法：
 

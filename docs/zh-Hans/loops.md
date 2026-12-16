@@ -21,6 +21,7 @@
 11. [坑点](#11-gotchas)
 12. [速查表](#12-quick-reference-table)
 13. [支持片段、覆写与路由处理器](#13-support-chunks-shadows-and-route-handlers)
+14. [使用 `sandclave:loops/v1` 组合循环](#14-composing-loops-with-sandclaveloopsv1)
 
 ---
 
@@ -306,7 +307,8 @@ files.scratch.list();
 | `agent.send` | `agent.send`（`agent.reply` 由请求归属授权，`agent.list` 按联系范围且不受门控） |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
-| `net.http` | `http.request`、`http.get`、`http.post`、`os.env` |
+| `net.http` | `http.request`、`http.get`、`http.post` |
+| `os.env` | `os.env`（托管/虚拟单元模式下禁用） |
 | `net.search` | `search.engines`、`search.web` |
 | `net.browser` | `browser.*` |
 | `net.mail` | `mail.*` |
@@ -318,7 +320,7 @@ files.scratch.list();
 | `users` | `user.current`、`user.usage`、`user.has_credential`、`user.get`、`user.list` |
 | `channel.push` | `session.push`、`session.push_user` |
 
-智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`agent.request` 和 `agent.spawn` 必须显式声明。
+智能体不写 `capabilities` 时的默认值：`llm.chat`、`memory`、`tools`、`agent.send`、`net.http`、`users`。`net.search`、`net.browser`、`net.mail`、`shell.exec`、`net.ssh`、`files`、`session.state`、`scheduler`、`channel.push`、`os.env`、`agent.request` 和 `agent.spawn` 必须显式声明。
 
 不受此表门控的：
 
@@ -372,7 +374,7 @@ agent.info() -> {
   history_budget,
   memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
             write?, recall?, embed_model?, rerank_model?, oversample? },
-  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+  shell: AgentShellInfo | null, ssh: Record<string, unknown> | null,
   skills: string[] | null, capabilities: string[] | null,
   agent_model?, instructions_append?            // 按用户的覆盖项
 }
@@ -391,6 +393,7 @@ agent.spawn(profile, spec?) -> { address, session_id, agent } // 能力：agent.
 
 - `agent.info().instructions` 是应用了按用户层之后的系统提示词；`agent_model` 和 `instructions_append` 把覆盖片段暴露出来，循环想据此分支的话可以用。
 - `agent.info().memory.stores[name].locality` 是 `deployment`、`region` 或 `instance`：存储区的数据能覆盖多远。持久对话数据（`dialogue`/`facts` 存储区）该放在 `deployment` 或 `region` 存储上；`instance` 存储随进程消亡，那它是缓存，不是历史。单实例部署可以有意用一个，区域单元里想这么做则必须在持久存储区上设 `locality_ok: true`。
+- `agent.info().shell`（绑定了 Shell 方案时）返回 `AgentShellInfo`，包含解析后的超时上限（`timeout`、`max_timeout`、`background_max_timeout`）与方案字段（`provider`、`environment`、`project`、`workdir`、`network`、`ignore`、`memory_bytes`）。
 - `agent.config()` 是作为数据的部署方案。密钥引用渲染成不透明标记 `{env: "VAR"}` / `{cred: "service"}`；解析后的值永远不过桥。
 - 地址：配置好的静态智能体是 `agent:<name>`，活跃会话（以及派生出的子会话 —— 用 `spawn_result.address`）是 `session:<id>`。`send`/`request` 不接受 `:new`。
 - `agent.request` 超时即取消；超时单位是**秒**。
@@ -473,6 +476,9 @@ store.scopes(table) -> [ "user:<uuid>", ... ]   // 仅限维护来源
 ### 6.7 `tools` 与 `tool.def`
 
 ```ts
+tool.use(name, opts?)
+tool.builtin(name, opts?) -> StandardToolDefinition
+tool.def(spec | factory)
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
 tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
@@ -546,7 +552,7 @@ http.post(url, body, opts?)
 // }
 ```
 
-任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size, truncated? }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。需要 `net.http`（`os.env` 在标准智能体下由 `os.env` 能力门控；未设置时返回 `""`，托管/cell 模式下会报错）。
+任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size, truncated? }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。`http.*` 需要 `net.http`；`os.env` 需要 `os.env` 能力（未设置时返回 `""`，托管/cell 模式下会报错）。
 
 声明式的 `tools.http` 条目也会以 `http:<name>` 注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
 
@@ -979,8 +985,8 @@ const reply = llm.chat(messages, { model: info.model });
 ### 在 Studio 里
 
 1. 启动运行时并连接 Studio（`runtime.studio.enabled`，默认开启）。
-2. 在**项目**页的**编辑器**标签中编辑循环、在**智能体**标签中配置设置与指令，并在**拓扑**标签中查看实时控制流图；点击 **校验** 检查 prelude 指令、剥离 TypeScript 注解、编译代码块并校验智能体定义。
-3. **应用** 后打开**演练场**（含**对话**与**流程**、**追踪**、**回放与评估**以及**对比**标签）。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误。
+2. 在**项目**页的**编辑器**标签中编辑循环，或打开**组合**面板（引导式 `sandclave:loops/v1` 组合，支持差异预览、可撤销编辑、展开为 `loops.turn`、**标准工具**与**配方**），在**智能体**标签中配置设置与指令，并在**拓扑**标签中查看实时控制流图；点击 **测试草稿** 进行零写入模拟测试（0 断言场景标记为 `未断言` / `Unasserted`），或点击 **校验** 检查 prelude 指令、剥离 TypeScript 注解、编译代码块并校验智能体定义。
+3. **应用** 后打开**演练场**（含**对话**与**流程**、**追踪**、**回放与评估**以及**对比**标签）。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误；**流程**会紧凑渲染 `loops.chat` 与 `loops.turn` 节点。
 4. 设置 `runtime.studio.trace_payloads: true` 可以把提示词和回复文本捕获进追踪（默认关闭）。
 
 ### 从终端
@@ -1049,10 +1055,11 @@ const reply = llm.chat(messages, { model: info.model });
 | `tools.list` / `run` | `tools` | 内联/是 | 确认拦截 |
 | `shell.*` | `shell.exec` | 是 | 一次性沙箱作业与 `shell.packages` |
 | `ssh.*` | `net.ssh` | 是 | 持久化远程 SSH 连接 |
-| `http.*` / `os.env` | `net.http` | 是/内联 | 地址防护 |
+| `http.*` | `net.http` | 是 | `net` ACL + 私有地址防护 |
+| `os.env` | `os.env` | 内联 | 托管/虚拟单元模式下禁用 |
 | `search.*` | `net.search` | 内联/是 | 网页搜索引擎与查询 |
 | `browser.*` | `net.browser` | 是 | Playwright 浏览器自动化 |
-| `mail.*` | `net.mail` | 是 | 无地址防护 |
+| `mail.*` | `net.mail` | 是 | `net` ACL + 凭据 `allowed_hosts` |
 | `files.*` | `files` | 是 | 用户范围 |
 | `user.*` | `users` | 是 | get/list 仅限维护 |
 | `runtime.triggers` | — | 内联 | 部署数据 |
@@ -1134,6 +1141,10 @@ function loop() {
   loops.chat({ tools: ["files_read"], maxToolRounds: 3 });
 }
 ```
+
+- **选项（`LoopOptions`）**：`tools?: readonly string[]`（每项要求在 `tools.list()` 中精确匹配 `1` 个工具）、`maxToolRounds?: number`（默认 `3`，范围 `1..8`）、`maxToolCalls?: number`（默认 `8`，范围 `1..32`）。序列化后的工具结果限制为单条 `16 KiB` UTF-8、单轮累计 `64 KiB` UTF-8。
+- **返回值（`TurnResult`）**：`loops.turn(input, opts?)` 返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`，其中 `reason` 为 `"tool_unavailable"`、`"invalid_call"`、`"tool_failed"`、`"limit_reached"`、`"model_failed"` 或 `"empty_response"`。
+- **在 Studio 中**：在**项目**或**构建器**打开**组合**（Compose）面板，可在 `loops.chat(...)` 与自定义 TypeScript 间切换、勾选启用工具、调整轮次与调用上限、通过**预览变更**（**撤销组合修改**可回退）查看代码与能力/技能变更建议、通过**查看 loops.turn 实现**查看内置实现，或**展开为可编辑的 TypeScript** 生成如下的 `session.inbox()` 循环；无需保存即可通过**测试草稿**验证。
 
 当你需要自定义路由、斜杠命令或多轮分支时，可以把 `loops.chat` 展开为普通的 `session.inbox()` 循环，并在每轮调用 `loops.turn(msg.text, opts)`：
 

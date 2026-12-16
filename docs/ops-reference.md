@@ -2,7 +2,7 @@
 
 Complete per-operation guide for every global op, router helper, and support chunk hook in Sandclave Prelude v2. All scripts must begin with `// af-prelude-version: 2`. TypeScript type annotations are stripped in Go before execution in QuickJS-NG; blocking ops park the session goroutine without OS threads, while inline ops and pure JS helpers execute without yielding.
 
-See [Types reference & examples](types-reference.md) for every interface and type alias, [Loop API reference](loops-reference.md) for architecture and runtime rules, and [ts/af.d.ts](ts/af.d.ts) for raw declarations.
+See [Types reference & examples](types-reference.md) for every interface and type alias, [Loop API reference](loops-reference.md) for architecture and runtime rules, [Standard tools](standard-tools.md) for `tool.use` / `tool.builtin` presets, and [ts/af.d.ts](ts/af.d.ts) / [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for raw declarations.
 
 ## `session`
 
@@ -789,6 +789,9 @@ tool.def({
 
 ### `tool.use`
 
+- **Signature**: `tool.use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void` — [StandardToolName](types-reference.md#standardtoolname), [StandardToolGroup](types-reference.md#standardtoolgroup), [StandardToolOptions](types-reference.md#standardtooloptions)
+- **Capability**: `tools` (plus each tool's underlying capability) · **Execution**: pure in-VM registration
+
 Register one [standard tool, group or preset](standard-tools.md) at the top level. Use the dotted ID here and the model name in `skills` and `tools.run`. Requires a compatible runtime, `tools` and the underlying capability.
 
 ```ts
@@ -796,6 +799,9 @@ tool.use("files", { only: ["list", "read", "grep"] });
 ```
 
 ### `tool.builtin`
+
+- **Signature**: `tool.builtin(name: StandardToolName, options?: Omit<StandardToolOptions, "only" | "exclude">): StandardToolDefinition` — [StandardToolName](types-reference.md#standardtoolname), [StandardToolOptions](types-reference.md#standardtooloptions), [StandardToolDefinition](types-reference.md#standardtooldefinition)
+- **Capability**: `tools` (plus the tool's underlying capability) · **Execution**: pure in-VM builder
 
 Create a fresh definition for one tool. [Customize it](standard-tools.md#customize-a-definition), then register with `tool.def`. Fixed arguments are hidden from the model and enforced by the handler.
 
@@ -1042,7 +1048,7 @@ function postWebhook(payload: string): boolean {
 ### `os.env`
 
 - **Signature**: `os.env(name: string): string`
-- **Capability**: `os.env` (or `net.http` in cell mode, which disables it) · **Execution**: inline
+- **Capability**: `os.env` (disabled in hosted/cell mode) · **Execution**: inline
 
 Reads an allow-listed host environment variable (returns `""` when unset; errors in hosted/virtual cell mode).
 

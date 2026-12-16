@@ -2,7 +2,7 @@
 
 本页列出 [ts/af.d.ts](../ts/af.d.ts) 中导出的每一个 `interface` 与 `type` 别名的说明及 TypeScript 使用示例。所有脚本均使用 Prelude v2（`// af-prelude-version: 2`）；TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行。
 
-每个全局操作的使用方法见[操作 API 与示例](ops-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)。
+每个全局操作的使用方法见[操作 API 与示例](ops-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，`standardTools` 树形类型见 [ts/standard_tools.d.ts](../ts/standard_tools.d.ts)，标准循环类型见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)（`LoopOptions`、`TurnFailure`、`TurnResult`；参见[标准循环包](loops-reference.md#standard-loops-sandclaveloopsv1)）。
 
 ## 共享基础类型
 

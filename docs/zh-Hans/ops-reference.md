@@ -2,7 +2,7 @@
 
 本页提供 Sandclave Prelude v2 中每个全局操作、路由器辅助方法及支持块钩子的完整说明与示例。所有脚本必须以 `// af-prelude-version: 2` 开头。TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行；阻塞操作会挂起会话协程而不占用系统线程，内联操作和纯 JS 辅助函数则不会让出执行权。
 
-接口与类型别名详情见[类型定义与示例](types-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，原始声明见 [ts/af.d.ts](../ts/af.d.ts)。
+接口与类型别名详情见[类型定义与示例](types-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，`tool.use` / `tool.builtin` 预设见[标准工具](standard-tools.md)，原始声明见 [ts/af.d.ts](../ts/af.d.ts) 与 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)。
 
 ## `session`
 
@@ -789,6 +789,9 @@ tool.def({
 
 ### `tool.use`
 
+- **签名**：`tool.use(name: StandardToolName | StandardToolGroup, options?: StandardToolOptions): void` — [StandardToolName](types-reference.md#standardtoolname)、[StandardToolGroup](types-reference.md#standardtoolgroup)、[StandardToolOptions](types-reference.md#standardtooloptions)
+- **能力要求**：`tools`（以及各工具对应的底层能力） · **执行方式**：纯 VM 内顶层注册
+
 在顶层注册单个[标准工具、工具组或预设](standard-tools.md)。此处使用点号 ID，在 `skills` 和 `tools.run` 中使用模型名称。需要兼容的运行时、`tools` 及底层能力。
 
 ```ts
@@ -796,6 +799,9 @@ tool.use("files", { only: ["list", "read", "grep"] });
 ```
 
 ### `tool.builtin`
+
+- **签名**：`tool.builtin(name: StandardToolName, options?: Omit<StandardToolOptions, "only" | "exclude">): StandardToolDefinition` — [StandardToolName](types-reference.md#standardtoolname)、[StandardToolOptions](types-reference.md#standardtooloptions)、[StandardToolDefinition](types-reference.md#standardtooldefinition)
+- **能力要求**：`tools`（以及该工具对应的底层能力） · **执行方式**：纯 VM 内构建
 
 为单个工具创建独立定义。[自定义后](standard-tools.md#customize-a-definition)用 `tool.def` 注册。固定参数对模型隐藏，并由处理器强制执行。
 
@@ -1042,7 +1048,7 @@ function postWebhook(payload: string): boolean {
 ### `os.env`
 
 - **签名**：`os.env(name: string): string`
-- **能力要求**：`os.env`（在虚拟单元模式下归属 `net.http` 且禁用） · **执行方式**：内联
+- **能力要求**：`os.env`（托管/虚拟单元模式下禁用） · **执行方式**：内联
 
 读取白名单内的宿主环境变量（未设置时返回 `""`；在托管/虚拟单元模式下会报错）。
 

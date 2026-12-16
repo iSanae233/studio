@@ -23,6 +23,7 @@ The bundled TypeScript declarations are at [ts/af.d.ts](ts/af.d.ts); open them f
 11. [Gotchas](#11-gotchas)
 12. [Quick reference table](#12-quick-reference-table)
 13. [Support chunks, shadows and route handlers](#13-support-chunks-shadows-and-route-handlers)
+14. [Composing loops with `sandclave:loops/v1`](#14-composing-loops-with-sandclaveloopsv1)
 
 ---
 
@@ -381,7 +382,8 @@ into an undefined-property error.
 | `agent.send` | `agent.send` (`agent.reply` is authorized by request ownership, `agent.list` is contact-scoped and ungated) |
 | `agent.request` | `agent.request` |
 | `agent.spawn` | `agent.spawn` |
-| `net.http` | `http.request`, `http.get`, `http.post`, `os.env` |
+| `net.http` | `http.request`, `http.get`, `http.post` |
+| `os.env` | `os.env` (disabled in hosted/cell mode) |
 | `net.search` | `search.engines`, `search.web` |
 | `net.browser` | `browser.*` |
 | `net.mail` | `mail.*` |
@@ -395,7 +397,7 @@ into an undefined-property error.
 
 Defaults when an agent omits `capabilities`: `llm.chat`, `memory`, `tools`,
 `agent.send`, `net.http`, `users`. Declare `net.search`, `net.browser`, `net.mail`, `shell.exec`,
-`net.ssh`, `files`, `session.state`, `scheduler`, `channel.push`, `agent.request`, and `agent.spawn` explicitly.
+`net.ssh`, `files`, `session.state`, `scheduler`, `channel.push`, `os.env`, `agent.request`, and `agent.spawn` explicitly.
 
 Not gated by this table:
 
@@ -459,7 +461,7 @@ agent.info() -> {
   history_budget,
   memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
             write?, recall?, embed_model?, rerank_model?, oversample? },
-  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+  shell: AgentShellInfo | null, ssh: Record<string, unknown> | null,
   skills: string[] | null, capabilities: string[] | null,
   agent_model?, instructions_append?            // per-user overrides
 }
@@ -485,6 +487,7 @@ agent.spawn(profile, spec?) -> { address, session_id, agent } // cap: agent.spaw
   `instance` store dies with the process, which makes it a cache, not history.
   A single-instance deployment may use one deliberately, and a regional cell
   must set `locality_ok: true` on a durable store to do so.
+- `agent.info().shell` (when a shell profile is bound) returns `AgentShellInfo` with resolved timeout bounds (`timeout`, `max_timeout`, `background_max_timeout`) and profile fields (`provider`, `environment`, `project`, `workdir`, `network`, `ignore`, `memory_bytes`).
 - `agent.config()` is the deployment profile as data. Secret references render
   as opaque markers `{env: "VAR"}` / `{cred: "service"}`; resolved values never
   cross the bridge.
@@ -592,6 +595,9 @@ enumerates user scopes without reading one user's turn.
 ### 6.7 `tools` and `tool.def`
 
 ```ts
+tool.use(name, opts?)
+tool.builtin(name, opts?) -> StandardToolDefinition
+tool.def(spec | factory)
 tools.list() -> [ { type: "function", function: { name, description, parameters } } ]
 tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
@@ -688,8 +694,7 @@ completed; `status` says what the server said). The body is capped at 10 MiB
 (`truncated` is set when it was cut); `save_to` also writes the full response
 bytes to scratch (`saved: { name, handle, size, truncated? }`) while still returning `body`
 up to the 10 MiB cap. Private, loopback, link-local and reserved destinations
-are refused in the dialer unless allowed by `net` ACLs. Needs `net.http` (which also
-gates `os.env`; `os.env` returns `""` when unset and errors in hosted/cell mode).
+are refused in the dialer unless allowed by `net` ACLs. `http.*` requires `net.http`; `os.env` requires the `os.env` capability (`os.env` returns `""` when unset and errors in hosted/cell mode).
 
 Declarative `tools.http` entries also register as model-visible tools under `http:<name>`, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
 
@@ -1162,8 +1167,8 @@ const reply = llm.chat(messages, { model: info.model });
 ### In Studio
 
 1. Start the runtime and connect Studio (`runtime.studio.enabled`, default on).
-2. In **Projects**, edit the loop in the **Editor** tab, configure agent settings and instructions in **Agents**, and inspect the live control-flow graph in **Topology**; press **Validate** to check the prelude directive, strip TypeScript annotations, compile the chunk, and validate the agent definition.
-3. **Apply** and open **Playground** (**Chat** + **Flow**, **Trace**, **Replay & Eval**, and **Compare** tabs). Each turn streams a trace: `turn.start`, `op.start`/`op.end` (model, tool, duration, tokens), safety decisions, replies, and loop errors.
+2. In **Projects**, edit the loop in the **Editor** tab or use the **Compose** dock (guided `sandclave:loops/v1` composition with diff preview, undoable edits, expand to `loops.turn`, **Standard tools**, and **Recipes**), configure agent settings and instructions in **Agents**, and inspect the live control-flow graph in **Topology**; press **Test draft** for a zero-write mocked run (`Unasserted` when a scenario has 0 assertions) or **Validate** to check the prelude directive, strip TypeScript annotations, compile the chunk, and validate the agent definition.
+3. **Apply** and open **Playground** (**Chat** + **Flow**, **Trace**, **Replay & Eval**, and **Compare** tabs). Each turn streams a trace: `turn.start`, `op.start`/`op.end` (model, tool, duration, tokens), safety decisions, replies, and loop errors; **Flow** renders compact `loops.chat` and `loops.turn` nodes alongside custom control flow.
 4. Set `runtime.studio.trace_payloads: true` to capture prompt and reply text
    in the trace (off by default).
 
@@ -1261,10 +1266,11 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `tools.list` / `run` | `tools` | inline/yes | confirm interception |
 | `shell.*` | `shell.exec` | yes | one-off sandbox jobs & `shell.packages` |
 | `ssh.*` | `net.ssh` | yes | persistent remote SSH connections |
-| `http.*` / `os.env` | `net.http` | yes/inline | address guard |
+| `http.*` | `net.http` | yes | `net` ACL + private-address guard |
+| `os.env` | `os.env` | inline | disabled in hosted/cell mode |
 | `search.*` | `net.search` | inline/yes | web search engines & queries |
 | `browser.*` | `net.browser` | yes | Playwright browser automation |
-| `mail.*` | `net.mail` | yes | no address guard |
+| `mail.*` | `net.mail` | yes | `net` ACL + credential `allowed_hosts` |
 | `files.*` | `files` | yes | user-scoped |
 | `user.*` | `users` | yes | maintenance-only get/list |
 | `runtime.triggers` | — | inline | deployment data |
@@ -1371,6 +1377,10 @@ function loop() {
   loops.chat({ tools: ["files_read"], maxToolRounds: 3 });
 }
 ```
+
+- **Options (`LoopOptions`)**: `tools?: readonly string[]` (each entry requires an exact `1` match in `tools.list()`), `maxToolRounds?: number` (default `3`, bounds `1..8`), and `maxToolCalls?: number` (default `8`, bounds `1..32`). Serialized tool results are bounded to `16 KiB` UTF-8 per result and `64 KiB` cumulative per turn.
+- **Return value (`TurnResult`)**: `loops.turn(input, opts?)` returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }` where `reason` is one of `"tool_unavailable"`, `"invalid_call"`, `"tool_failed"`, `"limit_reached"`, `"model_failed"`, or `"empty_response"`.
+- **In Studio**: open the **Compose** dock in **Projects** or **Builder** to switch between `loops.chat(...)` and custom TypeScript, toggle offered tools, adjust round/call limits, preview code and capability/skill changes in **Review changes** (**Undo compose edit** reverts the last edit), inspect **View loops.turn implementation**, or **Expand chat into editable TypeScript** into a `session.inbox()` loop like the one below; verify changes without saving via **Test draft**.
 
 When you need custom routing, slash commands, or multi-turn branching, expand `loops.chat` into a normal `session.inbox()` loop and call `loops.turn(msg.text, opts)` per turn:
 

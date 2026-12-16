@@ -199,7 +199,7 @@ agent.info() -> { name, session_id, address, model, agent_model?, instructions,
                   instructions_append?, history_budget,
                   memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
                             write?, recall?, embed_model?, rerank_model?, oversample? },
-                  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+                  shell: AgentShellInfo | null, ssh: Record<string, unknown> | null,
                   skills: string[] | null, capabilities: string[] | null }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
@@ -286,6 +286,9 @@ store.scopes(table?) -> string[]                        // 仅限维护
 #### `tools` —— 能力：`tools`
 
 ```ts
+tool.use(name, opts?)
+tool.builtin(name, opts?) -> StandardToolDefinition
+tool.def(spec | factory)
 tools.list() -> [ToolSpec]
 tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
@@ -405,7 +408,9 @@ browser.close(id) -> { ok }
 // browser.content 支持 `mode: "text" | "html" | "markdown" | "links"` 与 `save_to`（"links" 除外）。
 ```
 
-#### `http` 与 `os` —— 能力：`net.http`
+#### `http` 与 `os` —— 能力：`net.http`、`os.env`
+
+`http.*` 需要 `net.http`；`os.env` 需要 `os.env`（托管/cell 模式下禁用）；`os.time` 与 `os.date` 无需能力。
 
 ```ts
 http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
@@ -677,11 +682,47 @@ function loop() {
 - `loops.chat(options?)`：先校验 `options`，随后挂起在 `session.inbox()` 上，对非用户消息或空白消息调用 `session.skip("expected_user_text")`，对其余消息调用 `loops.turn(msg.text, options)` 并发送一次回复（或通用失败提示）。
 - `loops.turn(input, options?)`：校验 `input` 与 `options`，读取一次 `agent.info()`，在 `options.tools` 非空时调用一次 `tools.list()`（每个请求名称必须精确匹配 1 个可见工具），在 `maxToolRounds`（默认 `3`，范围 `1..8`）和 `maxToolCalls`（默认 `8`，范围 `1..32`）限制内顺序执行 `tools.run`，限制序列化后的 UTF-8 工具结果大小（单条 `16 KiB`、累计 `64 KiB`），并返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`。
 
+| `LoopOptions` 字段 | 类型 | 默认值 | 范围 / 说明 |
+| --- | --- | --- | --- |
+| `tools` | `readonly string[]` | `[]` | 在 `tools.list()` 中每项须精确匹配 `1` 个工具 |
+| `maxToolRounds` | `number` | `3` | `1..8` |
+| `maxToolCalls` | `number` | `8` | `1..32` |
+
+| `TurnFailure` 原因 | 含义 |
+| --- | --- |
+| `"tool_unavailable"` | 请求的工具在 `tools.list()` 中缺失或重复 |
+| `"invalid_call"` | 模型发起了未请求的工具调用或参数格式无效 |
+| `"tool_failed"` | `tools.run` 失败或抛出异常 |
+| `"limit_reached"` | 超出 `maxToolRounds`、`maxToolCalls` 或 UTF-8 结果上限（`16 KiB`/`64 KiB`） |
+| `"model_failed"` | `llm.chat` 调用失败 |
+| `"empty_response"` | 模型既未返回文本也未发起工具调用 |
+
 ```ts
 // af-prelude-version: 2
 import { loops } from "sandclave:loops/v1";
 
 function loop() {
   loops.chat();
+}
+```
+
+需要自定义路由或命令时，可在自己的 `session.inbox()` 循环内调用 `loops.turn`：
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type !== "user" || !msg.text) {
+      session.skip("expected_user_text");
+      continue;
+    }
+    const res = loops.turn(msg.text, { tools: ["files_read"], maxToolRounds: 3 });
+    session.send(res.ok ? res.text : "Unable to answer right now.");
+  }
 }
 ```

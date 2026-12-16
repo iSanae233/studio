@@ -86,17 +86,27 @@ switcher live in the connection pill in the command bar.
 ## Screens
 
 - **Overview** — instance, region, version, uptime and config epoch; live
-  sessions; storage usage vs cap meter; onboarding checklist; agents and
-  channels; credential store; sparklines of sampled counters; the instance
-  registry. Refreshes every five seconds.
-- **Projects** — IDE-style workbench with **Agents**, **Editor**, and **Topology** views for managing agents and spawn profiles (project filter, capabilities, persisted/runtime-only & live-session badges, starter templates, chat, Builder, and delete), multi-file TypeScript loops, shared packages, Orchestrator+Worker scaffolding, docked Run/Docs panels, and interactive Project/Loop topology with live multi-agent SSE trace overlay.
+  sessions; storage usage vs cap meter; onboarding checklist (including **New
+  text assistant draft**); agents and channels; credential store; sparklines of
+  sampled counters; the instance registry. Refreshes every five seconds.
+- **Projects** — IDE-style workbench with **Agents**, **Editor**, **Compose**,
+  and **Topology** views for managing agents and spawn profiles (project filter,
+  capabilities, persisted/runtime-only & live-session badges, standard assistant
+  and group chatbot starter templates, chat, Builder, and delete), guided
+  `sandclave:loops/v1` composition (diff preview, undoable edits, expand to
+  `loops.turn`, preset member checkboxes in **Standard tools**, entry-targeted
+  **Recipes**), zero-write **Test draft** (`Unasserted` badge and model /
+  instructions source chips), `QuickOpen` symbol jump, multi-file TypeScript
+  loops, shared packages, Orchestrator+Worker scaffolding, docked Run/Docs
+  panels, and interactive Project/Loop topology with live multi-agent SSE trace
+  overlay.
 - **Builder** — agent and spawn-profile configuration across three tabs
   (`Config`, `Instructions`, `Raw YAML`) with preset pickers (model, memory, safety,
   net, shell, ssh), limits/budgets, Starter settings, capabilities, tools,
-  `can_contact`, credentials, extras, a Loop Source summary card linking to
-  Projects, and docked Run / Script reference panels. **Validate** runs the
-  runtime's boot-equivalent check, **Apply** installs it live, and **Apply &
-  save** persists it.
+  `can_contact`, credentials, extras, **Compose** and **Test draft** on new
+  static drafts, a Loop Source summary card linking to Projects, and docked Run /
+  Script reference panels. **Validate** runs the runtime's boot-equivalent check,
+  **Apply** installs it live, and **Apply & save** persists it.
 - **Playground** — three-pane workspace: left **Threads** pane (agent picker,
   recent threads, optional act-as-user), wide center main pane with **Trace**
   (aggregated `op.start`/`op.end` ops with durations, time-travel scrubber, pin
@@ -140,11 +150,12 @@ switcher live in the connection pill in the command bar.
 Multi-file TypeScript loop editing lives in **Projects** (and shared packages /
 built-in overrides in **Configuration → Plugins**). Diagnostics, completion, and
 hover come from the TypeScript analyzer (`src/script`): the chunk contract
-(`// af-prelude-version: 2`, a top-level `loop()`), unknown prelude names with
+(`// af-prelude-version: 2`, `sandclave:loops/v1` module resolution, a top-level `loop()`), unknown prelude names with
 "did you mean", capability checks against the agent's effective capabilities,
-and Sandclave-specific hazards; `src/script` also powers Loop Flow CFG
-(`loopFlow.ts`) and static Topology extraction (`topology.ts`). The runtime's
-**Validate** is still the authoritative compile.
+and Sandclave-specific hazards; `src/script` also powers `composition.ts`,
+`standardLoops.generated.ts`, Loop Flow CFG (`loopFlow.ts`), and static
+Topology extraction (`topology.ts`). The runtime's **Validate** is still the
+authoritative compile.
 
 ### Unsaved edits
 
@@ -234,7 +245,7 @@ npm run typecheck    # tsc -b
 npm test             # vitest: API client, proxy, script analyzer, topology, screen logic
 npm run check        # typecheck (including E2E), compile reference examples, run Vitest
 npm run build        # production Vite bundle
-npm run test:e2e     # Playwright end-to-end suite
+npm run test:e2e     # Playwright end-to-end suite (set PLAYWRIGHT_CHROME_PATH for system Chrome)
 ```
 
 The documentation is not copied into this app: `src/docs/library.ts` bundles

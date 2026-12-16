@@ -27,7 +27,7 @@ Sandclave runs LLM-powered agents that can remember, use tools, execute shell co
 
 - **Core & concurrency**: Actor-per-session runtime (`CGO_ENABLED=0`), embedded `QuickJS-NG` (over `wazero`) loops, scheduler triggers, budgets, safety filters, and Prometheus-style metrics.
 - **Storage & vector search**: SQLite, Redis, and PostgreSQL for key/value and document rows, an in-memory volatile store, and vector search across pgvector, Qdrant, Redis Stack/RediSearch, PostgreSQL (`vector`), or SQLite.
-- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, decision providers (`openai-decisions`, `gemini-decisions`, `systemone` for `llm.decide()`), and `rerank` providers; MCP (sandboxed stdio / Streamable HTTP), declarative HTTP tools, script-declared tools (`tool.def`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs and declarative Nix packages (`shell.packages()`, `nova-nix` on Windows).
+- **Models & tools**: Sandclave Router (`sandclave`), Anthropic Messages, OpenAI Chat Completions, OpenAI Responses, Gemini Interactions, decision providers (`openai-decisions`, `gemini-decisions`, `systemone` for `llm.decide()`), and `rerank` providers; MCP (sandboxed stdio / Streamable HTTP), declarative HTTP tools, standard tools (`tool.use`, `tool.builtin`), script-declared tools (`tool.def`), embedded standard loops (`sandclave:loops/v1`), native web search (`search.*`), Playwright headless browser (`browser.*`), and sandboxed shell/SSH/file ops governed by unified `net` ACLs and declarative Nix packages (`shell.packages()`, `nova-nix` on Windows).
 - **Channels & delivery**: Webhook (sync/async), GitHub webhooks (`github`), Telegram, QQ Bot, OneBot v11/v12 (`onebot11`, `onebot12`), Feishu/Lark, WeCom, Discord, Slack, Email (IMAP/SMTP), and `openai` Chat Completions sharing one listener.
 - **Operations & tenancy**: Unified media/files store with snapshot versioning, user/group identity and quota layers, tenant shared memory pools, encrypted credentials, append-only log plane, disaggregated remote workers (`sandclave worker`) with isolated per-job netstack, regional fleet mode, and the headless Studio Admin API (`/admin/api/`).
 
@@ -144,7 +144,7 @@ Sandclave Studio hosts complete sample deployments under [`examples/`](https://g
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-Studio's **New agent** dialog offers the same four templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in **Projects**.
+Studio's **New agent** dialog starts with **Text assistant** (`standard-chat-v1`) and **File reader assistant** (`standard-file-reader-v1`) built on `sandclave:loops/v1`, alongside the four group chatbot templates (**QQ Group Chatbot (FTS5)**, **QQ Group Chatbot (Embedding)**, **Telegram Group Chatbot (FTS5)**, and **Telegram Group Chatbot (Embedding)**) with zero-TS **Starter settings** when creating an agent in **Projects**.
 
 ### Connecting & Using Studio
 
@@ -153,8 +153,8 @@ Studio endpoints under `/admin/api/studio/` are enabled by default (`runtime.stu
 1. **Authenticate** with `ADMIN_TOKEN` or configure named tokens under `runtime.admin.operators`. For local desktop or proxy use, set `runtime.admin.socket` to a Unix socket or Windows named pipe. A token is still required.
 2. **Browser connections** through Studio’s local proxy need no CORS changes. For direct access, list the exact origin in `runtime.admin.cors_origins` (for example `["http://127.0.0.1:5173"]`).
 3. **Workbench**:
-   - **Projects**: edit multi-file loop bundles in **Editor**, configure models/capabilities/instructions in **Agents**, and inspect the live control-flow graph in **Topology**.
-   - **Playground**: chat in **Chat** while following the executing node in **Flow**, inspect op timings/tokens/safety decisions in **Trace**, run deterministic mocked scenarios in **Replay & Eval**, and diff runs in **Compare**.
+   - **Projects**: edit multi-file loop bundles in **Editor**, use the **Compose** dock for guided `sandclave:loops/v1` composition (with diff preview, undoable edits, expand to `loops.turn`, **Standard tools**, **Recipes**, and zero-write **Test draft**), configure models/capabilities/instructions in **Agents**, and inspect the live control-flow graph in **Topology**.
+   - **Playground**: chat in **Chat** while following the executing node (including `loops.chat` and `loops.turn`) in **Flow**, inspect op timings/tokens/safety decisions in **Trace**, run deterministic mocked scenarios in **Replay & Eval** (`Unasserted` marks 0-assertion runs), and diff runs in **Compare**.
 
 ### Connect a real model
 

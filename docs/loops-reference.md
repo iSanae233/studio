@@ -201,7 +201,7 @@ agent.info() -> { name, session_id, address, model, agent_model?, instructions,
                   instructions_append?, history_budget,
                   memory: { stores?: { [name]: { backend, table, features: string[] | null, locality } },
                             write?, recall?, embed_model?, rerank_model?, oversample? },
-                  shell: Record<string, unknown> | null, ssh: Record<string, unknown> | null,
+                  shell: AgentShellInfo | null, ssh: Record<string, unknown> | null,
                   skills: string[] | null, capabilities: string[] | null }
 agent.config() -> { name, model, instructions_path, instructions_prompt?,
                     prompts: { [name]: "", ... },
@@ -288,6 +288,9 @@ Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range
 #### `tools` — cap: `tools`
 
 ```ts
+tool.use(name, opts?)
+tool.builtin(name, opts?) -> StandardToolDefinition
+tool.def(spec | factory)
 tools.list() -> [ToolSpec]
 tools.run(name, args?, opts?) -> unknown
 // opts: { idempotency_key?: "..." }
@@ -407,7 +410,9 @@ browser.close(id) -> { ok }
 // browser.content supports `mode: "text" | "html" | "markdown" | "links"` and `save_to` (except "links").
 ```
 
-#### `http` and `os` — cap: `net.http`
+#### `http` and `os` — caps: `net.http`, `os.env`
+
+`http.*` requires `net.http`; `os.env` requires `os.env` (disabled in hosted/cell mode); `os.time` and `os.date` are ungated.
 
 ```ts
 http.request(opts) -> { ok, status, headers, body, truncated?, saved?, save_error? }
@@ -679,11 +684,47 @@ Import `{ loops }` using ES named import syntax (`import { loops } from "sandcla
 - `loops.chat(options?)`: validates `options`, parks on `session.inbox()`, skips non-user or blank messages with `"expected_user_text"`, calls `loops.turn(msg.text, options)`, and sends the reply (or generic failure message) once.
 - `loops.turn(input, options?)`: validates `input` and `options`, reads `agent.info()` once, calls `tools.list()` once when `options.tools` is non-empty (requiring exact `1` match per requested name), runs up to `maxToolRounds` (default `3`, bounds `1..8`) and `maxToolCalls` (default `8`, bounds `1..32`) with sequential `tools.run` dispatch, bounds serialized UTF-8 tool results (`16 KiB` per result, `64 KiB` cumulative), and returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }`.
 
+| `LoopOptions` field | Type | Default | Bounds / Notes |
+| --- | --- | --- | --- |
+| `tools` | `readonly string[]` | `[]` | Exact `1` match per name in `tools.list()` |
+| `maxToolRounds` | `number` | `3` | `1..8` |
+| `maxToolCalls` | `number` | `8` | `1..32` |
+
+| `TurnFailure` reason | Meaning |
+| --- | --- |
+| `"tool_unavailable"` | Requested tool missing or duplicated in `tools.list()` |
+| `"invalid_call"` | Model emitted a tool call outside the requested list or malformed arguments |
+| `"tool_failed"` | `tools.run` failed or threw |
+| `"limit_reached"` | `maxToolRounds`, `maxToolCalls`, or UTF-8 result cap (`16 KiB`/`64 KiB`) exceeded |
+| `"model_failed"` | `llm.chat` failed |
+| `"empty_response"` | Model returned no text and no tool calls |
+
 ```ts
 // af-prelude-version: 2
 import { loops } from "sandclave:loops/v1";
 
 function loop() {
   loops.chat();
+}
+```
+
+For custom routing or commands, call `loops.turn` inside your own `session.inbox()` loop:
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files.read");
+
+function loop() {
+  while (true) {
+    const msg = session.inbox();
+    if (msg.type !== "user" || !msg.text) {
+      session.skip("expected_user_text");
+      continue;
+    }
+    const res = loops.turn(msg.text, { tools: ["files_read"], maxToolRounds: 3 });
+    session.send(res.ok ? res.text : "Unable to answer right now.");
+  }
 }
 ```

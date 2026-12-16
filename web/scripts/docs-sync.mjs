@@ -1,6 +1,6 @@
 // Sync contract files from the core runtime repository (SANDCLAVE_DIR or ../sandclave)
 // into docs/ with normalized LF line endings, and deterministically generate
-// web/src/script/api.generated.ts from docs/ts/af.d.ts.
+// web/src/script/{api,standardTools,standardLoops}.generated.ts.
 import { execFileSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'

@@ -2,7 +2,7 @@
 
 Complete guide and TypeScript usage examples for every exported `interface` and `type` alias in [ts/af.d.ts](ts/af.d.ts). All scripts use Prelude v2 (`// af-prelude-version: 2`); TypeScript type annotations are stripped in Go before execution in QuickJS-NG.
 
-See [Ops reference & examples](ops-reference.md) for every operation, and [Loop API reference](loops-reference.md) for architecture and runtime rules.
+See [Ops reference & examples](ops-reference.md) for every operation, [Loop API reference](loops-reference.md) for architecture and runtime rules, [ts/standard_tools.d.ts](ts/standard_tools.d.ts) for `standardTools` tree types, and [ts/standard_loops.d.ts](ts/standard_loops.d.ts) (`LoopOptions`, `TurnFailure`, `TurnResult`; see [Standard loops](loops-reference.md#standard-loops-sandclaveloopsv1)).
 
 ## Shared Primitives
 

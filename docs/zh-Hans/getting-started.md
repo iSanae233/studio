@@ -27,7 +27,7 @@ Sandclave 运行由 LLM 驱动的智能体：它们会记忆、会调用工具�
 
 - **核心与并发**：每个会话一个 actor（`CGO_ENABLED=0`），基于 `wazero` 运行的 `QuickJS-NG` 脚本循环、定时触发器、预算与安全过滤器以及指标收集。
 - **存储与向量检索**：支持 SQLite、Redis 和 PostgreSQL 键值/文档存储与内存易失存储；向量检索支持 pgvector、Qdrant、Redis Stack/RediSearch、PostgreSQL (`vector`) 与 SQLite。
-- **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions、决策模型提供商（`openai-decisions`、`gemini-decisions`、`systemone`，供 `llm.decide()` 使用）与 `rerank`；支持 MCP（沙箱化 stdio / Streamable HTTP）、声明式 HTTP 工具、脚本工具（`tool.def`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力与声明式 Nix 包管理（`shell.packages()`，Windows 原生 `nova-nix`）。
+- **模型与工具**：支持 **Sandclave Router（`sandclave`）** 及 Anthropic Messages、OpenAI Chat Completions / Responses、Gemini Interactions、决策模型提供商（`openai-decisions`、`gemini-decisions`、`systemone`，供 `llm.decide()` 使用）与 `rerank`；支持 MCP（沙箱化 stdio / Streamable HTTP）、声明式 HTTP 工具、标准工具（`tool.use`、`tool.builtin`）、脚本工具（`tool.def`）、内置标准循环包（`sandclave:loops/v1`）、原生网络搜索（`search.*`）、Playwright 无头浏览器（`browser.*`）以及受统一 `net` ACL 约束的沙箱 Shell/SSH/文件能力与声明式 Nix 包管理（`shell.packages()`，Windows 原生 `nova-nix`）。
 - **渠道与接入**：支持 Webhook（同步/异步）、GitHub Webhook（`github`）、Telegram、QQ 机器人、OneBot v11/v12（`onebot11`、`onebot12`）、飞书/Lark、企业微信、Discord、Slack、邮件（IMAP/SMTP）与 `openai`，共享同一监听端口。
 - **运维与多租户**：统一的媒体与文件快照存储、身份与用户配额层、租户共享记忆池、加密凭据存储、仅追加日志平面、带单作业隔离网络栈的分布式远程沙箱执行节点（`sandclave worker`）、区域集群模式以及无头 Studio 管理 API（`/admin/api/`）。
 
@@ -144,7 +144,7 @@ Sandclave Studio 仓库在 [`examples/`](https://github.com/sandclave/studio/tre
 ./sandclave run -config examples/qq-group-bot-fts/sandclave.yaml
 ```
 
-在**项目**中创建智能体时，Studio 的 **新建智能体** 对话框会提供同样四个起始模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**。
+在**项目**中创建智能体时，Studio 的 **新建智能体** 对话框首先提供基于 `sandclave:loops/v1` 的 **文本助手**（`standard-chat-v1`）与 **文件读取助手**（`standard-file-reader-v1`），并配有四个群聊机器人模板（**QQ 群聊机器人 (FTS5)**、**QQ 群聊机器人 (Embedding)**、**Telegram 群聊机器人 (FTS5)** 和 **Telegram 群聊机器人 (Embedding)**），内置无需编写 TS 的 **模板设置**。
 
 ### 连接与使用 Studio
 
@@ -153,8 +153,8 @@ Sandclave 的 Studio API 默认开启（`runtime.studio.enabled: true`），挂�
 1. **认证**：设置 `ADMIN_TOKEN` 或通过 `runtime.admin.operators` 配置具名令牌。本地桌面或代理可以使用 `runtime.admin.socket` 指定 Unix 域套接字或 Windows 命名管道。仍需要令牌。
 2. **CORS（网页版 Studio）**：通过同源本地代理连接无需修改 CORS。浏览器跨源直连时，将完整源站加入 `runtime.admin.cors_origins`（例如 `["http://127.0.0.1:5173"]`）。
 3. **工作台**：
-   - **项目**：在**编辑器**中编辑多文件循环包，在**智能体**中配置模型、能力与指令，并在**拓扑**中查看实时控制流图。
-   - **演练场**：在**对话**中发消息并跟随**流程**高亮执行节点，在**追踪**中查看操作耗时、Token 与安全决策，在**回放与评估**中运行确定性模拟场景，并在**对比**中比较不同运行结果。
+   - **项目**：在**编辑器**中编辑多文件循环包，通过**组合**面板（**Compose**）引导式配置 `sandclave:loops/v1`（支持差异预览、可撤销编辑、展开为 `loops.turn`、**标准工具**、**配方**与零写入**测试草稿**），在**智能体**中配置模型、能力与指令，并在**拓扑**中查看实时控制流图。
+   - **演练场**：在**对话**中发消息并跟随**流程**高亮执行节点（支持 `loops.chat` 与 `loops.turn`），在**追踪**中查看操作耗时、Token 与安全决策，在**回放与评估**中运行确定性模拟场景（0 断言运行会标记为 `未断言` / `Unasserted`），并在**对比**中比较不同运行结果。
 
 ### 接入真实模型
 

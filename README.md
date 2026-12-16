@@ -14,6 +14,12 @@ In Projects, open a loop and select **Standard tools**. Search by operation, sel
 
 Studio checks the connected Runtime’s catalog digest before editing or testing standard tools. Use a matching Runtime checkout for `make docs-sync SANDCLAVE_DIR=../sandclave`. The bundled catalog, handler source and declarations are generated from that checkout.
 
+## Loop composition (`sandclave:loops/v1`)
+
+In **Projects** and **Builder**, open **Compose** to configure stateless `loops.chat(...)` agents backed by the embedded `sandclave:loops/v1` package without writing boilerplate: toggle offered tools, adjust `maxToolRounds` (`1–8`) and `maxToolCalls` (`1–32`), inspect **View loops.turn implementation**, or **Expand chat into editable TypeScript** into a `session.inbox()` loop. **Review changes** previews code diffs alongside capability and skill proposals before updating the draft, and **Undo compose edit** reverts the last edit.
+
+New agents can start from `standard-chat-v1` (**Text assistant**) or `standard-file-reader-v1` (**File reader assistant**) in addition to the four group chatbot templates, and **Test draft** runs zero-write mocked checks (`Unasserted` when 0 assertions are present). Studio checks `standard_loops_digest` against the connected Runtime catalog before enabling standard loop composition.
+
 ## Repository Layout
 
 | Path | Contents |
@@ -58,7 +64,7 @@ For Windows cross-compilation (`make -C desktop windows`) and platform installer
 
 ```bash
 make test       # runs web typecheck + Vitest and desktop Go tests
-make docs-sync  # syncs api/openapi/users.yaml and api/ts/af.d.ts from ../sandclave
+make docs-sync  # syncs openapi/users.yaml and af/standard_tools/standard_loops .d.ts + generated TS from ../sandclave
 ```
 
 ## Connecting to a Runtime

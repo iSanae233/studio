@@ -107,6 +107,8 @@ QuickJS-NG VM state and capability set. `package:<name>` is also accepted
 directly as an agent's `loop:` reference. Editing a package or any file in a
 multi-file bundle restarts the sessions that use it.
 
+The runtime also ships two built-in embedded packages: `sandclave:loops/v1` (ES-imported via `import { loops } from "sandclave:loops/v1"`, see [Script loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) and `standard_tools` (loaded by `tool.use(...)` / `tool.builtin(...)`, or `// af-import: standard_tools`, see [Standard tools](standard-tools.md)).
+
 ## 4. What still needs Go
 
 Compiled drivers remain compiled: a new LLM wire protocol, a new memory/vector
@@ -200,7 +202,7 @@ expect_not_contains: ["error"]
 ```
 
 `loop test` runs the real actor against fake LLM/tool/channel dependencies, so
-it needs no credentials and no network. You can also run and diff scenarios interactively in Studio's **Playground → Replay & Eval** tab. See `internal/looptest` for the full scenario schema.
+it needs no credentials and no network. You can also run and diff scenarios interactively in Studio's **Playground → Replay & Eval** tab, or run zero-write **Test draft** directly from **Projects**, **Builder**, and **Compose**. See `internal/looptest` and `examples/ts-loop-starter` (`chat`, `file_reader`, `file_reader_expanded`, `bundle`) for the full scenario schema and starter examples.
 
 ## Hooks and extension points
 
