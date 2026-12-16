@@ -1,3 +1,4 @@
+import { DialogPreview } from './DialogPreview'
 import { useState } from 'react'
 import { Button, Field, Input, Modal } from '@/components/ui'
 import { t } from '@/i18n'
@@ -23,37 +24,24 @@ export function ExtractHelperDialog({
   const previewCall = `import { ${cleanFn} } from '${importPath}'\n// ... ${cleanFn}()`
 
   return (
-    <Modal open={open} onClose={onClose} title={t('projects.extract.title')} width={520}>
-      <div className="space-y-3 text-xs">
-        <Field label={t('projects.extract.fnName')}>
-          <Input value={fnName} onChange={(e) => setFnName(e.target.value)} />
-        </Field>
-        <Field label={t('projects.extract.filePath')}>
-          <Input value={filePath} onChange={(e) => setFilePath(e.target.value)} />
-        </Field>
-        <div className="space-y-1">
-          <div className="text-[11px] font-medium text-faint">{t('projects.extract.previewHelper', { file: cleanFile })}</div>
-          <pre className="max-h-32 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{previewHelper}</pre>
+    <Modal open={open} onClose={onClose} title={t('projects.extract.title')} width={760}
+      footer={<>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
+        <Button variant="primary" onClick={() => { onExtract(cleanFile, cleanFn); onClose() }}>
+          {t('projects.extract.apply')}
+        </Button>
+      </>}>
+      <div className="space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('projects.extract.fnName')}>
+            <Input mono value={fnName} onChange={e => setFnName(e.target.value)} />
+          </Field>
+          <Field label={t('projects.extract.filePath')}>
+            <Input mono value={filePath} onChange={e => setFilePath(e.target.value)} />
+          </Field>
         </div>
-        <div className="space-y-1">
-          <div className="text-[11px] font-medium text-faint">{t('projects.extract.previewImport')}</div>
-          <pre className="overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-muted">{previewCall}</pre>
-        </div>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={() => {
-              onExtract(cleanFile, cleanFn)
-              onClose()
-            }}
-          >
-            {t('projects.extract.apply')}
-          </Button>
-        </div>
+        <DialogPreview title={t('projects.extract.previewHelper', { file: cleanFile })}>{previewHelper}</DialogPreview>
+        <DialogPreview title={t('projects.extract.previewImport')}>{previewCall}</DialogPreview>
       </div>
     </Modal>
   )

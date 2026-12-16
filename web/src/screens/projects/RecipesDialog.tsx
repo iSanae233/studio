@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DialogComparison, DialogPreview, catalogRow } from './DialogPreview'
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
 import { LOOP_RECIPES, type LoopRecipe } from '@/script/starters'
@@ -22,92 +23,54 @@ export function RecipesDialog({
   const [previewing, setPreviewing] = useState(false)
   const recipe = LOOP_RECIPES.find((r) => r.id === selected) ?? LOOP_RECIPES[0]
   const code = recipe.code(preludeVersion)
+  const close = () => {
+    setPreviewing(false)
+    onClose()
+  }
   const hasExisting = Boolean(currentCode && currentCode.trim() && currentCode !== code)
 
   return (
-    <Modal open={open} onClose={onClose} title={t('projects.recipes.title')} subtitle={targetLabel} width={760}>
-      <div className="grid gap-3 sm:grid-cols-[220px_1fr]">
-        <div className="space-y-1 border-r border-line pr-2">
-          {LOOP_RECIPES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              onClick={() => {
-                setSelected(r.id)
-                setPreviewing(false)
-              }}
-              className={`w-full rounded px-2.5 py-2 text-left text-xs ${
-                r.id === recipe.id ? 'bg-tone-accent font-medium text-text' : 'text-muted hover:bg-hover hover:text-text'
-              }`}
-            >
-              <div>{t(r.titleKey)}</div>
+    <Modal open={open} onClose={close} title={t('projects.recipes.title')} subtitle={targetLabel} width={1180}
+      detailKey={recipe.id + String(previewing)}
+      sidebar={
+        <div className="space-y-1 p-3">
+          {LOOP_RECIPES.map(r => (
+            <button key={r.id} type="button" aria-pressed={r.id === recipe.id} className={catalogRow}
+              onClick={() => { setSelected(r.id); setPreviewing(false) }}>
+              {t(r.titleKey)}
             </button>
           ))}
         </div>
-
-        <div className="min-w-0 space-y-2.5 text-xs">
-          <div className="text-text">{t(recipe.summaryKey)}</div>
-          <div className="text-muted">{t(recipe.teachesKey)}</div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-faint">{t('projects.recipes.grants')}</span>
-            {recipe.requiredCapabilities.length === 0 ? (
-              <Chip tone="neutral">{t('projects.recipes.noGrants')}</Chip>
-            ) : (
-              recipe.requiredCapabilities.map((c) => (
-                <Chip key={c} tone="accent">
-                  {c}
-                </Chip>
-              ))
-            )}
-          </div>
-          {previewing && hasExisting ? (
-            <div className="grid gap-2 md:grid-cols-2">
-              <div className="min-w-0">
-                <div className="mb-1 text-[11px] text-muted">{t('projects.compose.before')}</div>
-                <pre className="max-h-56 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-muted">
-                  {currentCode}
-                </pre>
-              </div>
-              <div className="min-w-0">
-                <div className="mb-1 text-[11px] text-text">{t('projects.compose.after')}</div>
-                <pre className="max-h-56 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">
-                  {code}
-                </pre>
-              </div>
-            </div>
-          ) : (
-            <>
-              <pre className="max-h-56 overflow-auto rounded border border-line bg-bg p-2.5 font-mono text-[11px] text-text">
-                {code}
-              </pre>
-              <pre className="max-h-28 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-muted">
-                {recipe.scenarioYaml}
-              </pre>
-            </>
-          )}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button size="sm" onClick={onClose}>
-              {t('common.cancel')}
-            </Button>
-            {hasExisting && !previewing ? (
-              <Button size="sm" variant="primary" onClick={() => setPreviewing(true)}>
-                {t('projects.compose.reviewChanges')}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  onInsert(recipe, code)
-                  onClose()
-                }}
-              >
-                {t('projects.recipes.insert')}
-              </Button>
-            )}
-          </div>
+      }
+      footer={<>
+        <Button onClick={close}>{t('common.cancel')}</Button>
+        {hasExisting && !previewing ? (
+          <Button variant="primary" onClick={() => setPreviewing(true)}>{t('projects.compose.reviewChanges')}</Button>
+        ) : (
+          <Button variant="primary" onClick={() => { onInsert(recipe, code); close() }}>{t('projects.recipes.insert')}</Button>
+        )}
+      </>}>
+      <section className="space-y-5">
+        <div className="space-y-2 leading-relaxed">
+          <h3 className="text-lg font-semibold">{t(recipe.titleKey)}</h3>
+          <p>{t(recipe.summaryKey)}</p>
+          <p className="text-muted">{t(recipe.teachesKey)}</p>
         </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted">{t('projects.recipes.grants')}</span>
+          {recipe.requiredCapabilities.length === 0
+            ? <Chip tone="neutral">{t('projects.recipes.noGrants')}</Chip>
+            : recipe.requiredCapabilities.map(c => <Chip key={c} tone="accent">{c}</Chip>)}
+        </div>
+        {previewing && hasExisting ? (
+          <DialogComparison before={currentCode ?? ''} after={code} />
+        ) : (
+          <>
+            <DialogPreview title={t('builder.loopSourceTitle')}>{code}</DialogPreview>
+            <DialogPreview title={t('projects.compose.mockScenario')}>{recipe.scenarioYaml}</DialogPreview>
+          </>
+        )}
+      </section>
     </Modal>
   )
 }

@@ -145,11 +145,11 @@ export function ProjectSettingsDialog({
           {allPackages.length === 0 ? (
             <div className="text-xs text-muted">{t('projects.noPackagesAvailable')}</div>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid gap-3 sm:grid-cols-2">
               {allPackages.map((p) => (
                 <Checkbox
                   key={p.name}
-                  mono
+                  mono wrap
                   checked={pkgs.includes(p.name)}
                   onChange={(c) => togglePkg(p.name, c)}
                   label={p.name}

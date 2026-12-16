@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FileCode2, FlaskConical, Play } from 'lucide-react'
-import { Input, Modal } from '@/components/ui'
+import { SearchBox, Modal } from '@/components/ui'
 import { t } from '@/i18n'
 
 export interface QuickOpenItem {
@@ -28,15 +28,15 @@ export function QuickOpenDialog({
   }, [items, query])
 
   return (
-    <Modal open={open} onClose={onClose} title={t('projects.quickOpen.title')} width={520}>
-      <div className="space-y-2">
-        <Input
+    <Modal open={open} onClose={onClose} title={t('projects.quickOpen.title')} width={680}>
+      <div className="space-y-4">
+        <SearchBox
           autoFocus
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={setQuery}
           placeholder={t('projects.quickOpen.placeholder')}
         />
-        <div className="max-h-64 overflow-y-auto divide-y divide-line/50">
+        <div className="max-h-[48vh] overflow-y-auto divide-y divide-line/50">
           {filtered.length === 0 ? (
             <div className="py-4 text-center text-xs text-faint">{t('projects.quickOpen.empty')}</div>
           ) : (
@@ -48,7 +48,7 @@ export function QuickOpenDialog({
                   it.onSelect()
                   onClose()
                 }}
-                className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-xs hover:bg-hover"
+                className="flex w-full items-center gap-3 rounded-ctl px-3 py-2.5 text-left text-sm hover:bg-hover"
               >
                 {it.kind === 'scenario' ? (
                   <FlaskConical className="size-3.5 shrink-0 text-accent" />
@@ -58,7 +58,7 @@ export function QuickOpenDialog({
                   <FileCode2 className="size-3.5 shrink-0 text-muted" />
                 )}
                 <span className="min-w-0 flex-1 truncate font-mono text-text">{it.label}</span>
-                {it.detail && <span className="text-[11px] text-faint">{it.detail}</span>}
+                {it.detail && <span className="max-w-[45%] truncate text-xs text-muted">{it.detail}</span>}
               </button>
             ))
           )}

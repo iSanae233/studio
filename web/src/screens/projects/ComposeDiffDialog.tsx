@@ -1,3 +1,4 @@
+import { DialogComparison, DialogPreview } from './DialogPreview'
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
 import type { CompositionIntent, CompositionPlan } from '@/script/composition'
@@ -46,24 +47,24 @@ export function ComposeDiffDialog({
       onClose={onCancel}
       title={t('projects.compose.reviewTitle')}
       subtitle={changedFiles.join(', ')}
-      width={860}
+      width={1120}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" onClick={onCancel}>
+          <Button onClick={onCancel}>
             {t('common.cancel')}
           </Button>
           {stale ? (
-            <Button size="sm" variant="primary" onClick={onRecompute}>
+            <Button variant="primary" onClick={onRecompute}>
               {t('projects.compose.reviewCurrentSource')}
             </Button>
           ) : (
             <>
               {hasConfigChanges && !plan.configProposal.manualYamlPatch && (
-                <Button size="sm" onClick={() => onAccept(false)}>
+                <Button onClick={() => onAccept(false)}>
                   {t('projects.compose.updateCodeOnly')}
                 </Button>
               )}
-              <Button size="sm" variant="primary" onClick={() => onAccept(true)}>
+              <Button variant="primary" onClick={() => onAccept(true)}>
                 {t('projects.compose.updateDraft')}
               </Button>
             </>
@@ -71,7 +72,7 @@ export function ComposeDiffDialog({
         </div>
       }
     >
-      <div className="space-y-3 text-xs">
+      <div className="space-y-5 leading-relaxed">
         {!stale && (intent === 'customize-reply' || intent === 'expand-chat') && (
           <p className="text-sm leading-relaxed">{t(intent === 'customize-reply' ? 'projects.compose.handlerReview' : 'projects.compose.inboxReview')}</p>
         )}
@@ -86,22 +87,13 @@ export function ComposeDiffDialog({
           return (
             <section key={file} className="space-y-2">
               <h3 className="break-all font-mono font-medium">{file}:{diff.from}</h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="min-w-0">
-                  <div className="mb-1 font-medium text-muted">{t('projects.compose.before')}</div>
-                  <pre className="max-h-64 overflow-auto rounded border border-line bg-bg p-2.5 font-mono text-[11px] text-muted">{diff.before}</pre>
-                </div>
-                <div className="min-w-0">
-                  <div className="mb-1 font-medium text-text">{t('projects.compose.after')}</div>
-                  <pre className="max-h-64 overflow-auto rounded border border-line bg-bg p-2.5 font-mono text-[11px] text-text">{diff.after}</pre>
-                </div>
-              </div>
+              <DialogComparison before={diff.before} after={diff.after} />
             </section>
           )
         })}
 
         {(hasConfigChanges || plan.configProposal.notes.length > 0) && (
-          <div className="space-y-2 rounded border border-line bg-surface2/60 p-3">
+          <div className="space-y-3 rounded-card border border-line bg-surface2/60 p-4">
             <div className="font-medium text-text">{t('projects.compose.configProposal')}</div>
             {plan.configProposal.addCapabilities.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -129,12 +121,7 @@ export function ComposeDiffDialog({
               </p>
             ))}
             {plan.configProposal.manualYamlPatch && (
-              <div>
-                <div className="mb-1 text-muted">{t('projects.compose.manualYamlHint')}</div>
-                <pre className="overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">
-                  {plan.configProposal.manualYamlPatch}
-                </pre>
-              </div>
+              <DialogPreview title={t('projects.compose.manualYamlHint')}>{plan.configProposal.manualYamlPatch}</DialogPreview>
             )}
           </div>
         )}

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { DialogPreview } from './DialogPreview'
+import { useId, useState } from 'react'
 import { AlertTriangle, Code2, Eye, FlaskConical, Plus, Terminal, Trash2 } from 'lucide-react'
-import { Button, Chip, Modal } from '@/components/ui'
+import { Button, Chip, Field, Input, Modal, Textarea } from '@/components/ui'
 import { t } from '@/i18n'
 import type { CompositionAnalysis, CompositionIntent, LoopTarget } from '@/script/composition'
 import { standardLoopsDescriptor, standardLoopsLibrarySource } from '@/script/standardLoops.generated'
@@ -51,10 +52,10 @@ function Limits({
   const field = (label: string, value: string, setValue: (value: string) => void, range: { min: number; max: number }, editable: boolean, isValid: boolean) => editable ? (
     <label className="space-y-1">
       <span className="block text-muted">{label}</span>
-      <input
+      <Input mono
         type="number" value={value} onChange={(event) => setValue(event.target.value)}
         min={range.min} max={range.max} step={1} inputMode="numeric"
-        disabled={disabled} aria-invalid={!isValid} className={inputClass + ' font-mono'}
+        disabled={disabled} aria-invalid={!isValid} invalid={!isValid}
       />
     </label>
   ) : (
@@ -96,31 +97,28 @@ function CommandForm({ current, commands, onCancel, onSubmit }: {
   onCancel: () => void
   onSubmit: (command: string, reply: string) => void
 }) {
+  const formId = useId()
   const [command, setCommand] = useState(current?.command ?? (commands.length ? '/' : '/help'))
   const [reply, setReply] = useState(current?.reply ?? '')
   const duplicate = !current && commands.some((item) => item.command === command.trim())
   const valid = !duplicate && commandPattern.test(command.trim()) && reply.trim().length > 0 && reply !== current?.reply
   return (
-    <Modal open onClose={onCancel} title={t(current ? 'projects.compose.editReply' : 'projects.compose.addCommand')} width={480}>
-      <form className="grid gap-3 text-sm" onSubmit={(event) => {
+    <Modal open onClose={onCancel} title={t(current ? 'projects.compose.editReply' : 'projects.compose.addCommand')} width={560}
+      footer={<>
+        <Button onClick={onCancel}>{t('common.cancel')}</Button>
+        <Button type="submit" form={formId} variant="primary" disabled={!valid}>{t('projects.compose.reviewChanges')}</Button>
+      </>}>
+      <form id={formId} className="grid gap-4" onSubmit={(event) => {
         event.preventDefault()
         if (valid) onSubmit(command.trim(), reply)
       }}>
-        <label className="space-y-1">
-          <span className="block">{t('projects.compose.command')}</span>
-          <input required readOnly={!!current} aria-invalid={duplicate} value={command} onChange={(event) => setCommand(event.target.value)}
-            className={inputClass + ' font-mono'} />
-          {duplicate && <span role="status" className="text-warning">{t('projects.compose.duplicateCommand')}</span>}
-        </label>
-        <label className="space-y-1">
-          <span className="block">{t('projects.compose.commandReply')}</span>
-          <textarea required rows={3} value={reply} onChange={(event) => setReply(event.target.value)} className={inputClass} />
-        </label>
-        <p className="text-xs text-muted">{t('projects.compose.commandHint')}</p>
-        <div className="flex justify-end gap-2">
-          <Button size="sm" type="button" onClick={onCancel}>{t('common.cancel')}</Button>
-          <Button size="sm" type="submit" variant="primary" disabled={!valid}>{t('projects.compose.reviewChanges')}</Button>
-        </div>
+        <Field label={t('projects.compose.command')} error={duplicate && t('projects.compose.duplicateCommand')}>
+          <Input mono required readOnly={!!current} invalid={duplicate} aria-invalid={duplicate} value={command}
+            onChange={event => setCommand(event.target.value)} />
+        </Field>
+        <Field label={t('projects.compose.commandReply')} hint={t('projects.compose.commandHint')}>
+          <Textarea required value={reply} onChange={event => setReply(event.target.value)} />
+        </Field>
       </form>
     </Modal>
   )
@@ -320,10 +318,8 @@ export function ComposePanel({
           onPlanIntent({ kind: commandForm === 'new' ? 'add-command' : 'edit-command', targetId: target.id, command, reply })
         }} />
       )}
-      <Modal open={implOpen} onClose={() => setImplOpen(false)} title={t('projects.compose.implTitle')} width={760}>
-        <pre className="max-h-[60vh] overflow-auto rounded border border-line bg-bg p-3 font-mono text-[11px] text-text">
-          {standardLoopsLibrarySource}
-        </pre>
+      <Modal open={implOpen} onClose={() => setImplOpen(false)} title={t('projects.compose.implTitle')} width={1040}>
+        <DialogPreview>{standardLoopsLibrarySource}</DialogPreview>
       </Modal>
     </div>
   )

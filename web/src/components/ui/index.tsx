@@ -1099,6 +1099,8 @@ export function Modal({
   title,
   subtitle,
   children,
+  sidebar,
+  detailKey,
   footer,
   width = 560,
   dismissable = true,
@@ -1108,11 +1110,16 @@ export function Modal({
   title: ReactNode
   subtitle?: ReactNode
   children: ReactNode
+  /** Catalog navigation scrolls independently of the selected item. */
+  sidebar?: ReactNode
+  /** Reset the detail scroll position when switching catalog items. */
+  detailKey?: string
   footer?: ReactNode
   width?: number
   /** False keeps the modal open on Esc/backdrop (e.g. while saving). */
   dismissable?: boolean
 }) {
+  const titleId = useId()
   const card = useRef<HTMLDivElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
@@ -1175,7 +1182,8 @@ export function Modal({
   return createPortal(
     <div
       ref={backdrop}
-      className="fixed inset-0 z-50 flex animate-fade-in items-start justify-center overflow-y-auto bg-black/55 px-4 py-[8vh] backdrop-blur-[2px]"
+      className={cx('fixed inset-0 z-50 flex animate-fade-in items-start justify-center overflow-y-auto bg-black/55 backdrop-blur-[2px]',
+        sidebar ? 'p-2 md:px-4 md:py-[8vh]' : 'px-4 py-[8vh]')}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && dismissable) onClose()
       }}
@@ -1185,18 +1193,29 @@ export function Modal({
         ref={card}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
         tabIndex={-1}
         style={{ width, maxWidth: '100%' }}
-        className="flex max-h-[84vh] animate-pop-in flex-col rounded-xl border border-line bg-surface shadow-float outline-none"
+        className={cx('flex animate-pop-in flex-col rounded-xl border border-line bg-surface shadow-float outline-none',
+          sidebar ? 'max-h-[calc(100dvh-1rem)] md:max-h-[84vh]' : 'max-h-[84vh]')}
       >
         <header className="flex shrink-0 items-start gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0 flex-1">
-            <h2 className="break-words text-lg font-semibold leading-tight">{title}</h2>
+            <h2 id={titleId} className="break-words text-lg font-semibold leading-tight">{title}</h2>
             {subtitle && <p className="mt-1 break-words text-sm leading-snug text-muted">{subtitle}</p>}
           </div>
           <IconButton icon={X} label={t('common.close')} onClick={onClose} disabled={!dismissable} />
         </header>
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-line px-5 py-4">{children}</div>
+        {sidebar ? (
+          <div className="grid h-[100dvh] min-h-0 min-w-0 md:h-[min(66vh,48rem)] grid-cols-1 grid-rows-[minmax(0,36%)_minmax(0,1fr)] border-t border-line md:grid-cols-[clamp(15rem,26%,20rem)_minmax(0,1fr)] md:grid-rows-1">
+            <aside className="flex min-h-0 min-w-0 flex-col overflow-y-auto border-b border-line bg-bg/40 md:border-r md:border-b-0">
+              {sidebar}
+            </aside>
+            <div key={detailKey} className="@container min-w-0 overflow-y-auto p-4 md:p-6">{children}</div>
+          </div>
+        ) : (
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto border-t border-line px-5 py-4">{children}</div>
+        )}
         {footer && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</footer>}
       </div>
     </div>,
