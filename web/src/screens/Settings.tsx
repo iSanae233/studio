@@ -2,7 +2,7 @@
 // reference and what this build is.
 import { useNavigate } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
-import { Button, Kbd, Page, Section } from '@/components/ui'
+import { Button, Kbd, Page, Section, cx } from '@/components/ui'
 import { APP_VERSION } from '@/components/shell/Shell'
 import { useDesktopShell, useDesktopVersion } from '@/lib/desktop'
 import { orDash } from '@/lib/format'
@@ -53,7 +53,19 @@ function AboutSection() {
         </Fact>
         <Fact label={t('settings.activeTheme')}>{themeSummary(palette, mode, shown)}</Fact>
         <Fact label={t('settings.semanticAssist')} hint={t('settings.semanticAssistHint')}>
-          <Button size="sm" aria-pressed={semanticAssist} onClick={() => setSemanticAssist(!semanticAssist)}>
+          <Button
+            size="sm"
+            aria-pressed={semanticAssist}
+            onClick={() => setSemanticAssist(!semanticAssist)}
+            className={cx(!semanticAssist && 'bg-surface2 text-muted hover:border-faint hover:text-text')}
+          >
+            <span
+              aria-hidden
+              className={cx(
+                'size-1.5 shrink-0 rounded-full transition-colors duration-100',
+                semanticAssist ? 'bg-success' : 'border border-faint bg-transparent',
+              )}
+            />
             {semanticAssist ? t('common.enabled') : t('common.disabled')}
           </Button>
         </Fact>

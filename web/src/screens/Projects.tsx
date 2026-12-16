@@ -1361,7 +1361,15 @@ export default function Projects() {
               size="sm"
               aria-pressed={semanticAssist}
               onClick={() => setSemanticAssist(!semanticAssist)}
+              className={cx(!semanticAssist && 'text-muted hover:text-text')}
             >
+              <span
+                aria-hidden
+                className={cx(
+                  'size-1.5 shrink-0 rounded-full transition-colors duration-100',
+                  semanticAssist ? 'bg-success' : 'border border-faint bg-transparent',
+                )}
+              />
               {t('projects.semanticAssistBeta')}
             </Button>
             <IconButton

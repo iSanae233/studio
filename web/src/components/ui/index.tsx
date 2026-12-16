@@ -80,7 +80,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const BTN_VARIANT: Record<ButtonVariant, string> = {
   primary: 'bg-accent text-on-primary font-medium hover:brightness-105 active:brightness-95 border-transparent',
-  default: 'bg-surface text-text font-medium hover:bg-hover active:bg-pressed border-line',
+  default:
+    'bg-surface text-text font-medium hover:bg-hover active:bg-pressed border-line aria-pressed:border-accent/60 aria-pressed:bg-accent-dim/40 aria-pressed:text-text aria-pressed:hover:border-accent aria-pressed:hover:bg-accent-dim/60',
   ghost: 'bg-transparent text-muted font-medium hover:bg-hover hover:text-text active:bg-pressed border-transparent',
   danger: 'bg-transparent text-danger font-medium hover:bg-tone-danger active:bg-tone-danger border-danger/40',
 }
@@ -95,7 +96,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type ?? 'button'}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl border transition-[background-color,filter,opacity] duration-100',
+        'inline-flex shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl border transition-[background-color,border-color,color,filter,opacity] duration-100',
         size === 'sm' ? 'h-7 px-2.5 text-sm' : 'h-[1.875rem] px-3 text-base',
         BTN_VARIANT[variant],
         'disabled:opacity-50',
@@ -130,7 +131,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-label={label}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center rounded-ctl text-muted transition-colors duration-100 hover:bg-hover active:bg-pressed disabled:opacity-40',
+        'inline-flex shrink-0 items-center justify-center rounded-ctl border border-transparent text-muted transition-colors duration-100 hover:bg-hover active:bg-pressed aria-pressed:border-accent/60 aria-pressed:bg-accent-dim/40 aria-pressed:text-text aria-pressed:hover:border-accent aria-pressed:hover:bg-accent-dim/60 disabled:opacity-40',
         size === 'sm' ? 'size-6' : 'size-[1.875rem]',
         tone === 'danger' ? 'hover:text-danger' : 'hover:text-text',
         className,
