@@ -2,7 +2,8 @@
 // Everything can be edited in the builder afterwards.
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import type { Template } from '@/api/types'
+import { standardLoopsDigest } from '@/script/standardLoops.generated'
+import type { Catalog, Template } from '@/api/types'
 import { Button, Chip, Modal } from '@/components/ui'
 import { useCatalog } from '@/state/session'
 import { useUI } from '@/state/ui'
@@ -18,6 +19,11 @@ export const REMOVED_TEMPLATES = new Set([
   'single-turn-api',
   'openai-passthrough',
 ])
+
+export function supportsTextDraft(catalog: Catalog) {
+  return catalog.prelude_version === 2 && catalog.standard_loops_digest === standardLoopsDigest &&
+    catalog.templates?.some((tpl) => tpl.name === 'standard-chat-v1')
+}
 
 export function visibleTemplates(templates: readonly Template[] | null | undefined): Template[] {
   return (templates ?? []).filter((tpl) => !REMOVED_TEMPLATES.has(tpl.name))

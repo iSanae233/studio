@@ -1,5 +1,7 @@
 # 编写循环
 
+> **已打开 Studio？** [试用内置循环](built-in-loops.md)，无需编写代码或提供模型密钥，即可测试文本助手并添加命令。
+
 循环决定如何处理每条消息，运行时负责校验权限、执行 I/O 和投递回复。先运行[本地回显智能体](quick-start.md)，再从**项目工作台 → 编辑器**打开它的循环。
 
 有具体任务时，可以直接查看[实用模式](#7-patterns)、[错误处理](#8-resilience)或[标准循环](#14-composing-loops-with-sandclaveloopsv1)。要查找签名和示例，请看[操作索引](ops-reference.md)或 [TypeScript 声明](../ts/af.d.ts)。

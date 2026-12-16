@@ -1,5 +1,7 @@
 # Write a loop
 
+> **Already in Studio?** [Try built-in loops](built-in-loops.md) to test a text assistant and add a command without code or a model key.
+
 A loop decides what to do with each message. The runtime checks permissions, handles I/O and delivers replies. Start with the [local echo agent](quick-start.md) and open its loop in **Projects → Editor**.
 
 For a specific task, jump to [worked patterns](#7-patterns), [error handling](#8-resilience) or [standard loops](#14-composing-loops-with-sandclaveloopsv1). For signatures and examples, use the [operation index](ops-reference.md) or [TypeScript declarations](ts/af.d.ts).

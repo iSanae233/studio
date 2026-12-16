@@ -10,6 +10,8 @@ import { Markdown } from '@/components/ui/Markdown'
 import { useScreenActions } from '@/lib/hooks'
 import { copyText } from '@/lib/format'
 import { toast } from '@/state/ui'
+import { useSession } from '@/state/session'
+import { newAgentPath, supportsTextDraft } from './NewAgentDialog'
 import { MOD } from '@/nav'
 import { t, useLang } from '@/i18n'
 import { AssetViewer } from './docs/AssetViewer'
@@ -50,6 +52,7 @@ function PagerLink({ page, dir }: { page: DocPage; dir: 'prev' | 'next' }) {
 }
 
 function Viewer({ pages }: { pages: DocPage[] }) {
+  const canStart = useSession((s) => !!s.client && supportsTextDraft(s.catalog))
   const params = useParams()
   const [search, setSearch] = useSearchParams()
   const navigate = useNavigate()
@@ -316,6 +319,11 @@ function Viewer({ pages }: { pages: DocPage[] }) {
                     />
                   ) : (
                     <>
+                      {canStart && page.slug === 'built-in-loops' && (
+                        <Button className="mb-3" variant="primary" icon={ArrowRight} onClick={() => navigate(newAgentPath('standard-chat-v1'))}>
+                          {t('overview.startDraft')}
+                        </Button>
+                      )}
                       {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
                       {source === undefined ? (
                         <p className="text-sm text-muted">{t('docs.unreadable')}</p>

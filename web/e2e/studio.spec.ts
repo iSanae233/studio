@@ -604,3 +604,40 @@ test('A new assistant can add a command, edit its source, and run the command mo
   await expect(editor).toContainText('maxToolRounds: budget')
   expect(writes).toEqual([])
 })
+
+test('Overview leads to a mock draft with no agents, model or channel', async ({ page }) => {
+  const writes: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'PUT') writes.push(req.url())
+  })
+  for (const endpoint of ['state', 'studio/catalog', 'models']) {
+    await page.route('**/admin/api/' + endpoint, async route => {
+      const response = await route.fetch()
+      const body = await response.json()
+      if (endpoint === 'state') body.agents = []
+      if (endpoint === 'studio/catalog') body.catalog.models = []
+      if (endpoint === 'models') body.models = []
+      await route.fulfill({ response, json: body })
+    })
+  }
+  await page.goto('/')
+  await page.getByPlaceholder('http://127.0.0.1:8080').fill(MOCK_URL)
+  await page.getByPlaceholder('ADMIN_TOKEN or an operator token').fill(VALID_TOKEN)
+  await page.getByRole('button', { name: 'Connect' }).click()
+  const start = page.getByRole('button', { name: 'Start a draft' })
+  await expect(start).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Add a model' })).toBeVisible()
+  const details = page.getByRole('button', { name: /Runtime details/ })
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await details.click()
+  await expect(page.getByText('LLM calls', { exact: true }).first()).toBeVisible()
+  await details.click()
+  await page.setViewportSize({ width: 580, height: 720 })
+  await page.getByRole('button', { name: 'How built-in loops work' }).click()
+  await expect(page.locator('article h1')).toHaveText('Built-in loops')
+  await start.click()
+  await expect(page).toHaveURL(/new-agent\?template=standard-chat-v1/)
+  await page.getByRole('button', { name: 'Test draft', exact: true }).click()
+  await expect(page.getByText('Passed', { exact: true })).toBeInViewport()
+  expect(writes).toEqual([])
+})

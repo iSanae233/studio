@@ -229,5 +229,7 @@
   "projects.compose.editReply": "编辑回复",
   "projects.compose.removeCommand": "移除 {command}",
   "projects.compose.duplicateCommand": "此命令已存在，请直接编辑回复。",
-  "projects.compose.reviewCurrentSource": "返回当前源码"
+  "projects.compose.reviewCurrentSource": "返回当前源码",
+  "projects.compose.codeActions": "代码选项",
+  "projects.compose.guidedHint": "为 /help 设置固定回复。其他消息仍会交给模型。"
 }

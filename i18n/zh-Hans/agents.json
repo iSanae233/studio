@@ -58,8 +58,8 @@
   "agents.template.telegram-group-bot.title": "Telegram 群聊机器人",
   "agents.template.telegram-group-bot.description": "Telegram 群助手：响应 @ 提及、回复或可选触发词，按群组隔离上下文并支持冷却控制，其余消息保持静默。",
   "agents.template.standard-chat-v1.title": "文本助手",
-  "agents.template.standard-chat-v1.description": "由 sandclave:loops/v1 驱动的无状态文本助手，默认不启用工具、记忆或后台任务。",
+  "agents.template.standard-chat-v1.description": "按指令回复每条消息，之后可添加命令和工具。",
   "agents.template.standard-file-reader-v1.title": "文件读取助手",
-  "agents.template.standard-file-reader-v1.description": "通过 tool.use(\"files.read\") 和 loops.chat() 提供受限只读工作区文件访问的文本助手。",
+  "agents.template.standard-file-reader-v1.description": "使用只读工具回答有关工作区文件的问题。",
   "agents.editLoop": "编辑 {name} 的循环"
 }

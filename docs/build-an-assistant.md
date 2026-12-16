@@ -1,5 +1,7 @@
 # Build a text assistant
 
+> **Already in Studio?** [Try built-in loops](built-in-loops.md) to test a text assistant and add a command without code or a model key.
+
 Give a new agent a model, test its loop with a mock, then send a live request. Use a development runtime where you can create agents. Keep the [Quick start](quick-start.md) agent intact for comparison.
 
 ## Choose a model

@@ -1,5 +1,7 @@
 # 循环 API
 
+> **已打开 Studio？** [试用内置循环](built-in-loops.md)，无需编写代码或提供模型密钥，即可测试文本助手并添加命令。
+
 运行时会剥离 TypeScript 类型注解，再用 wazero 上的 QuickJS-NG 执行 JavaScript。执行模型见[编写循环](loops.md)，单项调用见[操作](ops-reference.md)，请求与返回字段见[类型](types-reference.md)。
 
 ## 脚本插件开发

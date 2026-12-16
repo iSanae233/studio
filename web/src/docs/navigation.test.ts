@@ -14,6 +14,9 @@ describe('bundled documentation navigation', () => {
       ['ShellJobOpts', 'types-reference', 'shelljobopts'],
       ['files.read', 'ops-reference', 'filesread'],
       ['files_read', 'standard-tools', 'filesread'],
+      ['loops.chat', 'built-in-loops', 'loopschat'],
+      ['loops.onText', 'built-in-loops', 'loopsontext'],
+      ['loops.turn', 'built-in-loops', 'loopsturn'],
       ['Quick start', 'quick-start', ''],
     ]) {
       expect(searchDocs(query, 1)).toMatchObject([{ page: { slug }, anchor }])

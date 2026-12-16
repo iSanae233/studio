@@ -60,5 +60,6 @@
   "docs.page.assistant": "创建文本助手",
   "docs.page.testing": "测试与调试",
   "docs.page.shellJobs": "Shell 任务与文件",
-  "docs.sectionDeploy": "部署"
+  "docs.sectionDeploy": "部署",
+  "docs.page.builtInLoops": "内置循环"
 }

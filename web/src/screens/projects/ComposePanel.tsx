@@ -9,6 +9,7 @@ const inputClass = 'w-full rounded border border-line bg-bg px-2 py-1.5 text-tex
 const commandPattern = /^\/[a-zA-Z0-9_-]+$/
 
 interface ComposePanelProps {
+  guided?: boolean
   analysis: CompositionAnalysis
   entry: string
   targetId?: string
@@ -125,7 +126,7 @@ function CommandForm({ current, commands, onCancel, onSubmit }: {
 }
 
 export function ComposePanel({
-  analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onJumpToConfig, onJumpToSource,
+  guided, analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onJumpToConfig, onJumpToSource,
 }: ComposePanelProps) {
   const [implOpen, setImplOpen] = useState(false)
   const [commandForm, setCommandForm] = useState<'new' | Command | null>(null)
@@ -139,6 +140,20 @@ export function ComposePanel({
   const showTargetChoice = analysis.targets.length > 1
   const issues = analysis.issues.filter((issue) => issue.code !== 'dynamic-option' && issue.code !== 'registered-not-in-chat')
 
+  const simple = guided && target?.canAddCommand && !showTargetChoice
+  const codeActions = target && (
+    <div className="flex flex-wrap gap-1.5">
+      <Button size="sm" icon={Code2} onClick={jump} disabled={!onJumpToSource}>
+        {t('projects.compose.sourceLocation', { file: target.file, line: target.line })}
+      </Button>
+      <Button size="sm" icon={Eye} onClick={() => setImplOpen(true)}>{t('projects.compose.viewImpl')}</Button>
+      {target.canExpand && (
+        <Button size="sm" onClick={() => onPlanIntent({ kind: 'expand-chat', targetId: target.id })}>
+          {t('projects.compose.expandChat')}
+        </Button>
+      )}
+    </div>
+  )
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3 text-xs">
       {activeFile && activeFile !== entry && onOpenEntry && (
@@ -155,6 +170,7 @@ export function ComposePanel({
             {t(target?.method === 'chat' ? 'projects.compose.modeChat' : target ? 'projects.compose.modeTurn' : 'projects.compose.modeCustom')}
           </Chip>
         </div>
+        {simple && <p className="text-muted">{t('projects.compose.guidedHint')}</p>}
         {showTargetChoice && (
           <label className="block space-y-1">
             <span className="block text-muted">{t('projects.compose.selectTarget')}</span>
@@ -171,20 +187,17 @@ export function ComposePanel({
         {!target && <p className="text-muted">{t(showTargetChoice ? 'projects.compose.pickTargetHint' : 'projects.compose.modeCustomHint')}</p>}
         {target && (
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" icon={Code2} onClick={jump} disabled={!onJumpToSource}>
-              {t('projects.compose.sourceLocation', { file: target.file, line: target.line })}
-            </Button>
-            <Button size="sm" icon={Eye} onClick={() => setImplOpen(true)}>{t('projects.compose.viewImpl')}</Button>
-            {target.canExpand && (
-              <Button size="sm" onClick={() => onPlanIntent({ kind: 'expand-chat', targetId: target.id })}>
-                {t('projects.compose.expandChat')}
-              </Button>
-            )}
             {target.canAddCommand && standardLoopsDescriptor.methods.includes('onText') && (
               <Button size="sm" icon={Terminal} onClick={() => setCommandForm('new')}>
                 {t('projects.compose.addCommand')}
               </Button>
             )}
+            {simple ? (
+              <details className="self-center text-muted">
+                <summary className="cursor-pointer px-2 py-1 hover:text-text">{t('projects.compose.codeActions')}</summary>
+                <div className="mt-2">{codeActions}</div>
+              </details>
+            ) : codeActions}
           </div>
         )}
         {target?.commands?.map((item) => (
@@ -233,7 +246,7 @@ export function ComposePanel({
         })}
       </section>
 
-      {target && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
+      {target && (!simple || toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0) && <Limits key={JSON.stringify([target.id, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
         target={target} disabled={!analysis.compatibleLoops} onPlanIntent={onPlanIntent} onJump={jump} />}
 
       {issues.length > 0 && (

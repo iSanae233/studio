@@ -1,5 +1,7 @@
 # Quick start
 
+> **Already in Studio?** [Try built-in loops](built-in-loops.md) to test a text assistant and add a command without code or a model key.
+
 Send a message to a local agent, inspect its reply in Studio and turn that exchange into a repeatable test. You can do all three without a model key.
 
 ## Start the runtime

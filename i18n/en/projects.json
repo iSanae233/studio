@@ -229,5 +229,7 @@
   "projects.compose.editReply": "Edit reply",
   "projects.compose.removeCommand": "Remove {command}",
   "projects.compose.duplicateCommand": "This command already exists. Edit its reply instead.",
-  "projects.compose.reviewCurrentSource": "Return to current source"
+  "projects.compose.reviewCurrentSource": "Return to current source",
+  "projects.compose.codeActions": "Code options",
+  "projects.compose.guidedHint": "Give /help a fixed reply. Other messages still go to the model."
 }

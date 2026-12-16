@@ -63,16 +63,16 @@ function loop(): void {
 export function standardChatScenarioYaml(): string {
   return `timeout: 3s
 messages:
-  - text: FIRST_SENTINEL
-  - text: SECOND_SENTINEL
+  - text: Good morning
+  - text: Good evening
 llm:
-  - match: FIRST_SENTINEL
-    text: Hello from assistant one.
-  - match: SECOND_SENTINEL
-    text: Hello from assistant two.
+  - match: Good morning
+    text: Good morning! How can I help?
+  - match: Good evening
+    text: Good evening! How can I help?
 expect:
-  - Hello from assistant one.
-  - Hello from assistant two.
+  - Good morning! How can I help?
+  - Good evening! How can I help?
 expect_ops: [llm.chat, llm.chat]
 `
 }

@@ -1,5 +1,7 @@
 # Loop API
 
+> **Already in Studio?** [Try built-in loops](built-in-loops.md) to test a text assistant and add a command without code or a model key.
+
 The runtime strips TypeScript annotations and runs JavaScript in QuickJS-NG on wazero. Use [Write a loop](loops.md) for the execution model, [Operations](ops-reference.md) for individual calls and [Types](types-reference.md) for request and result fields.
 
 ## Script Plugin Development

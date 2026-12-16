@@ -60,5 +60,6 @@
   "docs.page.assistant": "Build a text assistant",
   "docs.page.testing": "Test and debug",
   "docs.page.shellJobs": "Shell jobs and files",
-  "docs.sectionDeploy": "Deployment"
+  "docs.sectionDeploy": "Deployment",
+  "docs.page.builtInLoops": "Built-in loops"
 }

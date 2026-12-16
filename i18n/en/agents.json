@@ -58,8 +58,8 @@
   "agents.template.telegram-group-bot.title": "Telegram Group Chatbot",
   "agents.template.telegram-group-bot.description": "Telegram group assistant: answers @-mentions, replies, or an optional trigger phrase, enforces cooldowns, keeps each group's context separate with explicit retention, and stays quiet otherwise.",
   "agents.template.standard-chat-v1.title": "Text assistant",
-  "agents.template.standard-chat-v1.description": "Stateless text assistant powered by sandclave:loops/v1 with no tools, memory, or background jobs enabled by default.",
+  "agents.template.standard-chat-v1.description": "Reply to each message using your instructions. Add commands and tools later.",
   "agents.template.standard-file-reader-v1.title": "File reader assistant",
-  "agents.template.standard-file-reader-v1.description": "Text assistant with bounded read-only workspace file access via tool.use(\"files.read\") and loops.chat().",
+  "agents.template.standard-file-reader-v1.description": "Answer questions about workspace files with a read-only tool.",
   "agents.editLoop": "Edit loop for {name}"
 }

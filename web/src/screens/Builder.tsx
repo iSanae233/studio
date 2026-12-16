@@ -260,6 +260,7 @@ function BuilderView({
   const persist = persistChoice === true
   const [dockChoice, setDock] = useStored<Dock>('sandclave-studio:builder.dock', '')
   const dock: Dock = dockChoice === 'run' || dockChoice === 'docs' ? dockChoice : ''
+  const [docsVisited, setDocsVisited] = useState(dock === 'docs')
   const runPanel = useRef<RunPanelHandle>(null)
   const [notice, setNotice] = useState<Notice | null>(() => {
     if (missingTemplate) return { text: t('builder.missingTemplate', { name: missingTemplate }), tone: 'warning' }
@@ -562,6 +563,7 @@ function BuilderView({
   }
 
   const toggleDock = (next: Exclude<Dock, ''>) => {
+    if (next === 'docs') setDocsVisited(true)
     setDock(dock === next ? '' : next)
     if (next === 'run' && dock !== 'run') setTimeout(() => runPanel.current?.focus(), 0)
   }
@@ -840,7 +842,7 @@ function BuilderView({
     <header className="shrink-0 border-b border-line pb-2.5 pl-3 pr-5 pt-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <IconButton icon={ArrowLeft} label={t('common.back')} onClick={back} disabled={locked} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-36">
           <h1 className="truncate text-xl font-semibold leading-tight tracking-[-0.01em]">
             {displayName(name)}
             {dirty && (
@@ -893,7 +895,7 @@ function BuilderView({
             ]}
           />
         )}
-        {isNew && !form.spawn && (
+        {isNew && !form.spawn && tab !== 'config' && (
           <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
             {t('projects.testDraft')}
           </Button>
@@ -950,50 +952,21 @@ function BuilderView({
       <div className={cx('-mr-2 min-h-0 flex-1 overflow-y-auto pr-2', tab !== 'config' && 'hidden')}>
         {isNew && !form.spawn && (
           <div className="mb-3 rounded-card border border-line bg-surface/60">
-            <ComposePanel
-              analysis={composeAnalysis}
-              entry={loopEntry}
-              targetId={composeCallId}
-              onSelectTarget={setComposeCallId}
-              onAddTools={(id) => { setToolTargetId(id); setToolsDialogOpen(true) }}
-              onPlanIntent={handlePlanCompose}
-              onJumpToConfig={() => selectTab('yaml')}
-              onJumpToSource={openSource}
-            />
-            <div className="border-t border-line px-3 py-2">
-              <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
-                <span>{loopEntry}</span>
-                <div className="flex flex-wrap justify-end gap-1.5">
-                  {composeUndo?.digest === computeCompositionSnapshotDigest(composeSnapshot) && (
-                    <Button size="sm" onClick={undoComposition}>{t('projects.compose.undo')}</Button>
-                  )}
-                  <Button size="sm" aria-expanded={sourceOpen} onClick={() => {
-                    if (sourceOpen) setSourceOpen(false)
-                    else openSource(editingFile, 1)
-                  }}>{t(sourceOpen ? 'projects.compose.hideEditor' : 'projects.compose.editDraftSource')}</Button>
+            <div className="border-b border-line bg-surface px-4 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1 basis-60">
+                  <h2 className="font-semibold">{t('builder.tryTitle')}</h2>
+                  <p className="mt-1 text-sm text-muted">{t('builder.tryHint')}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" aria-expanded={testSourceOpen} onClick={() => setTestSourceOpen(!testSourceOpen)}>
                     {t('projects.compose.mockScenario')}
                   </Button>
-                  <Button size="sm" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
+                  <Button variant="primary" icon={FlaskConical} loading={draftTesting} onClick={() => void runBuilderDraftTest()}>
                     {t('projects.testDraft')}
                   </Button>
                 </div>
               </div>
-              {sourceOpen ? (
-                <div className="space-y-1">
-                  {Object.keys(composeFiles).length > 1 && <select aria-label={t('projects.compose.sourceFile')}
-                    className="rounded border border-line bg-bg p-1" value={editingFile} onChange={(event) => setSourceFile(event.target.value)}>
-                    {Object.keys(composeFiles).sort().map((file) => <option key={file} value={file}>{file}</option>)}
-                  </select>}
-                  <CodeEditor key={editingFile} language="typescript" value={composeFiles[editingFile] ?? ''}
-                    extensions={sourceExtensions} onChange={editDraftSource} onReady={(view) => {
-                      sourceView.current = view
-                      jumpToSource(view)
-                    }} className="h-56 rounded border border-line" />
-                </div>
-              ) : (
-                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{loop}</pre>
-              )}
               {Object.keys(scenarios).length > 1 && (
                 <label className="mt-2 flex items-center gap-2 text-xs text-muted">
                   {t('projects.compose.mockScenario')}
@@ -1015,10 +988,50 @@ function BuilderView({
                   <Chip tone="neutral">{t('projects.draftTest.mocked')}</Chip>
                   <Chip tone="accent">{t('projects.draftTest.source.draft')}</Chip>
                   {draftTestResult.result?.sends?.[0] && (
-                    <span className="truncate text-text">{draftTestResult.result.sends[0]}</span>
+                    <span className="min-w-0 break-words text-text">{draftTestResult.result.sends[0]}</span>
                   )}
                   {draftTestResult.error && <span className="text-danger">{draftTestResult.error}</span>}
                 </div>
+              )}
+            </div>
+            <ComposePanel
+              guided={!!template && template.name === 'standard-chat-v1' && !sourceOpen}
+              analysis={composeAnalysis}
+              entry={loopEntry}
+              targetId={composeCallId}
+              onSelectTarget={setComposeCallId}
+              onAddTools={(id) => { setToolTargetId(id); setToolsDialogOpen(true) }}
+              onPlanIntent={handlePlanCompose}
+              onJumpToConfig={() => selectTab('yaml')}
+              onJumpToSource={openSource}
+            />
+            <div className="border-t border-line px-3 py-2">
+              <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                <span>{loopEntry}</span>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {composeUndo?.digest === computeCompositionSnapshotDigest(composeSnapshot) && (
+                    <Button size="sm" onClick={undoComposition}>{t('projects.compose.undo')}</Button>
+                  )}
+                  <Button size="sm" aria-expanded={sourceOpen} onClick={() => {
+                    if (sourceOpen) setSourceOpen(false)
+                    else openSource(editingFile, 1)
+                  }}>{t(sourceOpen ? 'projects.compose.hideEditor' : 'projects.compose.editDraftSource')}</Button>
+                </div>
+              </div>
+              {sourceOpen ? (
+                <div className="space-y-1">
+                  {Object.keys(composeFiles).length > 1 && <select aria-label={t('projects.compose.sourceFile')}
+                    className="rounded border border-line bg-bg p-1" value={editingFile} onChange={(event) => setSourceFile(event.target.value)}>
+                    {Object.keys(composeFiles).sort().map((file) => <option key={file} value={file}>{file}</option>)}
+                  </select>}
+                  <CodeEditor key={editingFile} language="typescript" value={composeFiles[editingFile] ?? ''}
+                    extensions={sourceExtensions} onChange={editDraftSource} onReady={(view) => {
+                      sourceView.current = view
+                      jumpToSource(view)
+                    }} className="h-56 rounded border border-line" />
+                </div>
+              ) : (
+                <pre className="max-h-36 overflow-auto rounded border border-line bg-bg p-2 font-mono text-[11px] text-text">{loop}</pre>
               )}
             </div>
           </div>
@@ -1104,7 +1117,7 @@ function BuilderView({
         <RunPanel ref={runPanel} client={client} agent={name} onRun={() => void run()} onOpenPlayground={openPlayground} />
       </div>
       <div className={dock === 'docs' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        <DocsPane onOpenDocs={(path) => navigate(path)} />
+        {docsVisited && <DocsPane onOpenDocs={(path) => navigate(path)} />}
       </div>
     </div>
   )

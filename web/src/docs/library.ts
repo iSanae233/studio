@@ -74,6 +74,7 @@ export interface DocAsset {
 const groups = [
   { key: 'docs.sectionStartHere', pages: [
     { slug: 'quick-start', title: 'Quick start', titleKey: 'docs.page.quickStart' },
+    { slug: 'built-in-loops', title: 'Built-in loops', titleKey: 'docs.page.builtInLoops' },
     { slug: 'concepts', title: 'How agents work', titleKey: 'docs.page.concepts' },
     { slug: 'getting-started', title: 'Setup and connections', titleKey: 'docs.page.gettingStarted' },
   ] },
