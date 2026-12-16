@@ -58,6 +58,7 @@ export interface DocPage {
 
 export interface DocResult {
   page: DocPage
+  anchor: string
   snippet: string
 }
 
@@ -69,23 +70,41 @@ export interface DocAsset {
   language: 'yaml' | 'typescript' | 'javascript' | 'json' | 'text'
 }
 
-const MANIFEST: DocPage[] = [
-  { slug: 'getting-started', file: 'getting-started.md', title: 'Overview', titleKey: 'docs.page.gettingStarted', sectionKey: 'docs.sectionStartHere', order: 1 },
-  { slug: 'architecture', file: 'architecture.md', title: 'Architecture & deployment', titleKey: 'docs.page.architecture', sectionKey: 'docs.sectionStartHere', order: 2 },
-  { slug: 'multi-region', file: 'multi-region.md', title: 'Multi-region', titleKey: 'docs.page.multiRegion', sectionKey: 'docs.sectionStartHere', order: 3 },
-  { slug: 'loops', file: 'loops.md', title: 'Script loops', titleKey: 'docs.page.loops', sectionKey: 'docs.sectionBuild', order: 4 },
-  { slug: 'standard-tools', file: 'standard-tools.md', title: 'Standard tools', titleKey: 'docs.page.standardTools', sectionKey: 'docs.sectionBuild', order: 5 },
-  { slug: 'memory', file: 'memory.md', title: 'Memory', titleKey: 'docs.page.memory', sectionKey: 'docs.sectionBuild', order: 6 },
-  { slug: 'extending', file: 'extending.md', title: 'Extending', titleKey: 'docs.page.extending', sectionKey: 'docs.sectionBuild', order: 7 },
-  { slug: 'configuration', file: 'configuration.md', title: 'Configuration', titleKey: 'docs.page.configuration', sectionKey: 'docs.sectionReference', order: 8 },
-  { slug: 'loops-reference', file: 'loops-reference.md', title: 'Loop API reference', titleKey: 'docs.page.loopsReference', sectionKey: 'docs.sectionReference', order: 9 },
-  { slug: 'ops-reference', file: 'ops-reference.md', title: 'Ops reference & examples', titleKey: 'docs.page.opsReference', sectionKey: 'docs.sectionReference', order: 10 },
-  { slug: 'types-reference', file: 'types-reference.md', title: 'Types reference & examples', titleKey: 'docs.page.typesReference', sectionKey: 'docs.sectionReference', order: 11 },
-  { slug: 'openai-api', file: 'openai-api.md', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi', sectionKey: 'docs.sectionReference', order: 12 },
+// One reading order for the sidebar, pager and Builder guide picker.
+const groups = [
+  { key: 'docs.sectionStartHere', pages: [
+    { slug: 'quick-start', title: 'Quick start', titleKey: 'docs.page.quickStart' },
+    { slug: 'concepts', title: 'How agents work', titleKey: 'docs.page.concepts' },
+    { slug: 'getting-started', title: 'Setup and connections', titleKey: 'docs.page.gettingStarted' },
+  ] },
+  { key: 'docs.sectionStudio', pages: [
+    { slug: 'build-an-assistant', title: 'Build a text assistant', titleKey: 'docs.page.assistant' },
+    { slug: 'testing', title: 'Test and debug', titleKey: 'docs.page.testing' },
+  ] },
+  { key: 'docs.sectionBuild', pages: [
+    { slug: 'loops', title: 'Write a loop', titleKey: 'docs.page.loops' },
+    { slug: 'standard-tools', title: 'Standard tools', titleKey: 'docs.page.standardTools' },
+    { slug: 'memory', title: 'Memory', titleKey: 'docs.page.memory' },
+    { slug: 'shell-jobs', title: 'Shell jobs and files', titleKey: 'docs.page.shellJobs' },
+    { slug: 'extending', title: 'Extensions', titleKey: 'docs.page.extending' },
+  ] },
+  { key: 'docs.sectionReference', pages: [
+    { slug: 'loops-reference', title: 'Loop API', titleKey: 'docs.page.loopsReference' },
+    { slug: 'ops-reference', title: 'Operations', titleKey: 'docs.page.opsReference' },
+    { slug: 'types-reference', title: 'Types', titleKey: 'docs.page.typesReference' },
+    { slug: 'configuration', title: 'Configuration', titleKey: 'docs.page.configuration' },
+    { slug: 'openai-api', title: 'OpenAI-compatible API', titleKey: 'docs.page.openaiApi' },
+  ] },
+  { key: 'docs.sectionDeploy', pages: [
+    { slug: 'architecture', title: 'Architecture', titleKey: 'docs.page.architecture' },
+    { slug: 'multi-region', title: 'Multi-region', titleKey: 'docs.page.multiRegion' },
+  ] },
 ]
 
-/** The sidebar groups in order, as catalogue keys. */
-export const DOC_SECTIONS = ['docs.sectionStartHere', 'docs.sectionBuild', 'docs.sectionReference']
+export const DOC_SECTIONS = groups.map(group => group.key)
+const MANIFEST: DocPage[] = groups
+  .flatMap(group => group.pages.map(page => ({ ...page, sectionKey: group.key })))
+  .map((page, i) => ({ ...page, file: page.slug + '.md', order: i + 1 }))
 
 /** The contract files that ship beside the guides. */
 export const DOC_ASSETS: DocAsset[] = [
@@ -157,52 +176,59 @@ export function assetFor(href: string): DocAsset | undefined {
   return DOC_ASSETS.find((a) => h === a.path || h.endsWith('/' + a.path))
 }
 
-/** Pages whose body or title contains the query, each with the matching line. */
-export function searchDocs(query: string, limit = 20): DocResult[] {
+// Rank the section and its preview together. An API entry should win over
+// mentions in tutorials, even when the caller requests a single result.
+function matchGuide(source: string, query: string, ids?: string[], title = '') {
   const q = query.trim().toLowerCase()
-  if (q === '') return []
-  const terms = q.split(/\s+/).filter(Boolean)
-  const out: DocResult[] = []
-  for (const p of available) {
-    const body = readDoc(p.slug) ?? ''
-    const titleLower = docTitle(p).toLowerCase()
-    const bodyLower = body.toLowerCase()
-    const exactIdx = bodyLower.indexOf(q)
-    const multiMatch =
-      exactIdx < 0 &&
-      !titleLower.includes(q) &&
-      terms.length > 1 &&
-      terms.every((term) => titleLower.includes(term) || bodyLower.includes(term))
-    if (exactIdx < 0 && !titleLower.includes(q) && !multiMatch) continue
-    let snippet = ''
-    let hitIdx = exactIdx
-    if (hitIdx < 0 && multiMatch) {
-      const lines = body.split('\n')
-      let offset = 0
-      let fallbackOffset = -1
-      for (const line of lines) {
-        const lowerLine = line.toLowerCase()
-        if (terms.every((term) => lowerLine.includes(term))) {
-          hitIdx = offset
-          break
-        }
-        if (fallbackOffset < 0 && lowerLine.includes(terms[0])) fallbackOffset = offset
-        offset += line.length + 1
-      }
-      if (hitIdx < 0) hitIdx = fallbackOffset
-    }
-    if (hitIdx >= 0) {
-      const start = body.lastIndexOf('\n', hitIdx - 1) + 1
-      let end = body.indexOf('\n', hitIdx)
-      if (end < 0) end = body.length
-      snippet = body.slice(start, end).trim()
-      const runes = Array.from(snippet)
-      if (runes.length > 160) snippet = runes.slice(0, 157).join('') + '…'
-    }
-    out.push({ page: p, snippet })
-    if (out.length >= limit) break
+  if (!q) return
+  const terms = q.split(/\s+/)
+  const body = source.toLowerCase()
+  const label = title.toLowerCase()
+  const matches = (text: string) => terms.every(term => text.includes(term))
+  const snippet = (line: string) => {
+    const text = line.trim().replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[`*]/g, '')
+    const lower = text.toLowerCase()
+    const hit = lower.includes(q) ? lower.indexOf(q) : lower.indexOf(terms[0])
+    const start = Math.max(0, hit - 36)
+    return (start ? '…' : '') + text.slice(start, start + 140) + (text.length > start + 140 ? '…' : '')
   }
-  return out.sort((a, b) => a.page.order - b.page.order)
+  const headings = docOutline(source, ids)
+  const exact = headings.find(h => h.text.toLowerCase() === q)
+  const alias = exact ?? headings.find(h => h.text.toLowerCase().replaceAll('.', '_') === q)
+  if (label === q) return { score: 8, anchor: '', snippet: snippet(source.split('\n', 4)[2] ?? '') }
+  if (alias) return { score: exact ? 7 : 6, anchor: alias.id, snippet: alias.text }
+  if (matches(label)) return { score: 5, anchor: '', snippet: snippet(source.split('\n', 4)[2] ?? '') }
+  const heading = headings.find(h => matches(h.text.toLowerCase()))
+  if (heading) return { score: 4, anchor: heading.id, snippet: heading.text }
+  if (!terms.every(term => label.includes(term) || body.includes(term))) return
+
+  const lines = source.split('\n')
+  let index = lines.findIndex(line => line.toLowerCase().includes(q))
+  const phrase = index >= 0
+  if (!phrase) index = lines.findIndex(line => matches(line.toLowerCase()))
+  const together = index >= 0
+  if (!together) index = lines.findIndex(line => terms.some(term => line.toLowerCase().includes(term)))
+  const before = docOutline(lines.slice(0, index + 1).join('\n'), ids)
+  return { score: phrase ? 3 : together ? 2 : 1, anchor: before.at(-1)?.id ?? '', snippet: snippet(lines[index] ?? '') }
+}
+
+export function sectionForMatch(source: string, query: string, ids?: string[]): string {
+  return matchGuide(source, query, ids)?.anchor ?? ''
+}
+
+export function searchDocs(query: string, limit = 20): DocResult[] {
+  if (!query.trim() || limit <= 0) return []
+  const out: (DocResult & { score: number })[] = []
+  for (const page of available) {
+    const hit = matchGuide(readDoc(page.slug) ?? '', query, docHeadingIDs(page.slug), docTitle(page))
+    if (!hit) continue
+    // files.read names both an operation and a registration. The dotted
+    // spelling favors the host API, the model spelling favors the tool.
+    const tie = page.slug === 'ops-reference' && hit.score === 7 ? 0.5
+      : page.slug === 'standard-tools' && hit.score === 6 ? 0.5 : 0
+    out.push({ page, ...hit, score: hit.score + tie })
+  }
+  return out.sort((a, b) => b.score - a.score || a.page.order - b.page.order).slice(0, limit)
 }
 
 export interface DocAssetResult {

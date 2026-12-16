@@ -16,7 +16,7 @@ try {
   writeFileSync(join(temp, 'standard_loops.d.ts'), stdLoopsTypes)
   const files = [join(temp, 'af.d.ts'), join(temp, 'standard_tools.d.ts'), join(temp, 'standard_loops.d.ts')]
   for (const lang of ['', 'zh-Hans']) {
-    for (const guide of ['ops-reference', 'types-reference', 'standard-tools', 'loops', 'loops-reference']) {
+    for (const guide of ['quick-start', 'testing', 'build-an-assistant', 'shell-jobs', 'ops-reference', 'types-reference', 'standard-tools', 'loops', 'loops-reference']) {
       const text = readFileSync(join(docs, lang, guide + '.md'), 'utf8')
       const lines = ["import type { " + exports.join(',') + " } from './af'"]
       const onlyModules = guide === 'loops' || guide === 'loops-reference'

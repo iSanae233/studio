@@ -3,8 +3,8 @@
 // HTML marked produces is trusted. Links are intercepted: a link to another
 // guide navigates inside the viewer, an anchor scrolls, and anything external
 // opens in a new tab.
-import { useEffect, useMemo, useRef } from 'react'
-import { Marked } from 'marked'
+import { useMemo, useRef } from 'react'
+import { Marked, Renderer } from 'marked'
 import { assetFor, headingID, slugFor } from '@/docs/library'
 import { t, useLang } from '@/i18n'
 import { inDesktopShell, openExternalURL } from '@/lib/desktop'
@@ -104,9 +104,13 @@ function renderer(): Marked {
         const id = (headingIDs && headingIDs[headingIndex++]) || own
         return `<h${depth} id="${escapeHTML(id)}">${html}</h${depth}>\n`
       },
+      table(token) {
+        return `<div class="doc-table">${Renderer.prototype.table.call(this, token)}</div>`
+      },
       code({ text, lang }) {
         const language = (lang ?? '').trim().split(/\s+/)[0]
-        return `<pre data-lang="${escapeHTML(language)}"><code>${highlightCode(text, language)}</code></pre>\n`
+        const label = ({ ts: 'TypeScript', js: 'JavaScript', sh: 'Shell', bash: 'Shell', yaml: 'YAML', json: 'JSON' } as Record<string, string>)[language] ?? language
+        return `<pre data-lang="${escapeHTML(language)}"><span data-code-bar data-label="${escapeHTML(label)}"><button type="button" data-copy>${escapeHTML(t('editor.copyCode'))}</button></span><code>${highlightCode(text, language)}</code></pre>\n`
       },
     },
   })
@@ -134,6 +138,7 @@ export function Markdown({
   onAsset?: (path: string) => void
   className?: string
 }) {
+  const lang = useLang()
   const html = useMemo(() => {
     headingIDs = headingIds
     headingIndex = 0
@@ -142,49 +147,24 @@ export function Markdown({
     } finally {
       headingIDs = undefined
     }
-  }, [source, headingIds])
+  }, [source, headingIds, lang])
   const root = useRef<HTMLDivElement>(null)
-  const lang = useLang()
-
-  // Code blocks get a copy button without re-rendering the HTML; a language
-  // change relabels the buttons already there.
-  useEffect(() => {
-    const el = root.current
-    if (!el) return
-    for (const pre of Array.from(el.querySelectorAll('pre'))) {
-      const existing = pre.querySelector<HTMLElement>('[data-copy]')
-      if (existing) {
-        existing.textContent = t('editor.copyCode')
-        continue
-      }
-      pre.style.position = 'relative'
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.dataset.copy = '1'
-      btn.textContent = t('editor.copyCode')
-      btn.className =
-        'absolute right-1.5 top-1.5 rounded border border-line bg-surface2 px-1.5 py-0.5 font-mono text-xs text-muted opacity-0 transition-opacity hover:text-text focus-visible:opacity-100 focus:outline-none focus:ring-2 focus:ring-accent/40'
-      btn.onclick = async () => {
-        const code = pre.querySelector('code')?.textContent ?? ''
-        if (await copyText(code)) toast(t('editor.codeCopied'), 'success')
-      }
-      pre.addEventListener('mouseenter', () => (btn.style.opacity = '1'))
-      pre.addEventListener('mouseleave', () => {
-        if (document.activeElement !== btn) btn.style.opacity = '0'
-      })
-      btn.addEventListener('focus', () => (btn.style.opacity = '1'))
-      btn.addEventListener('blur', () => (btn.style.opacity = ''))
-      pre.appendChild(btn)
-    }
-  }, [html, lang])
-
   return (
     <div
       ref={root}
       className={cx('prose-af', compact && 'compact', className)}
       dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
-        const a = (e.target as HTMLElement).closest('a')
+        const target = e.target as HTMLElement
+        if (target.closest('[data-copy]')) {
+          const code = target.closest('pre')?.querySelector('code')?.textContent ?? ''
+          void copyText(code).then(ok => {
+            if (ok) toast(t('editor.codeCopied'), 'success')
+            else toast(t('common.copyFailed'), 'danger')
+          })
+          return
+        }
+        const a = target.closest('a')
         if (!a) return
         const href = a.getAttribute('href') ?? ''
         if (href.startsWith('#')) {
@@ -195,7 +175,10 @@ export function Markdown({
           } catch {
             /* malformed escape: match raw fragment */
           }
-          root.current?.querySelector(`[id="${CSS.escape(targetId)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          root.current?.querySelector(`[id="${CSS.escape(targetId)}"]`)?.scrollIntoView({
+            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+            block: 'start',
+          })
           return
         }
         const slug = slugFor(href)

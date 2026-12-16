@@ -289,8 +289,36 @@
   .prose-af a { color: var(--af-accent); text-decoration: none; }
   .prose-af a:hover { text-decoration: underline; }
   .prose-af code { font-size: 0.75rem; background: var(--af-surface2); border-radius: 4px; padding: 1px 4px; }
-  .prose-af pre { background: var(--af-bg); border: 1px solid var(--af-line); border-radius: 0.375rem; padding: 12px 14px; overflow: auto; margin: 0 0 14px; }
-  .prose-af pre code { background: none; border: 0; padding: 0; color: var(--af-text); font-size: 0.75rem; line-height: 1.6; overflow-wrap: normal; }
+  .prose-af pre {
+    background: var(--af-surface);
+    border: 1px solid var(--af-line);
+    border-radius: .55rem;
+    overflow: hidden;
+    margin: 0 0 1.25em;
+  }
+  .prose-af pre code {
+    display: block;
+    overflow-x: auto;
+    padding: .8rem 1rem;
+    background: none;
+    color: var(--af-text);
+    font-size: .8125rem;
+    line-height: 1.65;
+    overflow-wrap: normal;
+  }
+  .prose-af [data-code-bar] {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--af-line);
+    padding: .2rem .55rem .2rem 1rem;
+    color: var(--af-muted);
+    font-size: .75rem;
+  }
+  .prose-af [data-code-bar]::before { content: attr(data-label); }
+  .prose-af [data-copy] { font-family: var(--font-sans); padding: .15rem .4rem; border-radius: .25rem; }
+  .prose-af [data-copy]:hover { color: var(--af-text); background: var(--af-hover); }
+  .prose-af.compact pre code { font-size: .75rem; padding: .5rem; }
   .prose-af blockquote { margin: 0 0 12px; padding: 4px 14px; border-left: 2px solid var(--af-line); color: var(--af-muted); }
   .prose-af blockquote p:last-child { margin: 0; }
   .prose-af table { width: 100%; border-collapse: collapse; margin: 0 0 14px; font-size: 0.78125rem; display: block; overflow-x: auto; }
@@ -340,6 +368,48 @@
 }
 
 .docs-reader { container: reader / inline-size; flex-direction: column; }
+.docs-reader .prose-af { font-size: .9375rem; line-height: 1.7; }
+.docs-reader .prose-af :is(h1,h2,h3,h4) { line-height: 1.3; overflow-wrap: anywhere; text-wrap: pretty; }
+.docs-reader .prose-af h1 { font-size: 1.85rem; letter-spacing: -.035em; }
+.docs-reader .prose-af h1 + p { color: var(--af-muted); font-size: 1rem; }
+.docs-reader .prose-af h2 { font-size: 1.2rem; margin: 2rem 0 .7rem; letter-spacing: -.015em; border: none; padding: 0; }
+.docs-reader .prose-af h3 { font-size: 1.05rem; margin: 1.75rem 0 .6rem; }
+.docs-reader .prose-af h4 { font-size: .9375rem; color: var(--af-text); }
+.docs-reader .prose-af :is(h2,h3,h4) code { background: transparent; padding: 0; font-size: .95em; }
+.docs-reader .prose-af li { margin: .36em 0; }
+.docs-reader .prose-af li::marker { color: var(--af-muted); }
+.docs-reader .prose-af :not(pre) > code { font-size: .89em; }
+.docs-reader .prose-af a { text-decoration: underline; text-underline-offset: .18em; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+.docs-reader .prose-af a:hover { text-decoration-color: currentColor; }
+.docs-reader .prose-af blockquote {
+  border-left-color: var(--af-accent);
+  background: var(--af-tone-accent);
+  color: var(--af-text);
+  border-radius: 0 .4rem .4rem 0;
+  padding: .65rem 1rem;
+  font-size: .875rem;
+}
+.docs-reader .doc-table { overflow-x: auto; margin-bottom: 1.15rem; }
+.docs-reader .prose-af table { display: table; margin-bottom: 0; font-size: .84375rem; line-height: 1.55; }
+.docs-reader .prose-af :is(td,th):not(:last-child) { min-width: 6rem; }
+.docs-reader .prose-af :is(td,th):last-child { min-width: 11rem; }
+.docs-reader .prose-af th { background: var(--af-surface); white-space: normal; }
+.docs-reader .prose-af td, .docs-reader .prose-af th { padding: .6rem; }
+.docs-reader [data-guide="quick-start"] .prose-af { counter-reset: step; }
+.docs-reader [data-guide="quick-start"] h2:not(:last-of-type)::before {
+  counter-increment: step;
+  content: counter(step);
+  display: inline-grid;
+  place-content: center;
+  vertical-align: .12em;
+  width: 1.65rem;
+  height: 1.65rem;
+  margin-right: .65rem;
+  border-radius: 50%;
+  background: var(--af-accent-dim);
+  color: var(--af-text);
+  font: 600 .85rem var(--font-mono);
+}
 @container reader (min-width: 62rem) {
   .docs-outline { display: flex; }
   .docs-inline-outline { display: none; }

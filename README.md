@@ -26,7 +26,7 @@ New agents can start from `standard-chat-v1` (**Text assistant**) or `standard-f
 | --- | --- |
 | [`web/`](web/README.md) | React 19, TypeScript, Vite, Tailwind CSS 4, CodeMirror 6 frontend and loopback HTTP proxy |
 | [`desktop/`](desktop/README.md) | Wails v2 desktop shell embedding `web/`, OS keychain integration, and auto-updater |
-| [`docs/`](docs/getting-started.md) | Configuration, loop authoring, and architecture guides (English, 简体中文) |
+| [`docs/`](docs/quick-start.md) | Quick start, Studio guides, agent development, API reference and deployment ([简体中文](docs/zh-Hans/quick-start.md)) |
 | [`examples/`](examples/README.md) | Runnable QQ and Telegram bot deployments (FTS5 and vector memory) |
 | [`i18n/`](i18n/README.md) | Shared translation catalogues (`en`, `zh-Hans`) |
 

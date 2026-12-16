@@ -1,33 +1,12 @@
-# 编写脚本循环
+# 编写循环
 
-一份用 TypeScript / JavaScript 写 Sandclave 会话循环的实用指南：执行模型、完整的脚本 API、实战模式，以及那些容易踩的坑。
+循环决定如何处理每条消息，运行时负责校验权限、执行 I/O 和投递回复。先运行[本地回显智能体](quick-start.md)，再从**项目工作台 → 编辑器**打开它的循环。
 
-完整的起始机器人部署示例在 [`examples/`](https://github.com/sandclave/studio/tree/main/examples)。
-
-内置的 TypeScript 类型声明在 [ts/af.d.ts](../ts/af.d.ts)；从本页打开就能在编辑器里查看 API 全貌。
-
-## 目录
-
-1. [最小的循环](#1-the-smallest-loop)
-2. [执行模型](#2-execution-model)
-3. [消息](#3-messages)
-4. [状态与持久化](#4-state-and-persistence)
-5. [能力](#5-capabilities)
-6. [API 参考](#6-api-reference)
-7. [模式](#7-patterns)
-8. [容错](#8-resilience)
-9. [提示词组装与 Token 预算](#9-prompt-assembly-and-token-budgets)
-10. [测试与调试](#10-testing-and-debugging)
-11. [坑点](#11-gotchas)
-12. [速查表](#12-quick-reference-table)
-13. [支持片段、覆写与路由处理器](#13-support-chunks-shadows-and-route-handlers)
-14. [使用 `sandclave:loops/v1` 组合循环](#14-composing-loops-with-sandclaveloopsv1)
-
----
+有具体任务时，可以直接查看[实用模式](#7-patterns)、[错误处理](#8-resilience)或[标准循环](#14-composing-loops-with-sandclaveloopsv1)。要查找签名和示例，请看[操作索引](ops-reference.md)或 [TypeScript 声明](../ts/af.d.ts)。
 
 ## 1. 最小的循环
 
-会话循环是一个定义了全局或导出函数 `loop()` 的 TypeScript / JavaScript 模块。运行时为每个会话新建一个隔离的 QuickJS-NG VM 状态并调用 `loop()`；这个函数会在该会话的整个生命周期内持续运行。
+定义全局或导出的 `loop()` 函数。每段对话在独立的会话中运行。收件箱为空时，循环会等待。空闲卸载或重载后，运行时可能重新调用这个函数，所以请把重要的值写入[会话状态](#sessionstate)。
 
 ```ts
 // af-prelude-version: 2
@@ -39,23 +18,7 @@ function loop() {
 }
 ```
 
-让智能体指向这个文件：
-
-```yaml
-agents:
-  echo:
-    loop: ./loops/echo.ts
-```
-
-让智能体指向这个文件并启用 webhook 渠道（注意 `sandclave.example.yaml` 默认以 `channels: []` 开头）：
-
-```bash
-./sandclave run -config sandclave.yaml
-curl -X POST localhost:8080/webhook/local/ \
-     -H 'Content-Type: application/json' \
-     -d '{"from":"alice","text":"hello"}'
-# echo: hello
-```
+入门示例中的 `agents.echo.loop` 已指向 `./loops/echo.ts`。如需在 Studio 外测试渠道，可以[发送 Webhook 请求](getting-started.md#verify-the-install)。
 
 ### 唯一必需的一行
 
@@ -72,8 +35,6 @@ curl -X POST localhost:8080/webhook/local/ \
 Studio 应用（`/admin/api/studio/*`）校验循环的方式是：检查指令、剥掉 TypeScript 注解、编译代码块，然后实时应用。`POST /admin/api/studio/agents/validate` 做同样的检查，但没有副作用。Go 里也可以直接做一次编译检查（`vm.CompileCheck`）。
 
 编译检查只能证明语法没问题，证明不了行为：引用了不存在的全局、调用了没启用的能力，或者逻辑写错，都会在第一轮运行时报错，并在 Studio 的追踪里显示出来。
-
----
 
 ## 2. 执行模型
 
@@ -122,8 +83,6 @@ return json.decode(resp);
 ### 一次一个操作
 
 每个会话跑一个单线程的 QuickJS-NG 运行时，由会话 actor 一次驱动一个操作（没有 `setTimeout` / `setInterval` 事件循环）。辅助函数和 `tool.def` 的处理器被调用时就在同一个 VM goroutine 上同步执行，可以依次调用宿主操作，做完后正常交回控制权。
-
----
 
 ## 3. 消息
 
@@ -204,19 +163,18 @@ session.push_user(uuid, text);                   // 按身份 uuid 发送；能�
 
 `session.send` 和 `session.push` 都会经过由核心掌管的出站安全链和审计日志；循环绕不过其中任何一个。`session.push_user` 需要身份层和一个裸 UUID（prelude 会补上 `user:`）。
 
----
-
 ## 4. 状态与持久化
 
-状态有四个持久化位置，外加单轮局部 JS 变量。挑能熬过你需要的那个事件的最小一个。
+根据作用域和保存期限选择存储方式。热重载会替换虚拟机。重启后能否恢复数据取决于所配置的后端。区域部署还需要共享存储和会话所有权管理。
 
-| 机制 | 作用域 | 熬过热重载 | 熬过重启 | 多实例 | 适用 |
-|---|---|---|---|---|---|
-| JS 局部变量 | 这个 VM 状态 | **否** | 否 | 否 | 一轮之内的临时数据 |
-| `session.state` | 一个会话 | 是 | 是（运行时存储） | 是，跟着会话走 | 游标、计数器、计时器 ID |
-| 记忆方案（`memory.*`） | 一个智能体（按用户/键范围） | 是 | 是 | 是 | 对话历史、事实 |
-| `store.*` | 一张具名表，带作用域 | 是 | 是 | 是 | 原始键值或向量数据 |
-| `files.*` | 一个用户/智能体项目树 | 是 | 是 | 是 | 文档与快照 |
+| 机制 | 作用域 | 适用场景 |
+| --- | --- | --- |
+| JS 变量 | 当前虚拟机 | 本轮临时值 |
+| `session.state` | 单个会话 | 游标、计数器、计时器 ID |
+| [记忆](memory.md) | 配置的方案和用户范围 | 对话历史和事实 |
+| `store.*` | 带作用域的表 | 按键查找的记录和向量数据 |
+| [项目文件](shell-jobs.md) | 项目工作树 | 文档与快照 |
+| `files.scratch.*` | 单个会话，有过期时间 | 临时文件 |
 
 ### `session.state`
 
@@ -293,8 +251,6 @@ files.scratch.read("page.html");
 files.scratch.list();
 ```
 
----
-
 ## 5. 能力
 
 能力在运行时门控脚本面。被拒绝的操作会抛出一个明确的 `Error`，点名操作、智能体和缺失的能力 —— 不会变成莫名其妙的 undefined 属性错误。
@@ -328,8 +284,6 @@ files.scratch.list();
 - `credential.get(name)` —— 不受门控，但按智能体白名单（`credentials: [...]`）；每次访问都记日志并计数。
 
 `plugins.allow_capabilities` 是部署上限：智能体不能声明超出它的能力，派生出的子会话拿到父会话与模板的交集，`plugins.enforce_capabilities: false` 则为旧配置恢复「只声明」的行为。别依赖它。
-
----
 
 ## 6. API 参考
 
@@ -524,7 +478,7 @@ shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, p
 //                        packages?, project?, verify?, translate_apt? }
 ```
 
-每次调用都是文件存储里某个项目上、某个沙箱里的一条命令。命令在项目里写的东西结束时会被存下；别的一概活不到下一次调用，而下一次调用可以在任何实例上跑。非零退出码是结果；跑不起来的作业会抛错。远程 SSH 连接改用 `ssh.spawn`、`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close`（需要 `net.ssh`）。完整规则见脚本插件开发参考。
+每条命令在独立的沙箱作业中运行。即使退出码非零或作业超时，也应检查[文件变更和冲突](shell-jobs.md#review-file-changes)。远程 SSH 连接使用需要 `net.ssh` 能力的 [SSH 操作](ops-reference.md#ssh)。
 
 ```ts
 const conn = ssh.spawn({ host: "box:22", user: "dev" }) // -> { id, provider, state: 1 | 3 }
@@ -663,8 +617,6 @@ browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, 
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
 ```
-
----
 
 ## 7. 模式
 
@@ -911,8 +863,6 @@ for (const scope of store.scopes("dialogue")) {
 
 引擎触发的工作（夜间压缩、蒸馏器）才是预期用法。渠道轮次会被拒绝，所以一个用户永远枚举不了另一个用户的作用域。
 
----
-
 ## 8. 容错
 
 ### 按轮捕获失败
@@ -953,8 +903,6 @@ function withRetry(fn: () => unknown, attempts: number): [boolean, unknown] {
 
 给 `http.request` 设 `timeout`；用 `agent.request` 的超时；限制工具轮数；用 `token_budget` 限制历史。能永远等下去的循环，最终一定会永远占住一个会话。
 
----
-
 ## 9. 提示词组装与 Token 预算
 
 可靠的提示词形态：
@@ -978,16 +926,11 @@ const reply = llm.chat(messages, { model: info.model });
 - 预算在调用前强制执行：声明的 `budget.tokens_per_day` 是每个智能体的硬池；按用户配额从台账里扣。
 - 思考 Token 在 `usage.reasoning` 里报告；它们计入预算。
 
----
-
 ## 10. 测试与调试
 
 ### 在 Studio 里
 
-1. 启动运行时并连接 Studio（`runtime.studio.enabled`，默认开启）。
-2. 在**项目**页的**编辑器**标签中编辑循环，或打开**组合**面板（引导式 `sandclave:loops/v1` 组合，支持差异预览、可撤销编辑、展开为 `loops.turn`、**标准工具**与**配方**），在**智能体**标签中配置设置与指令，并在**拓扑**标签中查看实时控制流图；点击 **测试草稿** 进行零写入模拟测试（0 断言场景标记为 `未断言` / `Unasserted`），或点击 **校验** 检查 prelude 指令、剥离 TypeScript 注解、编译代码块并校验智能体定义。
-3. **应用** 后打开**演练场**（含**对话**与**流程**、**追踪**、**回放与评估**以及**对比**标签）。每一轮都流式输出追踪：`turn.start`、`op.start`/`op.end`（模型、工具、耗时、Token）、安全决策、回复和循环错误；**流程**会紧凑渲染 `loops.chat` 与 `loops.turn` 节点。
-4. 设置 `runtime.studio.trace_payloads: true` 可以把提示词和回复文本捕获进追踪（默认关闭）。
+修改代码时使用**测试草稿**，测试已保存的循环时使用**演练场 → 回放与评测**。[测试指南](testing.md)演示了两轮回归测试、真实追踪和运行对比。
 
 ### 从终端
 
@@ -1004,8 +947,6 @@ const reply = llm.chat(messages, { model: info.model });
 ### 起始部署示例
 
 `examples/` 下的每个起始部署都使用当前的 prelude 版本并通过 `sandclave validate`。把它们当起点，然后把智能体的 `loop:` 指向你的副本。
-
----
 
 ## 11. 坑点
 
@@ -1027,8 +968,6 @@ const reply = llm.chat(messages, { model: info.model });
 - **钩子。** 引擎只直接分发 `safety.script_filters`、`safety.ingress`、`safety.egress` 和 `gateway.route`；会话 VM 里其他一切都是全局约定，由 prelude 或你的循环按名字调用（`memory_routing_table`、`memory_recall_handler`、`token_budget` 等）。
 - **`scheduler.cron` 是个子集。** 日/月/星期的排期请用 `every`/`after` 或引擎触发器。
 - **`http.request` 在拨号器里拒绝私有目的地**（包括重定向跳转），除非由 `net` ACL 规则（`net:` / `profiles.net`）放行。
-
----
 
 ## 12. 速查表
 
@@ -1065,8 +1004,6 @@ const reply = llm.chat(messages, { model: info.model });
 | `runtime.triggers` | — | 内联 | 部署数据 |
 | `credential.get` | 白名单 | 是 | 记日志；绝不回显 |
 | `json.*` | — | 内联 | 桥编码 |
-
----
 
 ## 13. 支持片段、覆写与路由处理器
 
@@ -1125,8 +1062,6 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 
 路由处理器只能调 `inbox`、`deliver`、`router.state.*`、`runtime.triggers`、`json`、`af` 和 `log`；其他一律按名称拒绝。它不能发渠道回复，也不能调模型 —— 它负责路由，干活的是会话循环。`router.state` 是持久的、部署范围的状态（每个键默认 30 天 TTL），用于放聊天的路由模式这类东西。默认的 `per_chat` 处理器还实现了 `/group <uuid>` / `/personal` 切换，由引擎校验提议的成员关系；产品想要不同策略就整体替换处理器，但引擎侧的校验不是可选项。
 
----
-
 ## 14. 使用 `sandclave:loops/v1` 组合循环
 
 对于标准的无状态文本与工具调用智能体，可从 `"sandclave:loops/v1"` 导入 `loops`（参见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)）。
@@ -1170,8 +1105,6 @@ function loop() {
   }
 }
 ```
-
----
 
 ## 延伸阅读
 

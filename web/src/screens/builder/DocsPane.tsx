@@ -17,7 +17,7 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
   const pages = useMemo(() => {
     const all = docPages()
     const priority = new Map([['loops-reference', 0], ['ops-reference', 1], ['types-reference', 2], ['loops', 3]])
-    return [...all].sort((a, b) => (priority.get(a.slug) ?? 2 + a.order) - (priority.get(b.slug) ?? 2 + b.order))
+    return [...all].sort((a, b) => (priority.get(a.slug) ?? priority.size + a.order) - (priority.get(b.slug) ?? priority.size + b.order))
   }, [])
 
   const slug = nav.slug
@@ -35,6 +35,10 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
       el.scrollTop = 0
     }
   }, [nav.slug, nav.anchor, nav.seq, source])
+
+  const selectedAnchor = section === '' ? nav.anchor : outline[Number(section)]?.id
+  const fullPath = docPath(slug, selectedAnchor)
+  const assetPath = (path: string) => fullPath + (selectedAnchor ? '&' : '?') + 'asset=' + encodeURIComponent(path)
 
   let body
   if (pages.length === 0) {
@@ -58,7 +62,7 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
               onOpenDocs(docPath(next, anchor))
             }
           }}
-          onAsset={(assetPath) => onOpenDocs('/docs/' + slug + '?asset=' + encodeURIComponent(assetPath))}
+          onAsset={(path) => onOpenDocs(assetPath(path))}
         />
       )
   }
@@ -73,11 +77,11 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
             variant="ghost"
             icon={FileCode}
             title={t('builder.typesApiTitle')}
-            onClick={() => onOpenDocs('/docs/' + slug + '?asset=' + encodeURIComponent('ts/af.d.ts'))}
+            onClick={() => onOpenDocs(assetPath('ts/af.d.ts'))}
           >
             {t('builder.typesApi')}
           </Button>
-          <Button size="sm" variant="ghost" icon={BookOpen} title={t('builder.fullDocsTitle')} onClick={() => onOpenDocs('/docs/' + slug)}>
+          <Button size="sm" variant="ghost" icon={BookOpen} title={t('builder.fullDocsTitle')} onClick={() => onOpenDocs(fullPath)}>
             {t('builder.fullDocs')}
           </Button>
         </div>

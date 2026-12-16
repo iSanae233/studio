@@ -1,8 +1,8 @@
-# Ops Reference & Examples
+# Operations
 
-Complete per-operation guide for every global op, router helper, and support chunk hook in Sandclave Prelude v2. All scripts must begin with `// af-prelude-version: 2`. TypeScript type annotations are stripped in Go before execution in QuickJS-NG; blocking ops park the session goroutine without OS threads, while inline ops and pure JS helpers execute without yielding.
+Each entry gives the Prelude v2 signature, required capability, execution behavior and an example. Start with [`session.inbox`](#sessioninbox), [`llm.chat`](#llmchat) or [`shell.run`](#shellrun).
 
-See [Types reference & examples](types-reference.md) for every interface and type alias, [Loop API reference](loops-reference.md) for architecture and runtime rules, [Standard tools](standard-tools.md) for `tool.use` / `tool.builtin` presets, and [ts/af.d.ts](ts/af.d.ts) / [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for raw declarations.
+For field definitions see [Types](types-reference.md). For model-facing registrations see [Standard tools](standard-tools.md). The raw declarations are in [af.d.ts](ts/af.d.ts) and [standard_loops.d.ts](ts/standard_loops.d.ts).
 
 ## `session`
 

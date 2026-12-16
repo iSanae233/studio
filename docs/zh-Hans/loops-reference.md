@@ -1,6 +1,8 @@
-## 脚本插件开发
+# 循环 API
 
-Sandclave 插件是用纯 Go 编译（编译前先剥掉 TypeScript 类型）、再由嵌入式 `QuickJS-NG` VM（基于 `wazero`）执行的 TypeScript / JavaScript 脚本。YAML 决定哪个智能体跑哪个插件，行为由插件定义。本套文档里的长文指南（脚本循环）讲执行模型、完整 API、可运行的模式和一份坑点清单；这一节是参考摘要。
+运行时会剥离 TypeScript 类型注解，再用 wazero 上的 QuickJS-NG 执行 JavaScript。执行模型见[编写循环](loops.md)，单项调用见[操作](ops-reference.md)，请求与返回字段见[类型](types-reference.md)。
+
+## 脚本插件开发
 
 插件分三种：
 
@@ -69,11 +71,11 @@ function loop() {
 
 ReAct 风格的循环会调 LLM，可选地调工具：用 `memory.recall` 取历史，把 `tools.list` 的工具定义传给 `llm.chat`，用 `tools.run` 执行返回的工具调用，最后用 `session.send` 回复。把它写成普通的 `.ts` 或 `.js` 循环文件，把 `loop:` 指向它即可。
 
-### 内置脚本 API 参考
+## 内置脚本 API 参考
 
 下面所有命名空间在加载时注入并冻结为只读；智能体缺少所需能力时，受能力门控的操作会在调用时直接报错。按操作查阅说明与示例请见[操作 API 与示例](ops-reference.md)，完整接口与类型定义示例见[类型定义与示例](types-reference.md)，完整的 TypeScript 声明见 [ts/af.d.ts](../ts/af.d.ts)（文档和编辑器里都有）。
 
-#### `session` —— 核心
+### `session` —— 核心
 
 ```ts
 session.inbox() -> Message            // 挂起，直到邮箱收到下一条消息
@@ -102,7 +104,7 @@ session.state.list()                  // 本会话的 { [key]: value }
 
 `session.state` 是本会话专属的小型持久键值存储：一个游标、一个步数、最后说过的话。它熬得过重启，在集群里也会跟着会话走到下一个拥有它的实例，因为行存在共享存储里。键可含字母、数字和 `. _ - :`，最长 128 个字符；值是任何可 JSON 编码的 JS 值，上限 64 KiB；一个会话最多 256 个键。它需要显式开启 —— 在智能体的 `capabilities` 里声明 `session.state`，因为这是一块持久化面，不该默认发出去。
 
-#### `llm` —— 能力：`llm.chat`
+### `llm` —— 能力：`llm.chat`
 
 ```ts
 llm.chat(messages, opts?) -> { text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media? }
@@ -192,7 +194,7 @@ if (verdict.answers.needs_tools.value) {
 }
 ```
 
-#### `agent` —— 能力：`agent.send`、`agent.request`、`agent.spawn`
+### `agent` —— 能力：`agent.send`、`agent.request`、`agent.spawn`
 
 ```ts
 agent.info() -> { name, session_id, address, model, agent_model?, instructions,
@@ -218,7 +220,7 @@ agent.spawn(profile, spec?) -> { address, session_id, agent }
 
 `agent.config()` 把这个智能体自己的方案作为数据返回：配置名、模型、指令的*路径*（如果系统提示词来自 `prompts` 注册表则为 `instructions_prompt`，此时 `instructions_path` 为空）、部署解析后的 `prompts` 注册表（按名称索引）、方案里提升到 `goal` 的 `extras.goal`，以及其余的 `extras`（一个 pm 选项块、一个工作流名，等等）。里面的密钥引用渲染成不透明标记（`{env: "VAR"}` / `{cred: "service"}`）—— 解析后的密钥永远不会过脚本桥。
 
-#### `user` —— 能力：`users`
+### `user` —— 能力：`users`
 
 ```ts
 user.current() -> { registered: false } | { registered: true, id, display_name?, identities: [{ channel, username?, name? }] }
@@ -232,7 +234,7 @@ user.list() -> [ { id, display_name?, identities } ] | null // 仅限维护来�
 
 关于本轮所属用户的只读信息。`users` 是默认能力，所以循环不用声明就能调用。循环拿到的是一个名字和一个渠道，永远拿不到邮箱，也拿不到凭据值 —— `has_credential` 回答的是密钥存不存在，而不是它是什么。`get`/`list` 仅限引擎触发的维护来源（`system` 或 `scheduler` 轮次），正因如此才能写按用户的维护循环，又不会把一个用户的资料暴露给另一个用户的轮次。
 
-#### `runtime` 与 `credential` —— 部署配置即数据
+### `runtime` 与 `credential` —— 部署配置即数据
 
 ```ts
 runtime.triggers() -> { ok, triggers: [ { name, kind, run_on_boot,
@@ -248,7 +250,7 @@ credential.get(name) -> { ok, name, value }           // 仅限允许列表中�
 
 `router.state` 是路由处理器自己的持久键值存储 —— 处理器把不能忘的东西放在这儿，比如某个聊天上次被路由到哪个智能体。它住在运行时存储里，所以每个实例读到同一个值，重启或故障转移也不会丢：`router.state.get(key)`（键从未设置时为 null/undefined）、`router.state.set(key, value, { ttl_seconds: n })`、`router.state.delete(key)` 和 `router.state.list(prefix)`。值是任何可 JSON 编码的 JS 值，上限 64 KiB；键可含字母、数字和 `. _ - :`（128 个字符）。键在最后一次写入后保留 30 天，除非处理器要求别的存活期（`ttl_seconds: 0` 表示保留到被删除），这正是处理器以高基数值为键时存储不至于膨胀的原因。该命名空间只在路由器的状态里定义，所以智能体循环够不到它 —— 而且它是「一致性」而非「串行化」：两个实例可能对同一个键交错读写，而投递本身由会话租约串行化。
 
-#### `scheduler` —— 会话定时器
+### `scheduler` —— 会话定时器
 
 ```ts
 scheduler.every(interval) -> { id }      // 单位为秒
@@ -261,7 +263,7 @@ scheduler.cancel(timer_id)
 
 会话定时器需要显式声明 `scheduler`，默认能力集不包含它。向模型提供[定时器工具组](standard-tools.md#scheduler)还需 `tools`。部署级触发器单独配置。
 
-#### `memory` 与 `store` —— 能力：`memory`
+### `memory` 与 `store` —— 能力：`memory`
 
 ```ts
 memory.write(record, opts?) -> boolean                   // 由 plugin:routing_table 路由
@@ -283,7 +285,7 @@ store.scopes(table?) -> string[]                        // 仅限维护
 
 **按用户隔离（私有存储）。** 来自渠道的轮次只读写自己的用户范围和 `service` 行（由没有自身租户的上下文写入：引擎触发的工作、未关联的账号，以及用 `inherit_user: false` 退出的智能体）和 `legacy` 行（此功能上线前写入的 —— 升级前的历史对该智能体的每个用户仍可读，且不会再写入）。引擎触发的上下文（`system`/`scheduler` 来源 —— 像蒸馏器这样的夜间维护）用作用域可见的键读取所有范围，并在写入时显式指定范围；维护会话可以通过 `store.scopes` 枚举某个绑定的用户范围（仅限维护：渠道和智能体跳转会话会被拒绝）。这是引擎强制的，不靠循环代码过滤。绑定池的存储（`pool: <name>`）改由租户授权治理，私有存储也可以通过 `scope: agent` 让该智能体的所有用户共享同一份空间（而不是加入租户池）。
 
-#### `tools` —— 能力：`tools`
+### `tools` —— 能力：`tools`
 
 ```ts
 tool.use(name, opts?)
@@ -317,7 +319,7 @@ tool.def({
 
 **策略。** `tools.policy.overrides` 可以在列出工具时替换工具描述或参数描述，也可引用提示词键。参数结构和必填字段保持不变。原生审批规则不会自动包裹任意 JavaScript 处理器。标准工具 `files_delete` 会请求审批。为其他标准工具设置 `needs_confirm: true` 会将其隐藏。
 
-#### `shell` —— 能力：`shell.exec`
+### `shell` —— 能力：`shell.exec`
 
 ```ts
 shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
@@ -363,7 +365,7 @@ ignore: ["node_modules/", "dist/"]
 
 如需向模型提供操作，请注册[标准工具](standard-tools.md)，例如 `tool.use("shell.exec")` 或 `tool.use("files.read")`。两者都需要 `tools` 和相应的 `shell.exec` 或 `files` 能力。自定义行为可用 `tool.def`。
 
-#### `ssh` —— 能力：`net.ssh`
+### `ssh` —— 能力：`net.ssh`
 
 ```ts
 ssh.spawn(opts?)             -> { id, provider, state }       // state: 1 = 运行中, 3 = 已销毁
@@ -377,7 +379,7 @@ ssh.close(id)                -> true
 
 网页搜索与阅读可用[研究预设](standard-tools.md#presetresearch)。SSH 和 HTTP 可通过 `tool.def` 封装 `ssh.*` 或 `http.request`，也可配置适用的 HTTP 或 MCP 工具。网络访问仍受 `net` 策略限制。
 
-#### `search` —— 能力：`net.search`
+### `search` —— 能力：`net.search`
 
 ```ts
 search.engines() -> { engines, default }
@@ -388,7 +390,7 @@ search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
 
 内置引擎驱动包括 `doubao`、`ollama`、`google_search`、`x_search`、`stackoverflow`、`github`、`youtube`。
 
-#### `browser` —— 能力：`net.browser`
+### `browser` —— 能力：`net.browser`
 
 ```ts
 browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
@@ -408,7 +410,7 @@ browser.close(id) -> { ok }
 // browser.content 支持 `mode: "text" | "html" | "markdown" | "links"` 与 `save_to`（"links" 除外）。
 ```
 
-#### `http` 与 `os` —— 能力：`net.http`、`os.env`
+### `http` 与 `os` —— 能力：`net.http`、`os.env`
 
 `http.*` 需要 `net.http`；`os.env` 需要 `os.env`（托管/cell 模式下禁用）；`os.time` 与 `os.date` 无需能力。
 
@@ -429,7 +431,7 @@ os.date([format,] time?) -> OSDateFields | string // UTC；除非给出格式，
 
 **墙上时钟。** `os.time()` 返回整秒 Unix 时间，不接受参数。`os.date()` 返回日期对象 —— `{ year, month, day, hour, min, sec, wday, yday, isdst }`，其中 `wday` 1 = 周日 … 7 = 周六，`yday` 1–366，`isdst` 恒为 `false` —— 接受一个可选的 Unix 秒时间（默认当前）。该对象可 JSON 编码，所以能放进载荷。传 strftime 字符串则返回文本：`os.date("%Y-%m-%d %H:%M:%S", t)`。支持的指令有 `%Y %y %m %d %e %H %I %M %S %p %A %a %B %b %j %w %u %Z %%`；未知指令原样保留。**一切都是 UTC** —— 沙箱没有本地时区，所以字段在每台主机上都一样，前导 `!`（`os.date("!*t")`）会被当作无操作接受。相比之下，cron 触发器按 `runtime.timezone_offset_hours` 匹配；两者之间的换算由你的循环负责。
 
-#### `files` —— 能力：`files`
+### `files` —— 能力：`files`
 
 ```ts
 files.put(project, path, string | { data, mime? } | { handle, mime? }, { mime }?) -> { ok, entry }
@@ -452,7 +454,7 @@ files.scratch.list() -> { ok, entries }
 
 一个**用户范围的文件存储**：具名项目树，其范围由引擎根据轮次身份解析（来自渠道的轮次和继承了租户的委派轮次是 `user:<uuid>`，否则是 `agent:<name>`）—— 循环永远无法指定别的范围。字节存在内容寻址的 blob 存储里（`files:` 配置；本地文件系统或 S3 兼容 —— 未变的文件在快照之间自动去重）；快照元数据（工作树、提交、引用、临时文件）存在运行时存储的 `files_meta` 表里，由引擎掌管，可以用普通 SQL 查看。版本管理是**引擎原生快照，不是 git 服务器**：每次提交记录完整树（路径 → 句柄）并带父指针和说明，同时移动一个具名引用；checkout 解析引用或提交 ID。`files.meta` / `files.scratch.meta` 只返回句柄加元数据，`files.read` / `files.scratch.read` 返回有界 UTF-8 文本（默认 256 KiB、上限 1 MiB，或可通过 `opts: { start_line, end_line, limit, max_bytes }` 指定行范围），二进制实体化在引擎侧完成：Shell 派生时的 checkout、`scratch_mount`，或 `http.request` / `browser.content` / `browser.screenshot` 的 `save_to`。临时文件按会话隔离（键是调用会话，不是用户），TTL 由 `files.scratch_ttl` 控制（默认 24h，读取时惰性过期 + 启动时清扫）。一个 `files` 能力管住这一整族；它不在默认集合里，需要显式声明。启动时存储被禁用（例如 S3 凭据解析不出来）的话，每个操作都会如实失败。
 
-#### `mail` —— 能力：`net.mail`
+### `mail` —— 能力：`net.mail`
 
 ```ts
 mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
@@ -468,7 +470,7 @@ mail.smtp_send(opts) -> { ok, sent }
 
 和 `http.request` 一样，`auth: { service: "..." }` 指向一个由 Go 在调用时解析的已存储凭据 —— 密码永远不过脚本桥。主机、端口和用户名来自循环（通常经 `os.env`），脚本源码里因此不存任何密钥。`net.mail` 不在默认能力集里；智能体必须声明它。
 
-#### 核心工具
+### 核心工具
 
 ```ts
 log.debug(msg) / log.info(msg) / log.warn(msg) / log.error(msg)
@@ -476,7 +478,7 @@ json.encode(value) / json.decode(text)
 time.sleep(seconds)        // 让出到 Go 计时器；从不阻塞操作系统线程
 ```
 
-### 编写支持片段
+## 编写支持片段
 
 支持片段在循环插件之前求值进会话状态。它们可以定义循环或其他支持片段要读的全局。例如，要换掉默认的召回策略，就在 `plugins/recency.ts` 里覆写 `plugin:recency`，定义一个 `memory_recall_handler(query, opts)`。
 
@@ -519,11 +521,11 @@ try {
 - 过桥的所有值都做 JSON 编码。对象和数组必须可序列化；函数和 symbol 过不去。
 - 插件可热重载：改循环文件（包括 `./loops/my-agent` 这类多文件循环包及相对/ES `import`）或指令文件会在下一轮从零重启会话 VM；改 `gateway.route` 背后的文件会在消息之间重建路由器状态（路由在那儿跑，不在会话里）；改被覆写的支持片段会重启所有活跃会话，新片段就在那时加载。都不需要重启进程，而且新版本编译不过就不会被应用 —— 正在跑的版本原样留着。
 
-### 实用示例
+## 实用示例
 
 把下面任意一个放进循环文件，把智能体的 `loop:` 指向它即可：
 
-#### 多轮工具循环
+### 多轮工具循环
 
 ```ts
 // af-prelude-version: 2
@@ -584,7 +586,7 @@ function loop() {
 }
 ```
 
-#### Shell 与 Nix 包循环
+### Shell 与 Nix 包循环
 
 ```ts
 // af-prelude-version: 2
@@ -604,7 +606,7 @@ function loop() {
 }
 ```
 
-#### 浏览器与搜索循环
+### 浏览器与搜索循环
 
 ```ts
 // af-prelude-version: 2
@@ -630,7 +632,7 @@ function loop() {
 }
 ```
 
-#### 文件读取、检索与 CAS 补丁
+### 文件读取、检索与 CAS 补丁
 
 ```ts
 // af-prelude-version: 2
@@ -656,7 +658,7 @@ function loop() {
 }
 ```
 
-#### 多智能体请求
+### 多智能体请求
 
 ```ts
 // af-prelude-version: 2
@@ -675,7 +677,7 @@ function loop() {
 }
 ```
 
-### 标准循环包（`sandclave:loops/v1`）
+## 标准循环包（`sandclave:loops/v1`）
 
 使用 ES 具名导入语法引入 `{ loops }`（`import { loops } from "sandclave:loops/v1"`）。完整 TypeScript 契约见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)。
 

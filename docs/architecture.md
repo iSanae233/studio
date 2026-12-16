@@ -1,6 +1,10 @@
+# Architecture and deployment
+
+Follow a request from a channel to the session that owns it. For infrastructure decisions, jump to [remote workers](#remote-shell-workers), [deployment tiers](#deployment-two-tiers) or [multi-region deployment](multi-region.md).
+
 ## Architecture
 
-A request moves down through a short stack. A channel driver turns platform bytes into a `session.Message`. The optional identity layer resolves who sent it, and the router's script handler picks a session key. The supervisor finds or creates the session actor, which runs one TypeScript/JS loop in a QuickJS-NG VM. The loop calls capability-backed ops through the async bridge, and drivers reach external systems. The core owns the safety filters, the audit journal and provenance. They sit on the path itself, so a loop cannot remove or forge them.
+The channel normalizes the message. After identity resolution the router selects a session key. The supervisor finds or creates the session actor, whose loop chooses the next operation. The runtime enforces capabilities and safety checks before drivers reach external systems.
 
 ```
 ┌─ Channels (bytes in / replies out) ─────────────────────────────────────────┐

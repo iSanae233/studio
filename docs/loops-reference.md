@@ -1,6 +1,8 @@
-## Script Plugin Development
+# Loop API
 
-Sandclave plugins are TypeScript / JavaScript scripts compiled in pure Go (TypeScript types stripped ahead of compilation) and executed by the embedded `QuickJS-NG` VM (over `wazero`). YAML defines which plugin runs for which agent; the plugin defines the behavior. The long-form guide in this documentation (Loops) covers the execution model, the complete API, runnable patterns and a gotchas list; this section is the reference summary.
+The runtime strips TypeScript annotations and runs JavaScript in QuickJS-NG on wazero. Use [Write a loop](loops.md) for the execution model, [Operations](ops-reference.md) for individual calls and [Types](types-reference.md) for request and result fields.
+
+## Script Plugin Development
 
 There are three kinds of plugin:
 
@@ -70,11 +72,11 @@ function loop() {
 
 A ReAct-style loop calls an LLM and optionally tools: fetch history with `memory.recall`, pass tool definitions from `tools.list` to `llm.chat`, invoke any returned tool calls with `tools.run`, and reply with `session.send`. Write it as a plain `.ts` or `.js` loop file and point `loop:` at it.
 
-### Built-in Script API reference
+## Built-in Script API reference
 
 All namespaces below are injected and frozen read-only when loaded; capability-gated ops fail clearly at call time when the agent omits the required capability. See [Ops reference & examples](ops-reference.md) for per-op guides, [Types reference & examples](types-reference.md) for every interface and type alias, and [ts/af.d.ts](ts/af.d.ts) (available in the docs and editor) for full TypeScript declarations.
 
-#### `session` — core
+### `session` — core
 
 ```ts
 session.inbox() -> Message            // parks until the next mailbox message
@@ -103,7 +105,7 @@ Messages carry an `attachments` array of media part descriptors (`{ type, mime, 
 
 `session.state` is a small durable key/value store for this session alone: a cursor, a step count, the last thing said. It survives a restart, and in a fleet it follows the session to whichever instance owns it next, because the rows live in the shared store. Keys may contain letters, digits and `. _ - :` up to 128 characters; a value is any JSON-encodable JS value up to 64 KiB, and a session may hold 256 keys. It is opt-in — declare `session.state` in the agent's `capabilities`, because it is a persistence surface rather than something to hand out by default.
 
-#### `llm` — cap: `llm.chat`
+### `llm` — cap: `llm.chat`
 
 ```ts
 llm.chat(messages, opts?) -> { text, thinking, thinking_blocks?, finish_reason, usage, tool_calls?, media? }
@@ -194,7 +196,7 @@ if (verdict.answers.needs_tools.value) {
 }
 ```
 
-#### `agent` — caps: `agent.send`, `agent.request`, `agent.spawn`
+### `agent` — caps: `agent.send`, `agent.request`, `agent.spawn`
 
 ```ts
 agent.info() -> { name, session_id, address, model, agent_model?, instructions,
@@ -220,7 +222,7 @@ A store's `locality` is `deployment`, `region` or `instance`. Durable conversati
 
 `agent.config()` returns this agent's own profile as data: the config name, model, the instructions *path* (or `instructions_prompt` when the system prompt came from the `prompts` registry — `instructions_path` is then empty), the deployment's resolved `prompts` registry keyed by name, the profile's `extras.goal` hoisted to `goal`, and the remaining `extras` (a pm options block, a workflow name, …). Secret references inside render as opaque markers (`{env: "VAR"}` / `{cred: "service"}`) — a resolved secret never crosses the script bridge.
 
-#### `user` — cap: `users`
+### `user` — cap: `users`
 
 ```ts
 user.current() -> { registered: false } | { registered: true, id, display_name?, identities: [{ channel, username?, name? }] }
@@ -234,7 +236,7 @@ user.list() -> [ { id, display_name?, identities } ] | null // maintenance prove
 
 Read-only facts about the person this turn belongs to. `users` is a default capability, so a loop can call these without declaring anything. A loop learns a name and a channel, never an email and never a credential value — `has_credential` answers whether a key exists, not what it is. `get`/`list` are restricted to engine-fired maintenance provenance (a `system` or `scheduler` turn), which is what makes a per-user maintenance loop possible without exposing one user's profile to another user's turn.
 
-#### `runtime` and `credential` — deployment config as data
+### `runtime` and `credential` — deployment config as data
 
 ```ts
 runtime.triggers() -> { ok, triggers: [ { name, kind, run_on_boot,
@@ -250,7 +252,7 @@ credential.get(name) -> { ok, name, value }           // allow-listed only
 
 `router.state` is the route handler's own durable key/value store — where a handler keeps what it must not forget, such as which agent a chat was last routed to. It lives in the runtime store, so every instance reads the same value and nothing is lost to a restart or a failover: `router.state.get(key)` (null/undefined when the key was never set), `router.state.set(key, value, { ttl_seconds: n })`, `router.state.delete(key)`, and `router.state.list(prefix)`. A value is any JSON-encodable JS value up to 64 KiB; a key may contain letters, digits and `. _ - :` (128 characters). A key is kept for 30 days after its last write unless the handler asks for a different lifetime (`ttl_seconds: 0` keeps it until it is deleted), which is what bounds the store when a handler is keyed by something high-cardinality. The namespace is defined only in the router's state, so it is not reachable from an agent loop — and it is consistency, not serialization: two instances can interleave a read-modify-write on one key, while delivery itself is serialized by the session lease.
 
-#### `scheduler` — session timers
+### `scheduler` — session timers
 
 ```ts
 scheduler.every(interval) -> { id }      // seconds
@@ -263,7 +265,7 @@ Timers enqueue a `Message{ type: "timer" }` into the owning session's mailbox �
 
 Declare `scheduler` for session timers. It is outside the default capability set. The [scheduler group](standard-tools.md#scheduler) also requires `tools` for model access. Deployment triggers are configured separately.
 
-#### `memory` and `store` — cap: `memory`
+### `memory` and `store` — cap: `memory`
 
 ```ts
 memory.write(record, opts?) -> boolean                  // routed by plugin:routing_table
@@ -285,7 +287,7 @@ Store queries accept `{ kind: "all" | "prefix" | "text" | "vector" | "time_range
 
 **Per-user scoping (private stores).** A channel-originated turn reads and writes only its own user scope, plus `service` rows (written by contexts with no tenant of their own: engine-fired work, unlinked handles, and agents that opted out with `inherit_user: false`) and `legacy` rows (written before this shipped — pre-upgrade history stays readable by every user of the agent and is never written again). Engine-fired contexts (`system`/`scheduler` provenance — nightly maintenance like the distiller) read every scope with scope-visible keys and write scope-explicitly; a maintenance session can enumerate a binding's user scopes via `store.scopes` (maintenance-only: channel and agent-hop sessions are denied). This is engine-enforced: no loop-code filtering. pool-bound stores (`pool: <name>`) are governed by tenancy grants instead, and a private store may opt back into one pool per agent with `scope: agent`.
 
-#### `tools` — cap: `tools`
+### `tools` — cap: `tools`
 
 ```ts
 tool.use(name, opts?)
@@ -319,7 +321,7 @@ If a tool declares `needs_confirm: true`, the runtime mints a single-use approva
 
 **Policy.** A text override in `tools.policy.overrides` can replace the description or parameter descriptions at list time, including via a prompt key. The schema and required fields stay intact. Native confirmation rules do not wrap arbitrary JavaScript handlers. The standard `files_delete` handler requests approval. Setting `needs_confirm: true` for another standard tool hides it.
 
-#### `shell` — cap: `shell.exec`
+### `shell` — cap: `shell.exec`
 
 ```ts
 shell.run(cmd, opts?)    -> { ok, exit_code, stdout, stderr, duration_ms, timed_out, truncated,
@@ -365,7 +367,7 @@ Paths matched by `ignore` (from the profile or the manifest) are neither stored 
 
 For model access, register [standard tools](standard-tools.md) such as `tool.use("shell.exec")` or `tool.use("files.read")`. Both require `tools` plus the corresponding `shell.exec` or `files` capability. Use `tool.def` for custom behavior.
 
-#### `ssh` — cap: `net.ssh`
+### `ssh` — cap: `net.ssh`
 
 ```ts
 ssh.spawn(opts?)             -> { id, provider, state }       // state: 1 = running, 3 = destroyed
@@ -379,7 +381,7 @@ ssh.close(id)                -> true
 
 Use the [research preset](standard-tools.md#presetresearch) for web search and page reading. For SSH and HTTP, wrap `ssh.*` or `http.request` with `tool.def` or configure suitable HTTP or MCP tools. Network access remains subject to `net` policy.
 
-#### `search` — cap: `net.search`
+### `search` — cap: `net.search`
 
 ```ts
 search.engines() -> { engines, default }
@@ -390,7 +392,7 @@ search.web(query, opts?) -> { ok, query, engine, count, results, time_cost_ms }
 
 Built-in engine drivers: `doubao`, `ollama`, `google_search`, `x_search`, `stackoverflow`, `github`, `youtube`.
 
-#### `browser` — cap: `net.browser`
+### `browser` — cap: `net.browser`
 
 ```ts
 browser.open(opts?) -> { ok, handle, id, url?, title?, status? }
@@ -410,7 +412,7 @@ browser.close(id) -> { ok }
 // browser.content supports `mode: "text" | "html" | "markdown" | "links"` and `save_to` (except "links").
 ```
 
-#### `http` and `os` — caps: `net.http`, `os.env`
+### `http` and `os` — caps: `net.http`, `os.env`
 
 `http.*` requires `net.http`; `os.env` requires `os.env` (disabled in hosted/cell mode); `os.time` and `os.date` are ungated.
 
@@ -431,7 +433,7 @@ os.date([format,] time?) -> OSDateFields | string // UTC; object unless a format
 
 **Wall clock.** `os.time()` returns whole Unix seconds and takes no arguments. `os.date()` returns the date object — `{ year, month, day, hour, min, sec, wday, yday, isdst }` with `wday` 1 = Sunday … 7 = Saturday, `yday` 1–366, and `isdst` always `false` — and takes an optional Unix-seconds time (default: now). The object is JSON-encodable, so it can ride in a payload. Pass a strftime string to get text instead: `os.date("%Y-%m-%d %H:%M:%S", t)`. Supported directives are `%Y %y %m %d %e %H %I %M %S %p %A %a %B %b %j %w %u %Z %%`; an unknown one is left verbatim. **Everything is UTC** — the sandbox has no local timezone, so the fields are identical on every host, and a leading `!` (`os.date("!*t")`) is accepted as a no-op. Cron triggers, by contrast, are matched in `runtime.timezone_offset_hours`; converting between the two is your loop's business.
 
-#### `files` — cap: `files`
+### `files` — cap: `files`
 
 ```ts
 files.put(project, path, string | { data, mime? } | { handle, mime? }, { mime }?) -> { ok, entry }
@@ -454,7 +456,7 @@ files.scratch.list() -> { ok, entries }
 
 A **user-scoped file store**: named project trees whose scope is resolved by the engine from the turn's identity (`user:<uuid>` for channel-originated turns and for delegated turns that inherited a tenant, `agent:<name>` otherwise) — a loop can never name another scope. Bytes live in the content-addressed blob store (`files:` config; local filesystem or S3-compatible — unchanged files dedupe across snapshots for free); snapshot metadata (working tree, commits, refs, scratch) lives in the runtime store's `files_meta` table, engine-owned and inspectable with plain SQL. Versioning is **engine-native snapshots, not a git server**: a commit records the full tree (path → handle) with a parent pointer and message, and moves a named ref; checkout resolves a ref or a commit id. `files.meta` / `files.scratch.meta` return only the handle + metadata, `files.read` / `files.scratch.read` return bounded UTF-8 text (default 256 KiB, max 1 MiB, or line ranges via `opts: { start_line, end_line, limit, max_bytes }`), and binary materialization is engine-side: shell spawn checkout, `scratch_mount`, or `save_to` from `http.request` / `browser.content` / `browser.screenshot`. Scratch is per-session (keyed by the calling session, not user), TTL'd by `files.scratch_ttl` (default 24h, lazy expiry on read + boot sweep). One `files` capability gates the whole family; it is not in the default set — declare it explicitly. With the store disabled at boot (e.g. unresolvable S3 credentials) every op fails honestly.
 
-#### `mail` — cap: `net.mail`
+### `mail` — cap: `net.mail`
 
 ```ts
 mail.imap_fetch(opts) -> { ok, mailbox, count, messages }
@@ -470,7 +472,7 @@ mail.smtp_send(opts) -> { ok, sent }
 
 Like `http.request`, `auth: { service: "..." }` names a stored credential resolved by Go at call time — the password never crosses the script bridge. Host, port, and username come from the loop (typically via `os.env`), so no secret sits in script source. `net.mail` is not in the default capability set; the agent must declare it.
 
-#### Core utilities
+### Core utilities
 
 ```ts
 log.debug(msg) / log.info(msg) / log.warn(msg) / log.error(msg)
@@ -478,7 +480,7 @@ json.encode(value) / json.decode(text)
 time.sleep(seconds)        // yields to Go timer; never blocks an OS thread
 ```
 
-### Writing support chunks
+## Writing support chunks
 
 Support chunks are evaluated into the session state before the loop plugin. They can define globals that the loop or other support chunks read. For example, to replace the default recall strategy, shadow `plugin:recency` with a file in `plugins/recency.ts` that defines `memory_recall_handler(query, opts)`.
 
@@ -521,11 +523,11 @@ Tools can declare `needs_confirm`. When confirmation is required, the runtime cr
 - All values crossing the bridge are JSON-encoded. Objects and arrays must be serializable; functions and symbols cannot cross.
 - Plugins are hot-reloadable: an edit to a loop file (including multi-file loop bundles like `./loops/my-agent` with relative or ES `import`s) or an instructions file restarts the session VM from scratch on the next turn; an edit to the file behind `gateway.route` rebuilds the router's state between messages (routing runs there, not in a session), and an edit to a shadowed support chunk restarts every live session, which is where the new chunk is loaded. None of them needs a process restart, and none of them is applied if the new version does not compile — the version already running stays in place.
 
-### Practical examples
+## Practical examples
 
 Drop any of these into a loop file and point an agent's `loop:` at it:
 
-#### Multi-round tool loop
+### Multi-round tool loop
 
 ```ts
 // af-prelude-version: 2
@@ -586,7 +588,7 @@ function loop() {
 }
 ```
 
-#### Shell & Nix packages loop
+### Shell & Nix packages loop
 
 ```ts
 // af-prelude-version: 2
@@ -606,7 +608,7 @@ function loop() {
 }
 ```
 
-#### Browser & search loop
+### Browser & search loop
 
 ```ts
 // af-prelude-version: 2
@@ -632,7 +634,7 @@ function loop() {
 }
 ```
 
-#### Files read, grep, and CAS patch
+### Files read, grep, and CAS patch
 
 ```ts
 // af-prelude-version: 2
@@ -658,7 +660,7 @@ function loop() {
 }
 ```
 
-#### Multi-agent request
+### Multi-agent request
 
 ```ts
 // af-prelude-version: 2
@@ -677,7 +679,7 @@ function loop() {
 }
 ```
 
-### Standard loops (`sandclave:loops/v1`)
+## Standard loops (`sandclave:loops/v1`)
 
 Import `{ loops }` using ES named import syntax (`import { loops } from "sandclave:loops/v1"`). See [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for the exact TypeScript contract.
 

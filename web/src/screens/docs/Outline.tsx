@@ -1,129 +1,123 @@
-// "On this page": the h2/h3/h4 outline, with the section being read marked.
+// Both wide and compact readers use the same section indices and filter.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, List } from 'lucide-react'
 import type { DocHeading } from '@/docs/library'
 import { SearchBox, cx } from '@/components/ui'
 import { t } from '@/i18n'
 
-function matchesHeading(text: string, query: string) {
-  const title = text.toLowerCase()
-  return title.includes(query) || title.replaceAll('.', '_').includes(query)
+interface OutlineProps {
+  outline: DocHeading[]
+  active: number
+  onPick: (index: number) => void
 }
 
-export function Outline({ outline, active, onPick }: { outline: DocHeading[]; active: number; onPick: (index: number) => void }) {
+function SectionList({ outline, active, onPick }: OutlineProps) {
   const list = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
-  const showFilter = outline.length > 20
-
+  const [expanded, setExpanded] = useState<number[]>([])
+  const long = outline.length > 20
+  const query = filter.trim().toLowerCase()
+  const entries = useMemo(() => {
+    let parent = -1
+    return outline.map((h, i) => {
+      if (h.level === 2) parent = i
+      return { ...h, i, parent, branch: h.level === 2 && outline[i + 1]?.level > 2 }
+    })
+  }, [outline])
+  const current = entries[active]?.parent
   useEffect(() => {
     setFilter('')
+    setExpanded([])
   }, [outline])
-
-  // Long references outgrow the column; keep the marked entry in sight.
   useEffect(() => {
-    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [active])
+    if (long && current !== undefined && current >= 0) {
+      setExpanded(open => open.includes(current) ? open : [...open, current])
+    }
+  }, [long, current, outline])
+  useEffect(() => {
+    if (!query) list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [active, query, current])
 
-  const visible = useMemo(() => {
-    const indexed = outline.map((h, i) => ({ h, i }))
-    const q = filter.trim().toLowerCase()
-    if (!showFilter || q === '') return indexed
-    return indexed.filter(({ h }) => matchesHeading(h.text, q))
-  }, [outline, filter, showFilter])
+  const visible = entries.filter(({ text, level, parent }) => {
+    if (!long) return true
+    if (!query) return level === 2 || parent < 0 || expanded.includes(parent)
+    const title = text.toLowerCase()
+    return title.includes(query) || title.replaceAll('.', '_').includes(query)
+  })
 
-  if (outline.length === 0) return null
   return (
-    <aside className="hidden w-[232px] shrink-0 flex-col border-l border-line docs-outline" aria-label={t('docs.onThisPage')}>
-      <div className="shrink-0 px-4 pb-1.5 pt-4 text-xs font-bold text-faint">{t('docs.onThisPage')}</div>
-      {showFilter && (
-        <div className="shrink-0 px-3 pb-2">
-          <SearchBox value={filter} onChange={setFilter} placeholder={t('docs.filterOutline')} />
+    <>
+      {long && (
+        <div className="shrink-0 px-3 py-2">
+          <SearchBox size="sm" value={filter} onChange={setFilter} placeholder={t('docs.filterOutline')}
+            aria-label={t('docs.filterOutline')}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && visible.length) onPick(visible[0].i)
+            }} />
         </div>
       )}
-      <div ref={list} className="min-h-0 flex-1 overflow-y-auto pb-4 pl-4 pr-2">
-        {visible.length === 0 ? (
-          <div className="py-2 text-xs text-muted">{t('docs.noOutlineMatches')}</div>
-        ) : (
-          visible.map(({ h, i }) => (
+      <div ref={list} className="min-h-0 overflow-y-auto px-3 pb-3">
+        {visible.length === 0 && <div className="py-2 text-sm text-muted">{t('docs.noOutlineMatches')}</div>}
+        {visible.map(({ i, text, level, branch }) => (
+          <div key={i} className={cx('flex items-start border-l-2', i === active ? 'border-accent' : 'border-line')}>
             <button
-              key={i}
               type="button"
               aria-current={i === active ? 'true' : undefined}
               onClick={() => onPick(i)}
-              title={h.text}
+              title={text}
               className={cx(
-                'block w-full truncate border-l py-[3px] text-left text-xs leading-snug transition-colors duration-100',
-                h.level === 2 ? 'pl-2.5' : h.level === 3 ? 'pl-5' : 'pl-7',
-                i === active ? 'border-accent font-medium text-accent' : 'border-line text-muted hover:border-faint hover:text-text',
+                'min-w-0 flex-1 py-1 text-left text-sm leading-snug [overflow-wrap:anywhere] hover:text-text',
+                level === 2 || query ? 'pl-2.5' : level === 3 ? 'pl-5' : 'pl-7',
+                i === active ? 'font-semibold text-text' : 'text-muted',
               )}
             >
-              {h.text}
+              {text}
             </button>
-          ))
-        )}
+            {long && branch && !query && (
+              <button type="button" aria-label={text} aria-expanded={expanded.includes(i)}
+                className="rounded-ctl p-1 text-muted hover:bg-hover"
+                onClick={() => setExpanded(open => open.includes(i) ? open.filter(n => n !== i) : [...open, i])}>
+                <ChevronDown className={cx('size-3.5', !expanded.includes(i) && '-rotate-90')} />
+              </button>
+            )}
+          </div>
+        ))}
       </div>
+    </>
+  )
+}
+
+export function Outline(props: OutlineProps) {
+  if (!props.outline.length) return null
+  return (
+    <aside className="docs-outline hidden w-[14rem] shrink-0 flex-col pr-2 pt-6" aria-label={t('docs.onThisPage')}>
+      <div className="shrink-0 px-3 pb-2 text-sm font-semibold">{t('docs.onThisPage')}</div>
+      <SectionList {...props} />
     </aside>
   )
 }
 
-export function InlineOutline({ outline, active, onPick }: { outline: DocHeading[]; active: number; onPick: (index: number) => void }) {
+export function InlineOutline(props: OutlineProps) {
   const [open, setOpen] = useState(false)
-  const [filter, setFilter] = useState('')
-  const showFilter = outline.length > 20
-
-  useEffect(() => {
-    setFilter('')
-  }, [outline])
-
-  const visible = useMemo(() => {
-    const indexed = outline.map((h, i) => ({ h, i }))
-    const q = filter.trim().toLowerCase()
-    if (!showFilter || q === '') return indexed
-    return indexed.filter(({ h }) => matchesHeading(h.text, q))
-  }, [outline, filter, showFilter])
-
-  if (outline.length === 0) return null
+  if (!props.outline.length) return null
   return (
-    <div className="mb-4 rounded-card border border-line bg-surface docs-inline-outline">
+    <div className="docs-inline-outline">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs font-semibold text-muted hover:text-text"
+        className="flex w-full items-center gap-2 border-b border-line pb-2 text-sm font-medium text-muted hover:text-text"
       >
-        {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-        <span>{t('docs.onThisPage')}</span>
+        <List className="size-4" />
+        {t('docs.onThisPage')}
+        <ChevronDown className={cx('ml-auto size-3.5', open && 'rotate-180')} />
       </button>
       {open && (
-        <div className="max-h-60 overflow-y-auto border-t border-line px-2 py-1.5">
-          {showFilter && (
-            <div className="px-1 pb-1.5">
-              <SearchBox value={filter} onChange={setFilter} placeholder={t('docs.filterOutline')} />
-            </div>
-          )}
-          {visible.length === 0 ? (
-            <div className="px-2 py-1.5 text-xs text-muted">{t('docs.noOutlineMatches')}</div>
-          ) : (
-            visible.map(({ h, i }) => (
-              <button
-                key={i}
-                type="button"
-                aria-current={i === active ? 'true' : undefined}
-                onClick={() => {
-                  onPick(i)
-                  setOpen(false)
-                }}
-                title={h.text}
-                className={cx(
-                  'block w-full truncate rounded py-1 text-left text-xs transition-colors duration-100 hover:bg-hover',
-                  h.level === 2 ? 'pl-2' : h.level === 3 ? 'pl-5' : 'pl-8',
-                  i === active ? 'font-medium text-accent' : 'text-muted hover:text-text',
-                )}
-              >
-                {h.text}
-              </button>
-            ))
-          )}
+        <div className="flex max-h-[35vh] flex-col border-b border-line pt-1">
+          <SectionList {...props} onPick={i => {
+            setOpen(false)
+            requestAnimationFrame(() => props.onPick(i))
+          }} />
         </div>
       )}
     </div>

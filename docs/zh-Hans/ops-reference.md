@@ -1,8 +1,8 @@
-# 操作 API 与示例
+# 操作
 
-本页提供 Sandclave Prelude v2 中每个全局操作、路由器辅助方法及支持块钩子的完整说明与示例。所有脚本必须以 `// af-prelude-version: 2` 开头。TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行；阻塞操作会挂起会话协程而不占用系统线程，内联操作和纯 JS 辅助函数则不会让出执行权。
+每一项都列出了 Prelude v2 签名、所需能力、执行方式和示例。可以从 [`session.inbox`](#sessioninbox)、[`llm.chat`](#llmchat) 或 [`shell.run`](#shellrun) 开始。
 
-接口与类型别名详情见[类型定义与示例](types-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，`tool.use` / `tool.builtin` 预设见[标准工具](standard-tools.md)，原始声明见 [ts/af.d.ts](../ts/af.d.ts) 与 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)。
+字段定义见[类型](types-reference.md)，面向模型的工具注册见[标准工具](standard-tools.md)。原始声明见 [af.d.ts](../ts/af.d.ts) 和 [standard_loops.d.ts](../ts/standard_loops.d.ts)。
 
 ## `session`
 

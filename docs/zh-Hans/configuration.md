@@ -1,8 +1,14 @@
+# 配置
+
+在这里查找 YAML 配置项、默认值和部署设置。需要一份可运行的配置时，请从[快速入门](quick-start.md)开始。
+
 ## 配置指南
 
-空部署也是有效的：`agents:` 可以整段省略，此时运行时会作为管理／Studio 控制平面启动，方便从 Studio 创建第一个智能体。不过渠道、触发器和其他引用仍然必须指向已存在的智能体。
+在 `sandclave.yaml` 或[配置目录](#config-directories--config-dir)中定义智能体和连接。省略 `agents` 可以启动空实例。渠道或触发器引用的智能体必须存在。
 
-Sandclave 用单个 YAML 文件（`sandclave.yaml`）配置。所有值都在启动时校验 —— 未知的键就是启动错误，并给出文件和行号，绝不会拖到运行时才爆出来。凡是接受字符串的地方都支持环境变量插值（`${VAR}` 和 `${VAR:-default}`）。
+- [智能体](#agents)选择循环、模型、能力和配置方案。
+- [模型](#models--named-llm-providers)连接提供商。[网关渠道](#gateway--one-shared-http-listener)接收消息。
+- [管理 API](#admin-api) 和 [Studio](#studio--agent-builder-playground-and-trace) 设置控制管理访问和追踪记录。
 
 ### 密钥：环境变量引用、凭据存储与如实降级
 
@@ -217,6 +223,8 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 `migrate store` 复制运行时各平面、身份注册表和凭据存储。目标非空时会被拒绝，除非传 `-append`；它会报告哪些表被复制、哪些不存在。凭据按密文复制：目标必须使用同一个主密钥，否则每个密钥都解不开。`migrate blobs` 遍历本地 media 或 files 目录，把每个 blob PUT 进 `-kind` 指定的 S3 桶；内容寻址意味着重跑时先 HEAD 已存在的，只上传缺的。两个命令都可以中断后重跑。
 
+## 访问与诊断
+
 ### 用户 API
 
 引擎**不带任何用户界面**。它在 HTTP 渠道使用的同一个公开监听器上提供一套纯 JSON 的用户资料 API（`runtime.users.enabled`，需要 `runtime.identity.enabled`），前端因此可以住在自己的仓库里、按自己的节奏部署。契约以 OpenAPI 形式发布在 [openapi/users.yaml](../openapi/users.yaml)。
@@ -347,6 +355,8 @@ make desktop
 | `DEV` | 临时开发日志 | 调试时加的临时探针 —— `llog.Dev(log, ...)`；绝不有意提交 |
 
 同样的记录也喂给 Sandclave Studio 的实时日志尾部（`/admin/api/logs`，短标签 `ERR/WRN/INF/DBG/DEV`）。
+
+## 模型与配置方案
 
 ### `models` —— 具名的 LLM 提供商
 
@@ -671,6 +681,8 @@ profiles:
 
 `extras` 和 `credentials` 会带到每个子会话，所以派生出的循环调用 `agent.config()` 时看到的是自己的方案选项和凭据白名单 —— 和静态智能体看到的一样。
 
+## 渠道与网络
+
 ### `gateway` —— 一个共享 HTTP 监听器
 
 所有 HTTP 渠道（`webhook`、`github`、`telegram` webhook/auto、`qq` webhook、`feishu` webhook、`wecom`、`discord` interactions、`slack` events、`onebot11`/`onebot12` `ws_reverse` 与 `webhook`、`openai`）都把路径挂到**一个共享 HTTP 服务器**上 —— 没有按渠道的 `listen`。入站轮询/WebSocket/Gateway/Socket/邮件渠道主动向外建连，并可在 Studio 保存后热重载。监听器在 `gateway.listen` 设一次（默认 `:8080`），这个服务器还提供 `GET /health` → `200 {"ok":true}`，供探针和反代健康检查使用。`gateway.public_url` 是外部可达的基础地址（例如 `https://bot.example.com`），运行时需要替你注册 webhook 时用它。
@@ -881,6 +893,8 @@ net:
 
 `allow_private: true` 会全局关闭私网防护并在启动时打印风险 WARN；模型和搜索驱动的 `base_url` 由管理员配置，不受此策略限制。
 
+## 存储与可观测性
+
 ### `media` —— blob 存储后端
 
 ```
@@ -975,6 +989,8 @@ observability:
 ```
 
 通过 OTLP/HTTP JSON 异步导出轮次、操作、回复与安全 span（支持 `headers`、Langfuse 的 `public_key`/`secret_key`、`batch_size`、`flush_interval`、`timeout`）。
+
+## 智能体定义
 
 ### `packages` —— 具名脚本包
 

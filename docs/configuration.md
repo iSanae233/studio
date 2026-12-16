@@ -1,11 +1,14 @@
+# Configuration
+
+Use this reference to look up YAML keys, defaults and deployment settings. For a working configuration, start with the [Quick start](quick-start.md).
+
 ## Configuration Guide
 
-An empty deployment is valid: `agents:` may be omitted entirely, and the
-runtime boots as an admin/Studio control plane so the first agent can be
-created from Studio. Channels, triggers and other references must still name an
-existing agent.
+Define agents and their connections in `sandclave.yaml` or a [configuration directory](#config-directories--config-dir). Leave out `agents` to start with an empty instance. Every agent referenced by a channel or trigger must exist.
 
-Sandclave is configured through a single YAML file (`sandclave.yaml`). Every value is validated at boot — an unknown key is a boot error with file and line, never a runtime surprise. Environment interpolation (`${VAR}` and `${VAR:-default}`) is supported anywhere a string is accepted.
+- [Agents](#agents) select a loop, model, capabilities and profiles.
+- [Models](#models--named-llm-providers) connect agents to providers. [Gateway channels](#gateway--one-shared-http-listener) bring messages in.
+- [Admin API](#admin-api) and [Studio](#studio--agent-builder-playground-and-trace) settings control management access and trace capture.
 
 ### Secrets: env references, the credential store, and honest degradation
 
@@ -263,6 +266,8 @@ and PUTs each blob into the S3 bucket named by `-kind`; content addressing
 means a rerun HEADs what is already there and uploads only what is missing.
 Both commands are safe to interrupt and rerun.
 
+## Access and diagnostics
+
 ### User API
 
 The engine ships **no user interface**. Instead it exposes a JSON-only profile API on the same public listener the HTTP channels use (`runtime.users.enabled`, requires `runtime.identity.enabled`), so a frontend can live in its own repository and deploy on its own cadence. The contract is published as OpenAPI at [openapi/users.yaml](openapi/users.yaml).
@@ -393,6 +398,8 @@ Logs use five **additive** levels — selecting one prints it and everything abo
 | `DEV` | Temporary development logs | scratch instrumentation added while debugging — `llog.Dev(log, ...)`; never committed on purpose |
 
 The same records feed Sandclave Studio's live log tail (`/admin/api/logs`, short tags `ERR/WRN/INF/DBG/DEV`).
+
+## Models and profiles
 
 ### `models` — named LLM providers
 
@@ -724,6 +731,8 @@ A spawn profile that declares `budget.tokens_per_day` gets a metered LLM pool **
 
 `extras` and `credentials` carry over to every child, so a spawned loop calling `agent.config()` sees its own profile options and its credential allow-list — the same shape a static agent sees.
 
+## Channels and network
+
 ### `gateway` — one shared HTTP listener
 
 All HTTP channels (`webhook`, `github`, `telegram` webhook/auto, `qq` webhook, `feishu` webhook, `wecom`, `discord` interactions, `slack` events, `onebot11`/`onebot12` `ws_reverse` & `webhook`, `openai`) mount paths on **one shared HTTP server** — there is no per-channel `listen`. Inbound polling/WebSocket/Gateway/Socket/Email channels connect outward and hot-reload live from Studio. The listener is set once at `gateway.listen` (default `:8080`), and the server also serves `GET /health` → `200 {"ok":true}` for probes and reverse-proxy health checks. `gateway.public_url` is the externally-reachable base (e.g. `https://bot.example.com`) used when the runtime should register webhooks for you.
@@ -934,6 +943,8 @@ The guard refuses connections to loopback, RFC 1918, carrier-grade NAT, link-loc
 
 `allow_private: true` disables the private-address guard globally and logs a boot WARN naming the risk. Keep it off in untrusted deployments; model and search driver `base_url` endpoints remain administrator-configured and unaffected.
 
+## Storage and observability
+
 ### `media` — blob store backend
 
 ```
@@ -1028,6 +1039,8 @@ observability:
 ```
 
 Exports turn, op, reply, and safety spans asynchronously over OTLP/HTTP JSON (`headers`, `public_key`/`secret_key` for Langfuse, `batch_size`, `flush_interval`, `timeout`).
+
+## Agent definitions
 
 ### `packages` — named script packages
 

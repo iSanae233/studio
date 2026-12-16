@@ -1,14 +1,15 @@
-# Types Reference & Examples
+# Types
 
-Complete guide and TypeScript usage examples for every exported `interface` and `type` alias in [ts/af.d.ts](ts/af.d.ts). All scripts use Prelude v2 (`// af-prelude-version: 2`); TypeScript type annotations are stripped in Go before execution in QuickJS-NG.
+Look up a Prelude v2 interface or type alias to see its fields and a TypeScript example. Follow the links back to the [operations](ops-reference.md) that use it.
 
-See [Ops reference & examples](ops-reference.md) for every operation, [Loop API reference](loops-reference.md) for architecture and runtime rules, [ts/standard_tools.d.ts](ts/standard_tools.d.ts) for `standardTools` tree types, and [ts/standard_loops.d.ts](ts/standard_loops.d.ts) (`LoopOptions`, `TurnFailure`, `TurnResult`; see [Standard loops](loops-reference.md#standard-loops-sandclaveloopsv1)).
+- [Prelude declarations](ts/af.d.ts) include [`Message`](#message), [`ShellJobOpts`](#shelljobopts) and [`ExecResult`](#execresult).
+- [Standard tools](ts/standard_tools.d.ts) and [standard loops](ts/standard_loops.d.ts) have separate declarations. See the [loop API](loops-reference.md#standard-loops-sandclaveloopsv1) for `LoopOptions` and `TurnResult`.
 
 ## Shared Primitives
 
 ### `AuthRef`
 
-References a host-injected stored credential service name without exposing the secret value inside the JS VM. Used by [`http.request`](ops-reference.md#httprequest), [`mail.imap_fetch`](ops-reference.md#mailimap_fetch), and [`mail.smtp_send`](ops-reference.md#mailsmtp_send).
+References a host-injected stored credential service name without exposing the secret value inside the JS VM. Used by [`http.request`](ops-reference.md#httprequest), [`mail.imap_fetch`](ops-reference.md#mailimapfetch), and [`mail.smtp_send`](ops-reference.md#mailsmtpsend).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -331,7 +332,7 @@ session.send("Attached plot.", sendOpts);
 
 ### `ChatMessage`
 
-One turn in a model conversation passed to [`llm.chat`](ops-reference.md#llmchat), [`llm.stream`](ops-reference.md#llmstream), [`llm.forward`](ops-reference.md#llmforward), or [`token_budget`](ops-reference.md#token_budget). Supports plain `content`, multimodal `parts`, `tool_calls`, `tool_call_id`/`tool_result`, and `thinking_blocks`.
+One turn in a model conversation passed to [`llm.chat`](ops-reference.md#llmchat), [`llm.stream`](ops-reference.md#llmstream), [`llm.forward`](ops-reference.md#llmforward), or [`token_budget`](ops-reference.md#tokenbudget). Supports plain `content`, multimodal `parts`, `tool_calls`, `tool_call_id`/`tool_result`, and `thinking_blocks`.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1659,7 +1660,7 @@ function firstRecord(res: StoreQueryResult): StoreRecord | null {
 
 ### `MemoryRouteTarget`
 
-Concrete store write target returned by [`memory_routing_table`](ops-reference.md#memory_routing_table) (`store`, `key`, `value`, optional `ttl`).
+Concrete store write target returned by [`memory_routing_table`](ops-reference.md#memoryroutingtable) (`store`, `key`, `value`, optional `ttl`).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1764,7 +1765,7 @@ const customIn: TargetWriteInput = {
 
 ### `MemoryRecord`
 
-Discriminated union passed to [`memory.write`](ops-reference.md#memorywrite) and [`memory_routing_table`](ops-reference.md#memory_routing_table): `TurnWriteInput | FactWriteInput | TargetWriteInput`.
+Discriminated union passed to [`memory.write`](ops-reference.md#memorywrite) and [`memory_routing_table`](ops-reference.md#memoryroutingtable): `TurnWriteInput | FactWriteInput | TargetWriteInput`.
 
 | Variant | Shape | Description |
 | --- | --- | --- |
@@ -1845,7 +1846,7 @@ const searchOpts: TurnSearchOpts = { thread: "tg:123", k: 6 };
 
 ### `TurnFlattenOpts`
 
-Options passed to [`memory.turns.to_messages`](ops-reference.md#memoryturnsto_messages).
+Options passed to [`memory.turns.to_messages`](ops-reference.md#memoryturnstomessages).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -1878,7 +1879,7 @@ function hitTexts(hits: TurnHit[]): string[] {
 
 ### `MemoryRecallQuery`
 
-Query passed to [`memory.recall`](ops-reference.md#memoryrecall), [`memory_recall_handler`](ops-reference.md#memory_recall_handler), and [`memory_semantic_recall_handler`](ops-reference.md#memory_semantic_recall_handler).
+Query passed to [`memory.recall`](ops-reference.md#memoryrecall), [`memory_recall_handler`](ops-reference.md#memoryrecallhandler), and [`memory_semantic_recall_handler`](ops-reference.md#memorysemanticrecallhandler).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2189,7 +2190,7 @@ function usageSummary(u: UserUsage): string {
 
 ### `UserHasCredentialResult`
 
-Result returned by [`user.has_credential`](ops-reference.md#userhas_credential) indicating whether `service` is stored for the user (`present`).
+Result returned by [`user.has_credential`](ops-reference.md#userhascredential) indicating whether `service` is stored for the user (`present`).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2260,7 +2261,7 @@ function bearerHeader(c: CredentialResult): string {
 
 ### `MailImapFetchOpts`
 
-Options for [`mail.imap_fetch`](ops-reference.md#mailimap_fetch), including server connection, `mailbox`, `unseen`, `limit`, and per-user `auth: { service }`.
+Options for [`mail.imap_fetch`](ops-reference.md#mailimapfetch), including server connection, `mailbox`, `unseen`, `limit`, and per-user `auth: { service }`.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2309,7 +2310,7 @@ function subjectLine(m: MailImapMessage): string {
 
 ### `MailImapFetchResult`
 
-Result returned by [`mail.imap_fetch`](ops-reference.md#mailimap_fetch) carrying `ok`, `mailbox`, `count`, and `messages`.
+Result returned by [`mail.imap_fetch`](ops-reference.md#mailimapfetch) carrying `ok`, `mailbox`, `count`, and `messages`.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2327,7 +2328,7 @@ function latestSubject(res: MailImapFetchResult): string {
 
 ### `MailSmtpSendOpts`
 
-Options for [`mail.smtp_send`](ops-reference.md#mailsmtp_send), specifying SMTP server, `from`, `to`, `subject`, `text_body` / `body`, and per-user `auth: { service }`.
+Options for [`mail.smtp_send`](ops-reference.md#mailsmtpsend), specifying SMTP server, `from`, `to`, `subject`, `text_body` / `body`, and per-user `auth: { service }`.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2357,7 +2358,7 @@ const smtpOpts: MailSmtpSendOpts = {
 
 ### `MailSmtpSendResult`
 
-Result returned by [`mail.smtp_send`](ops-reference.md#mailsmtp_send), reporting `ok` and `sent` recipient count.
+Result returned by [`mail.smtp_send`](ops-reference.md#mailsmtpsend), reporting `ok` and `sent` recipient count.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2572,7 +2573,7 @@ const actionOpts: BrowserActionOpts = { timeout_ms: 4000 };
 
 ### `BrowserWaitOpts`
 
-Wait options for [`browser.wait_for`](ops-reference.md#browserwait_for) (`state`: `"visible" | "hidden" | "attached" | "detached"`, `timeout_ms`).
+Wait options for [`browser.wait_for`](ops-reference.md#browserwaitfor) (`state`: `"visible" | "hidden" | "attached" | "detached"`, `timeout_ms`).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -2686,7 +2687,7 @@ function shotHandle(res: BrowserScreenshotResult): string | undefined {
 
 ### `BrowserOKResult`
 
-Standard `{ ok: boolean }` acknowledgement returned by [`browser.click`](ops-reference.md#browserclick), [`browser.fill`](ops-reference.md#browserfill), [`browser.type`](ops-reference.md#browsertype), [`browser.press`](ops-reference.md#browserpress), [`browser.wait_for`](ops-reference.md#browserwait_for), and [`browser.close`](ops-reference.md#browserclose).
+Standard `{ ok: boolean }` acknowledgement returned by [`browser.click`](ops-reference.md#browserclick), [`browser.fill`](ops-reference.md#browserfill), [`browser.type`](ops-reference.md#browsertype), [`browser.press`](ops-reference.md#browserpress), [`browser.wait_for`](ops-reference.md#browserwaitfor), and [`browser.close`](ops-reference.md#browserclose).
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |

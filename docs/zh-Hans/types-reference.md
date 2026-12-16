@@ -1,14 +1,15 @@
-# 类型定义与示例
+# 类型
 
-本页列出 [ts/af.d.ts](../ts/af.d.ts) 中导出的每一个 `interface` 与 `type` 别名的说明及 TypeScript 使用示例。所有脚本均使用 Prelude v2（`// af-prelude-version: 2`）；TypeScript 类型注解会在 Go 侧剥离后交由 QuickJS-NG 执行。
+查找 Prelude v2 接口或类型别名，查看字段和 TypeScript 示例。通过条目中的链接可跳转到使用该类型的[操作](ops-reference.md)。
 
-每个全局操作的使用方法见[操作 API 与示例](ops-reference.md)，架构与运行时规则见[循环 API 参考](loops-reference.md)，`standardTools` 树形类型见 [ts/standard_tools.d.ts](../ts/standard_tools.d.ts)，标准循环类型见 [ts/standard_loops.d.ts](../ts/standard_loops.d.ts)（`LoopOptions`、`TurnFailure`、`TurnResult`；参见[标准循环包](loops-reference.md#standard-loops-sandclaveloopsv1)）。
+- [Prelude 声明](../ts/af.d.ts)包含 [`Message`](#message)、[`ShellJobOpts`](#shelljobopts) 和 [`ExecResult`](#execresult)。
+- [标准工具](../ts/standard_tools.d.ts)和[标准循环](../ts/standard_loops.d.ts)各有独立声明。`LoopOptions` 和 `TurnResult` 的用法见[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)。
 
 ## 共享基础类型
 
 ### `AuthRef`
 
-引用宿主侧保存的凭据服务名称，而不把密钥明文暴露进 JS VM。由 [`http.request`](ops-reference.md#httprequest)、[`mail.imap_fetch`](ops-reference.md#mailimap_fetch) 与 [`mail.smtp_send`](ops-reference.md#mailsmtp_send) 使用。
+引用宿主侧保存的凭据服务名称，而不把密钥明文暴露进 JS VM。由 [`http.request`](ops-reference.md#httprequest)、[`mail.imap_fetch`](ops-reference.md#mailimapfetch) 与 [`mail.smtp_send`](ops-reference.md#mailsmtpsend) 使用。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -331,7 +332,7 @@ session.send("Attached plot.", sendOpts);
 
 ### `ChatMessage`
 
-传给 [`llm.chat`](ops-reference.md#llmchat)、[`llm.stream`](ops-reference.md#llmstream)、[`llm.forward`](ops-reference.md#llmforward) 或 [`token_budget`](ops-reference.md#token_budget) 的单条对话消息。支持纯文本 `content`、多模态 `parts`、`tool_calls`、`tool_call_id`/`tool_result` 与 `thinking_blocks`。
+传给 [`llm.chat`](ops-reference.md#llmchat)、[`llm.stream`](ops-reference.md#llmstream)、[`llm.forward`](ops-reference.md#llmforward) 或 [`token_budget`](ops-reference.md#tokenbudget) 的单条对话消息。支持纯文本 `content`、多模态 `parts`、`tool_calls`、`tool_call_id`/`tool_result` 与 `thinking_blocks`。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1659,7 +1660,7 @@ function firstRecord(res: StoreQueryResult): StoreRecord | null {
 
 ### `MemoryRouteTarget`
 
-[`memory_routing_table`](ops-reference.md#memory_routing_table) 返回的具体写入目标（`store`、`key`、`value`、可选 `ttl`）。
+[`memory_routing_table`](ops-reference.md#memoryroutingtable) 返回的具体写入目标（`store`、`key`、`value`、可选 `ttl`）。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1764,7 +1765,7 @@ const customIn: TargetWriteInput = {
 
 ### `MemoryRecord`
 
-传给 [`memory.write`](ops-reference.md#memorywrite) 与 [`memory_routing_table`](ops-reference.md#memory_routing_table) 的可辨识联合类型：`TurnWriteInput | FactWriteInput | TargetWriteInput`。
+传给 [`memory.write`](ops-reference.md#memorywrite) 与 [`memory_routing_table`](ops-reference.md#memoryroutingtable) 的可辨识联合类型：`TurnWriteInput | FactWriteInput | TargetWriteInput`。
 
 | 变体 | 结构 | 说明 |
 | --- | --- | --- |
@@ -1845,7 +1846,7 @@ const searchOpts: TurnSearchOpts = { thread: "tg:123", k: 6 };
 
 ### `TurnFlattenOpts`
 
-传给 [`memory.turns.to_messages`](ops-reference.md#memoryturnsto_messages) 的选项。
+传给 [`memory.turns.to_messages`](ops-reference.md#memoryturnstomessages) 的选项。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -1878,7 +1879,7 @@ function hitTexts(hits: TurnHit[]): string[] {
 
 ### `MemoryRecallQuery`
 
-传给 [`memory.recall`](ops-reference.md#memoryrecall)、[`memory_recall_handler`](ops-reference.md#memory_recall_handler) 与 [`memory_semantic_recall_handler`](ops-reference.md#memory_semantic_recall_handler) 的查询对象。
+传给 [`memory.recall`](ops-reference.md#memoryrecall)、[`memory_recall_handler`](ops-reference.md#memoryrecallhandler) 与 [`memory_semantic_recall_handler`](ops-reference.md#memorysemanticrecallhandler) 的查询对象。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2189,7 +2190,7 @@ function usageSummary(u: UserUsage): string {
 
 ### `UserHasCredentialResult`
 
-[`user.has_credential`](ops-reference.md#userhas_credential) 的返回结果，指示该用户是否已存储 `service` 凭据（`present`）。
+[`user.has_credential`](ops-reference.md#userhascredential) 的返回结果，指示该用户是否已存储 `service` 凭据（`present`）。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2260,7 +2261,7 @@ function bearerHeader(c: CredentialResult): string {
 
 ### `MailImapFetchOpts`
 
-[`mail.imap_fetch`](ops-reference.md#mailimap_fetch) 的选项，包含服务器连接信息、`mailbox`、`unseen`、`limit` 及按用户凭据 `auth: { service }`。
+[`mail.imap_fetch`](ops-reference.md#mailimapfetch) 的选项，包含服务器连接信息、`mailbox`、`unseen`、`limit` 及按用户凭据 `auth: { service }`。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2309,7 +2310,7 @@ function subjectLine(m: MailImapMessage): string {
 
 ### `MailImapFetchResult`
 
-[`mail.imap_fetch`](ops-reference.md#mailimap_fetch) 的返回结果，包含 `ok`、`mailbox`、`count` 与 `messages`。
+[`mail.imap_fetch`](ops-reference.md#mailimapfetch) 的返回结果，包含 `ok`、`mailbox`、`count` 与 `messages`。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2327,7 +2328,7 @@ function latestSubject(res: MailImapFetchResult): string {
 
 ### `MailSmtpSendOpts`
 
-[`mail.smtp_send`](ops-reference.md#mailsmtp_send) 的选项，指定 SMTP 服务器、`from`、`to`、`subject`、`text_body` / `body` 及按用户凭据 `auth: { service }`。
+[`mail.smtp_send`](ops-reference.md#mailsmtpsend) 的选项，指定 SMTP 服务器、`from`、`to`、`subject`、`text_body` / `body` 及按用户凭据 `auth: { service }`。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2357,7 +2358,7 @@ const smtpOpts: MailSmtpSendOpts = {
 
 ### `MailSmtpSendResult`
 
-[`mail.smtp_send`](ops-reference.md#mailsmtp_send) 的返回结果，报告 `ok` 与被接收的收件人数量 `sent`。
+[`mail.smtp_send`](ops-reference.md#mailsmtpsend) 的返回结果，报告 `ok` 与被接收的收件人数量 `sent`。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2572,7 +2573,7 @@ const actionOpts: BrowserActionOpts = { timeout_ms: 4000 };
 
 ### `BrowserWaitOpts`
 
-[`browser.wait_for`](ops-reference.md#browserwait_for) 的等待选项（`state`：`"visible" | "hidden" | "attached" | "detached"`、`timeout_ms`）。
+[`browser.wait_for`](ops-reference.md#browserwaitfor) 的等待选项（`state`：`"visible" | "hidden" | "attached" | "detached"`、`timeout_ms`）。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
@@ -2686,7 +2687,7 @@ function shotHandle(res: BrowserScreenshotResult): string | undefined {
 
 ### `BrowserOKResult`
 
-[`browser.click`](ops-reference.md#browserclick)、[`browser.fill`](ops-reference.md#browserfill)、[`browser.type`](ops-reference.md#browsertype)、[`browser.press`](ops-reference.md#browserpress)、[`browser.wait_for`](ops-reference.md#browserwait_for) 与 [`browser.close`](ops-reference.md#browserclose) 返回的标准 `{ ok: boolean }` 确认对象。
+[`browser.click`](ops-reference.md#browserclick)、[`browser.fill`](ops-reference.md#browserfill)、[`browser.type`](ops-reference.md#browsertype)、[`browser.press`](ops-reference.md#browserpress)、[`browser.wait_for`](ops-reference.md#browserwaitfor) 与 [`browser.close`](ops-reference.md#browserclose) 返回的标准 `{ ok: boolean }` 确认对象。
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |

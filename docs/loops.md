@@ -1,38 +1,12 @@
-# Coding script loops
+# Write a loop
 
-A practical guide to writing Sandclave session loops in TypeScript / JavaScript:
-the execution model, the whole script API, worked patterns, and the mistakes that
-are easy to make.
+A loop decides what to do with each message. The runtime checks permissions, handles I/O and delivers replies. Start with the [local echo agent](quick-start.md) and open its loop in **Projects → Editor**.
 
-Runnable starter bots live in [`examples/`](https://github.com/sandclave/studio/tree/main/examples).
-
-The bundled TypeScript declarations are at [ts/af.d.ts](ts/af.d.ts); open them from this page to inspect the API surface in an editor.
-
-## Contents
-
-1. [The smallest loop](#1-the-smallest-loop)
-2. [Execution model](#2-execution-model)
-3. [Messages](#3-messages)
-4. [State and persistence](#4-state-and-persistence)
-5. [Capabilities](#5-capabilities)
-6. [API reference](#6-api-reference)
-7. [Patterns](#7-patterns)
-8. [Resilience](#8-resilience)
-9. [Prompt assembly and token budgets](#9-prompt-assembly-and-token-budgets)
-10. [Testing and debugging](#10-testing-and-debugging)
-11. [Gotchas](#11-gotchas)
-12. [Quick reference table](#12-quick-reference-table)
-13. [Support chunks, shadows and route handlers](#13-support-chunks-shadows-and-route-handlers)
-14. [Composing loops with `sandclave:loops/v1`](#14-composing-loops-with-sandclaveloopsv1)
-
----
+For a specific task, jump to [worked patterns](#7-patterns), [error handling](#8-resilience) or [standard loops](#14-composing-loops-with-sandclaveloopsv1). For signatures and examples, use the [operation index](ops-reference.md) or [TypeScript declarations](ts/af.d.ts).
 
 ## 1. The smallest loop
 
-A session loop is a TypeScript / JavaScript module that defines a global or
-exported `loop()` function. The runtime creates one fresh isolated QuickJS-NG VM state
-per session and calls `loop()`; the function runs for the lifetime of that
-session.
+Define a global or exported `loop()` function. Each conversation runs in an isolated session. When the inbox is empty the loop waits. After idle unload or a reload the runtime can start the function again, so store important values in [session state](#sessionstate).
 
 ```ts
 // af-prelude-version: 2
@@ -44,23 +18,7 @@ function loop() {
 }
 ```
 
-Point an agent at the file:
-
-```yaml
-agents:
-  echo:
-    loop: ./loops/echo.ts
-```
-
-Point an agent at the file and enable a webhook channel (note that `sandclave.example.yaml` starts with `channels: []`):
-
-```bash
-./sandclave run -config sandclave.yaml
-curl -X POST localhost:8080/webhook/local/ \
-     -H 'Content-Type: application/json' \
-     -d '{"from":"alice","text":"hello"}'
-# echo: hello
-```
+The starter already points `agents.echo.loop` at `./loops/echo.ts`. To exercise the channel outside Studio, [send a webhook request](getting-started.md#verify-the-install).
 
 ### The one required line
 
@@ -88,8 +46,6 @@ without side effects. A plain compile check is also available from Go
 A compile check proves syntax, not behavior: a loop that references a missing
 global, calls a disabled capability, or does the wrong thing at runtime fails
 on the first turn and shows up in the Studio trace.
-
----
 
 ## 2. Execution model
 
@@ -163,8 +119,6 @@ session actor (there is no `setTimeout` / `setInterval` event loop). Helper
 functions and `tool.def` handlers run synchronously on that same VM goroutine
 when called and may invoke host ops sequentially, returning control normally
 when finished.
-
----
 
 ## 3. Messages
 
@@ -256,20 +210,18 @@ session.push_user(uuid, text);                   // by identity uuid; cap channe
 chain and the audit journal; a loop cannot bypass either. `session.push_user`
 requires the identity layer and a bare UUID (the prelude adds `user:`).
 
----
-
 ## 4. State and persistence
 
-There are four persistent places state can live, plus turn-local JS variables. Pick the smallest one that survives the
-thing you need to survive.
+Choose storage by scope and lifetime. Hot reload replaces the VM. Restart recovery depends on the configured backend. A regional deployment also needs shared storage and session ownership.
 
-| Mechanism | Scope | Survives hot reload | Survives restart | Multi-instance | Use for |
-|---|---|---|---|---|---|
-| JS local variables | this VM state | **no** | no | no | scratch within one turn |
-| `session.state` | one session | yes | yes (runtime store) | yes, follows the session | cursors, counters, timer ids |
-| memory profile (`memory.*`) | one agent (per user/key scope) | yes | yes | yes | conversational history, facts |
-| `store.*` | a named table, with scopes | yes | yes | yes | raw key/value or vector data |
-| `files.*` | one user/agent project tree | yes | yes | yes | documents and snapshots |
+| Mechanism | Scope | Use for |
+| --- | --- | --- |
+| JS variables | Current VM | Temporary values within a turn |
+| `session.state` | One session | Cursors, counters and timer IDs |
+| [Memory](memory.md) | Configured profile and user scope | Conversation history and facts |
+| `store.*` | Scoped table | Keyed records and vector data |
+| [Project files](shell-jobs.md) | Project working tree | Documents and snapshots |
+| `files.scratch.*` | Session with a time limit | Temporary files |
 
 ### `session.state`
 
@@ -366,8 +318,6 @@ files.scratch.read("page.html");
 files.scratch.list();
 ```
 
----
-
 ## 5. Capabilities
 
 Capabilities gate the script surface at runtime. A refused op throws a clear
@@ -409,8 +359,6 @@ Not gated by this table:
 more than it allows, a spawn child gets the intersection of parent and template,
 and `plugins.enforce_capabilities: false` restores declare-only behavior for
 old configurations. Do not rely on it.
-
----
 
 ## 6. API reference
 
@@ -656,12 +604,7 @@ shell.packages(opts?)       -> { ok, action, project, manifest_path, packages, p
 //                        packages?, project?, verify?, translate_apt? }
 ```
 
-Each call is one command in one sandbox on one project from the files store.
-What the command writes in the project is stored when it ends; nothing else
-survives to the next call, and the next call can run on any instance. A non-zero
-exit code is a result; a job that could not run throws an error. Remote SSH connections use `ssh.spawn`,
-`ssh.exec`, `ssh.read`, `ssh.write` and `ssh.close` instead (`net.ssh`). The
-full rules are in the Script Plugin Development reference.
+Each command runs as a separate sandbox job. Review [file changes and conflicts](shell-jobs.md#review-file-changes) even on a nonzero exit or timeout. For a remote SSH connection use the [SSH operations](ops-reference.md#ssh) with `net.ssh`.
 
 ```ts
 const conn = ssh.spawn({ host: "box:22", user: "dev" }) // -> { id, provider, state: 1 | 3 }
@@ -816,8 +759,6 @@ browser.screenshot(id, opts?) -> { ok, url, format, mime, size, handle?, path?, 
 browser.eval(id, expression, arg?) -> { ok, value }
 browser.close(id) -> { ok }
 ```
-
----
 
 ## 7. Patterns
 
@@ -1076,8 +1017,6 @@ for (const scope of store.scopes("dialogue")) {
 Engine-fired work (nightly compaction, a distiller) is the intended use.
 Channel turns are denied, so one user can never enumerate another's scopes.
 
----
-
 ## 8. Resilience
 
 ### Catch failures per turn
@@ -1124,8 +1063,6 @@ Set `timeout` on `http.request`; use the `agent.request` timeout; cap tool
 rounds; cap history with `token_budget`. A loop that can wait forever will
 eventually hold a session forever.
 
----
-
 ## 9. Prompt assembly and token budgets
 
 A reliable prompt shape:
@@ -1160,17 +1097,11 @@ const reply = llm.chat(messages, { model: info.model });
 - Thinking tokens are reported in `usage.reasoning`; they count toward the
   budget.
 
----
-
 ## 10. Testing and debugging
 
 ### In Studio
 
-1. Start the runtime and connect Studio (`runtime.studio.enabled`, default on).
-2. In **Projects**, edit the loop in the **Editor** tab or use the **Compose** dock (guided `sandclave:loops/v1` composition with diff preview, undoable edits, expand to `loops.turn`, **Standard tools**, and **Recipes**), configure agent settings and instructions in **Agents**, and inspect the live control-flow graph in **Topology**; press **Test draft** for a zero-write mocked run (`Unasserted` when a scenario has 0 assertions) or **Validate** to check the prelude directive, strip TypeScript annotations, compile the chunk, and validate the agent definition.
-3. **Apply** and open **Playground** (**Chat** + **Flow**, **Trace**, **Replay & Eval**, and **Compare** tabs). Each turn streams a trace: `turn.start`, `op.start`/`op.end` (model, tool, duration, tokens), safety decisions, replies, and loop errors; **Flow** renders compact `loops.chat` and `loops.turn` nodes alongside custom control flow.
-4. Set `runtime.studio.trace_payloads: true` to capture prompt and reply text
-   in the trace (off by default).
+Use **Test draft** for edits and **Playground → Replay & Eval** for the saved loop. The [testing guide](testing.md) walks through a two-turn regression test, live traces and run comparison.
 
 ### From a terminal
 
@@ -1192,8 +1123,6 @@ files survive the restart; JS local variables do not.
 ### Starter deployments
 
 Every starter under `examples/` uses the current prelude version and passes `sandclave validate`. Use them as starting points, then point an agent's `loop:` at your copy.
-
----
 
 ## 11. Gotchas
 
@@ -1239,8 +1168,6 @@ Every starter under `examples/` uses the current prelude version and passes `san
 - **`http.request` refuses private destinations** in the dialer (redirect hops
   included) unless allowed by `net` ACL rules (`net:` / `profiles.net`).
 
----
-
 ## 12. Quick reference table
 
 | Op | Capability | Blocking | Notes |
@@ -1276,8 +1203,6 @@ Every starter under `examples/` uses the current prelude version and passes `san
 | `runtime.triggers` | — | inline | deployment data |
 | `credential.get` | allow-list | yes | logged; never echo |
 | `json.*` | — | inline | bridge encoding |
-
----
 
 ## 13. Support chunks, shadows and route handlers
 
@@ -1361,8 +1286,6 @@ implements the `/group <uuid>` / `/personal` toggle, with the engine validating
 the proposed membership; replace the handler wholesale if your product wants a
 different policy, but the engine-side validation is not optional.
 
----
-
 ## 14. Composing loops with `sandclave:loops/v1`
 
 For standard stateless text and tool-calling agents, import `loops` from `"sandclave:loops/v1"` (see [ts/standard_loops.d.ts](ts/standard_loops.d.ts)).
@@ -1406,8 +1329,6 @@ function loop() {
   }
 }
 ```
-
----
 
 ## Further reading
 

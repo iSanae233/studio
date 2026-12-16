@@ -506,7 +506,7 @@ test('Standard loops 5-action compose flow, draft test with zero writes, apply, 
   await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('dialog').getByRole('button', { name: 'Review changes', exact: true }).click()
-  await expect(page.getByText('tool.use("files.read");')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('tool.use("files.read");')).toBeVisible()
   await page.getByRole('button', { name: 'Update draft', exact: true }).click()
   await expect(page.getByText('loops.chat({ tools: ["files_read"] })')).toBeVisible()
   expect(putCalls).toEqual([])

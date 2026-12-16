@@ -2,12 +2,14 @@
 // transport. Pages live at /docs/<slug>; hash routing has no fragment left
 // to spend on a heading, so one is addressed as ?h=<heading-id>.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Search } from 'lucide-react'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ArrowRight, ChevronDown, Library, Link2, Search } from 'lucide-react'
 import { DOC_ASSETS, docHeadingIDs, docOutline, docPages, docTitle, readDoc, type DocPage } from '@/docs/library'
-import { Button, Chip, EmptyState } from '@/components/ui'
+import { Button, IconButton, EmptyState } from '@/components/ui'
 import { Markdown } from '@/components/ui/Markdown'
 import { useScreenActions } from '@/lib/hooks'
+import { copyText } from '@/lib/format'
+import { toast } from '@/state/ui'
 import { MOD } from '@/nav'
 import { t, useLang } from '@/i18n'
 import { AssetViewer } from './docs/AssetViewer'
@@ -19,6 +21,13 @@ import { docPath, findHeading, offsetIn, outlineElements } from './docs/helpers'
 
 /** How far below the top of the reading column a heading comes to rest. */
 const TOP_GAP = 16
+const movedSections: Record<string, string> = {
+  'quick-start': 'quick-start',
+  'connect-a-real-model': 'build-an-assistant',
+  'what-it-is': 'concepts',
+  'design-principles': 'architecture',
+  stack: 'architecture',
+}
 
 function PagerLink({ page, dir }: { page: DocPage; dir: 'prev' | 'next' }) {
   const next = dir === 'next'
@@ -35,7 +44,7 @@ function PagerLink({ page, dir }: { page: DocPage; dir: 'prev' | 'next' }) {
         {next ? t('docs.next') : t('docs.previous')}
         {next && <ArrowRight className="size-3" />}
       </span>
-      <span className="max-w-full truncate text-base font-semibold text-text">{docTitle(page)}</span>
+      <span className="max-w-full text-base font-semibold text-text [overflow-wrap:anywhere]">{docTitle(page)}</span>
     </Link>
   )
 }
@@ -44,8 +53,10 @@ function Viewer({ pages }: { pages: DocPage[] }) {
   const params = useParams()
   const [search, setSearch] = useSearchParams()
   const navigate = useNavigate()
-  const [libraryOpen, setLibraryOpen] = useState(false)
-  useEffect(() => setLibraryOpen(false), [params.slug, search])
+  // A navigation must reveal the article before measuring the target heading.
+  const locationKey = useLocation().key
+  const [libraryKey, setLibraryKey] = useState<string>()
+  const libraryOpen = libraryKey === locationKey
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(-1)
   const scroller = useRef<HTMLDivElement>(null)
@@ -92,7 +103,7 @@ function Viewer({ pages }: { pages: DocPage[] }) {
     // Hand the keyboard to the page (Space, PageDown) unless a field has it.
     const focused = document.activeElement
     if (!(focused instanceof HTMLInputElement)) el.focus({ preventScroll: true })
-  }, [page.slug, anchor])
+  }, [page.slug, anchor, lang, notFound])
 
   // Mark the section being read: the last heading at or above the top edge.
   useEffect(() => {
@@ -111,7 +122,10 @@ function Viewer({ pages }: { pages: DocPage[] }) {
         current = i
       }
       // The last sections of a page can never reach the top edge.
-      if (el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
+      const selected = outline.findIndex(h => h.id === anchor)
+      if (selected >= 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2 && selected > current) {
+        current = selected
+      } else if (el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) {
         for (let i = heads.length - 1; i > current; i--) {
           if (heads[i]) {
             current = i
@@ -130,7 +144,7 @@ function Viewer({ pages }: { pages: DocPage[] }) {
       el.removeEventListener('scroll', onScroll)
       cancelAnimationFrame(frame)
     }
-  }, [outline, page.slug])
+  }, [outline, page.slug, notFound, anchor])
 
   const pickHeading = (i: number) => {
     const el = scroller.current
@@ -145,6 +159,14 @@ function Viewer({ pages }: { pages: DocPage[] }) {
       next.set('h', id)
       setSearch(next, { replace: true })
     }
+  }
+
+  const copySection = async () => {
+    // Share only the docs route. The outer URL can contain connection data.
+    const route = '#' + docPath(page.slug, outline[active]?.id)
+    const url = location.protocol.startsWith('http') ? location.origin + location.pathname + route : route
+    if (await copyText(url)) toast(t('docs.linkCopied'), 'success')
+    else toast(t('common.copyFailed'), 'danger')
   }
 
   const openAsset = (path: string, line?: number) => {
@@ -233,6 +255,7 @@ function Viewer({ pages }: { pages: DocPage[] }) {
     back: () => {
       if (assetPath !== '') closeAsset()
       else if (findOpen) closeFind()
+      else if (libraryOpen) setLibraryKey(undefined)
       // Esc returns to the previous view; a page opened by its link has none.
       else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1)
     },
@@ -243,15 +266,29 @@ function Viewer({ pages }: { pages: DocPage[] }) {
 
   return (
     <div className="docs-reader flex h-full min-h-0">
-      <Button size="sm" className="library-toggle hidden self-start" aria-expanded={libraryOpen} onClick={() => setLibraryOpen(!libraryOpen)}>
-        {t('docs.title')} {libraryOpen ? '▴' : '▾'}
+      <Button size="sm" icon={Library} className="library-toggle m-1 hidden self-start" aria-expanded={libraryOpen} onClick={() => setLibraryKey(libraryOpen ? undefined : locationKey)}>
+        {t('docs.title')} <ChevronDown className={libraryOpen ? 'size-3 rotate-180' : 'size-3'} />
       </Button>
       <div className="flex min-h-0 flex-1" data-library={libraryOpen}>
         <Sidebar current={page} asset={assetPath} query={query} onQuery={setQuery} onAsset={openAsset} />
         <div className="relative flex min-w-0 flex-1">
           {/* The page stays mounted under a contract file so closing it returns to the same place. */}
           <div className="flex min-w-0 flex-1" inert={overlayOpen}>
-            <div className="relative flex min-w-0 flex-1">
+            <div className="relative flex min-w-0 flex-1 flex-col">
+              {!notFound && (
+                <div className="mx-auto w-full max-w-[52rem] shrink-0 px-[min(6%,3rem)] pt-3">
+                  <div className="flex items-center gap-1 pb-1">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-muted">
+                      {outline[active] ? docTitle(page) + ' / ' + outline[active].text : t(page.sectionKey)}
+                    </span>
+                    <IconButton size="sm" icon={Link2} label={t('docs.copyLink')} onClick={copySection} />
+                    <Button size="sm" variant="ghost" icon={Search} title={t('docs.findTitle', { mod: MOD })} onClick={openFind}>
+                      {t('docs.find')}
+                    </Button>
+                  </div>
+                  <InlineOutline key={page.slug} outline={outline} active={active} onPick={pickHeading} />
+                </div>
+              )}
               {!notFound && (
                 <FindBar
                   open={findOpen}
@@ -267,8 +304,8 @@ function Viewer({ pages }: { pages: DocPage[] }) {
                   onClose={closeFind}
                 />
               )}
-              <div ref={scroller} tabIndex={-1} className="min-w-0 flex-1 overflow-y-auto outline-none">
-                <article className="mx-auto w-full max-w-[860px] px-[min(4%,32px)] pb-16 pt-5">
+              <div ref={scroller} tabIndex={-1} className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none">
+                <article data-guide={page.slug} className="mx-auto w-full max-w-[52rem] px-[min(6%,3rem)] pb-16 pt-4">
                   {notFound ? (
                     <EmptyState
                       title={t('docs.pageNotFound', { slug: params.slug ?? '' })}
@@ -279,15 +316,7 @@ function Viewer({ pages }: { pages: DocPage[] }) {
                     />
                   ) : (
                     <>
-                      <div className="mb-4 flex flex-wrap items-center gap-2">
-                        <Chip tone="accent">{t(page.sectionKey)}</Chip>
-                        <span className="min-w-0 flex-1 truncate text-xs text-muted">{docTitle(page)}</span>
-                        <Button size="sm" variant="ghost" icon={Search} title={t('docs.findTitle', { mod: MOD })} onClick={openFind}>
-                          {t('docs.find')}
-                        </Button>
-                      </div>
                       {englishOnly && <p className="mb-3 text-xs text-muted">{t('docs.englishOnly')}</p>}
-                      <InlineOutline outline={outline} active={active} onPick={pickHeading} />
                       {source === undefined ? (
                         <p className="text-sm text-muted">{t('docs.unreadable')}</p>
                       ) : (
@@ -320,6 +349,15 @@ function Viewer({ pages }: { pages: DocPage[] }) {
 }
 
 export default function Docs() {
+  const { slug } = useParams()
+  const [search] = useSearchParams()
+  // Preserve old bookmarks when a section becomes a separate guide.
+  const moved = slug === 'getting-started' && movedSections[search.get('h') ?? '']
+  if (typeof moved === 'string') {
+    const next = new URLSearchParams(search)
+    next.delete('h')
+    return <Navigate replace to={{ pathname: docPath(moved), search: next.toString() }} />
+  }
   const pages = docPages()
   if (pages.length === 0) {
     return <EmptyState title={t('docs.notBundled')} guidance={t('docs.noPages')} className="h-full" />
