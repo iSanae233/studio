@@ -87,6 +87,7 @@ export function ConnectionSection() {
   return (
     <Section
       title={t('settings.connection')}
+      className="@container"
       subtitle={t('settings.connectionHint')}
       action={
         online ? (
@@ -101,7 +102,7 @@ export function ConnectionSection() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
           <Fact label={t('settings.endpoint')}>
-            <span className="truncate font-mono text-xs" title={client.displayURL}>
+            <span className="break-all font-mono text-sm" title={client.displayURL}>
               {client.displayURL}
             </span>
             <CopyButton text={client.displayURL} what={t('settings.endpointNoun')} />
@@ -115,16 +116,19 @@ export function ConnectionSection() {
         </div>
 
         {rt && (
-          <div className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-ctl border border-line bg-surface2 px-3 py-2.5 md:grid-cols-4">
-            <KV label={t('settings.instance')} value={<span title={rt.instance}>{orDash(shortID(rt.instance))}</span>} copy={rt.instance || undefined} />
-            <KV label={t('settings.region')} value={orDash(rt.region)} />
-            <KV label={t('settings.zone')} value={orDash(rt.zone)} />
-            <KV label={t('settings.topology')} value={orDash(rt.topology)} />
-            <KV label={t('settings.version')} value={orDash(rt.version)} />
-            <KV label={t('settings.uptime')} value={humanDuration(rt.uptime_s)} />
-            <KV label={t('settings.configEpoch')} value={orDash(rt.config_epoch)} />
-            <KV label={t('settings.config')} value={<span title={rt.config_path}>{orDash(rt.config_path)}</span>} copy={rt.config_path || undefined} />
-          </div>
+          <details className="rounded-ctl border border-line bg-surface2">
+            <summary className="cursor-pointer px-3 py-2.5 text-sm font-medium hover:text-accent">{t('overview.details')}</summary>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 px-3 pb-3 @min-[34rem]:grid-cols-4">
+              <KV label={t('settings.instance')} value={<span title={rt.instance}>{orDash(shortID(rt.instance))}</span>} copy={rt.instance || undefined} />
+              <KV label={t('settings.region')} value={orDash(rt.region)} />
+              <KV label={t('settings.zone')} value={orDash(rt.zone)} />
+              <KV label={t('settings.topology')} value={orDash(rt.topology)} />
+              <KV label={t('settings.version')} value={orDash(rt.version)} />
+              <KV label={t('settings.uptime')} value={humanDuration(rt.uptime_s)} />
+              <KV label={t('settings.configEpoch')} value={orDash(rt.config_epoch)} />
+              <KV className="col-span-full" label={t('settings.config')} value={<span title={rt.config_path}>{orDash(rt.config_path)}</span>} copy={rt.config_path || undefined} />
+            </div>
+          </details>
         )}
 
         {direct && (
@@ -169,20 +173,6 @@ export function ConnectionSection() {
           <span className="text-xs text-muted">{t('settings.lockNote')}</span>
         </div>
 
-        {canRestartRuntime(rt) && (
-          <div className="flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-surface2 px-3 py-2.5">
-            <Button
-              variant="danger"
-              icon={RotateCcw}
-              loading={restartingRuntime}
-              onClick={() => void requestRuntimeRestart()}
-            >
-              {t('common.runtimeRestart.button')}
-            </Button>
-            <span className="text-xs text-muted">{t('common.runtimeRestart.connectionNote')}</span>
-          </div>
-        )}
-
         <div>
           <FieldLabel>{t('settings.savedConnections')}</FieldLabel>
           {profiles.length === 0 ? (
@@ -194,7 +184,7 @@ export function ConnectionSection() {
                 return (
                   <div key={p.name} className="flex min-h-10 flex-wrap items-center gap-2.5 border-b border-line/70 px-3 py-1.5 last:border-b-0">
                     <Dot tone={isActive ? 'success' : 'neutral'} />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-40">
                       <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className={'truncate text-base ' + (isActive ? 'font-semibold' : '')}>{p.name}</span>
                         {isActive && <Chip tone="success">{t('shell.activeConnection')}</Chip>}
@@ -203,7 +193,7 @@ export function ConnectionSection() {
                         {p.url}
                       </div>
                     </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                       <Chip>{transportLabel(p.url, p.viaProxy)}</Chip>
                       <TokenChip state={tokenState(p)} />
                       {!isActive && (
@@ -224,6 +214,20 @@ export function ConnectionSection() {
             </div>
           )}
         </div>
+
+        {canRestartRuntime(rt) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-surface2 px-3 py-2.5">
+            <Button
+              variant="danger"
+              icon={RotateCcw}
+              loading={restartingRuntime}
+              onClick={() => void requestRuntimeRestart()}
+            >
+              {t('common.runtimeRestart.button')}
+            </Button>
+            <span className="text-xs text-muted">{t('common.runtimeRestart.connectionNote')}</span>
+          </div>
+        )}
       </div>
     </Section>
   )

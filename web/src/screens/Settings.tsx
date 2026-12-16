@@ -2,7 +2,7 @@
 // reference and what this build is.
 import { useNavigate } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
-import { Button, Kbd, Page, Section, cx } from '@/components/ui'
+import { Button, Checkbox, Kbd, Page, Section, cx } from '@/components/ui'
 import { APP_VERSION } from '@/components/shell/Shell'
 import { useDesktopShell, useDesktopVersion } from '@/lib/desktop'
 import { orDash } from '@/lib/format'
@@ -18,6 +18,17 @@ import { ShortcutsSection } from './settings/Shortcuts'
 import { UpdatesSection } from './settings/Updates'
 import { Fact, themeSummary, useShownTheme } from './settings/parts'
 
+function EditorSection() {
+  const semanticAssist = useEditorPrefs((s) => s.semanticAssist)
+  const setSemanticAssist = useEditorPrefs((s) => s.setSemanticAssist)
+  return (
+    <Section title={t('projects.viewEditor')}>
+      <Checkbox checked={semanticAssist} onChange={setSemanticAssist} wrap
+        label={t('settings.semanticAssist')} hint={t('settings.semanticAssistHint')} />
+    </Section>
+  )
+}
+
 function AboutSection() {
   const navigate = useNavigate()
   const catalog = useCatalog()
@@ -26,8 +37,6 @@ function AboutSection() {
   const version = useSession((s) => s.runtime?.version ?? '')
   const mode = useAppearance((s) => s.mode)
   const palette = useAppearance((s) => s.palette)
-  const semanticAssist = useEditorPrefs((s) => s.semanticAssist)
-  const setSemanticAssist = useEditorPrefs((s) => s.setSemanticAssist)
   const shown = useShownTheme()
   const studioVersion = desktop && desktopVersion ? desktopVersion : APP_VERSION
   return (
@@ -52,23 +61,6 @@ function AboutSection() {
           <span className="font-mono text-xs">v{catalog.prelude_version}</span>
         </Fact>
         <Fact label={t('settings.activeTheme')}>{themeSummary(palette, mode, shown)}</Fact>
-        <Fact label={t('settings.semanticAssist')} hint={t('settings.semanticAssistHint')}>
-          <Button
-            size="sm"
-            aria-pressed={semanticAssist}
-            onClick={() => setSemanticAssist(!semanticAssist)}
-            className={cx(!semanticAssist && 'bg-surface2 text-muted hover:border-faint hover:text-text')}
-          >
-            <span
-              aria-hidden
-              className={cx(
-                'size-1.5 shrink-0 rounded-full transition-colors duration-100',
-                semanticAssist ? 'bg-success' : 'border border-faint bg-transparent',
-              )}
-            />
-            {semanticAssist ? t('common.enabled') : t('common.disabled')}
-          </Button>
-        </Fact>
       </div>
     </Section>
   )
@@ -77,15 +69,25 @@ function AboutSection() {
 export default function Settings() {
   const embedded = useUI((s) => s.embedded)
   const cloudSession = useUI((s) => s.cloudSession)
+  const showConnection = !embedded && !cloudSession
   return (
-    <Page title={t('nav.settings')} subtitle={t('settings.subtitle')}>
-      <div className="flex max-w-[1080px] flex-col gap-3">
-        <AppearanceSection />
-        <LanguageSection />
-        {!embedded && !cloudSession && <ConnectionSection />}
-        <UpdatesSection />
-        <ShortcutsSection />
-        <AboutSection />
+    <Page className="@container" title={t('nav.settings')} subtitle={t('settings.subtitle')}>
+      <div className={cx('mx-auto grid w-full max-w-[60rem] grid-cols-1 gap-4 py-2',
+        showConnection && '@min-[72rem]:max-w-[98rem] @min-[72rem]:grid-cols-2 @min-[72rem]:gap-6',
+      )}>
+        <div className="flex min-w-0 flex-col gap-4">
+          <AppearanceSection />
+          <LanguageSection />
+          <EditorSection />
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {showConnection && <ConnectionSection />}
+          <UpdatesSection />
+          <AboutSection />
+        </div>
+        <div className="col-span-full min-w-0">
+          <ShortcutsSection />
+        </div>
       </div>
     </Page>
   )

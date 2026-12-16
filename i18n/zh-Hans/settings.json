@@ -5,8 +5,6 @@
   "settings.savedAutomatically": "自动保存",
   "settings.colorTheme": "配色主题",
   "settings.appearanceMode": "显示模式",
-  "settings.active": "使用中",
-  "settings.usePalette": "使用 {name}",
   "settings.paletteTransDescription": "天空蓝、粉彩粉和白色，搭配沉稳的深海军蓝或冰白底色。",
   "settings.paletteSandclaveDescription": "温暖的赤陶色与沙色点缀，搭配炭黑或羊皮纸白底色。",
   "settings.modeLight": "浅色",
@@ -90,9 +88,6 @@
   "settings.preludeVersion": "Prelude 版本",
   "settings.preludeHint": "当前连接的运行时面向脚本的 API 版本。每个循环都要声明自己使用的版本（{marker}），运行时拒绝其他版本。",
   "settings.activeTheme": "当前主题",
-  "settings.previewLive": "已生效",
-  "settings.previewRestart": "需要重启",
-  "settings.previewError": "错误",
   "settings.updates": "更新",
   "settings.updatesSubtitle": "通过 GitHub Releases 保持桌面应用更新。",
   "settings.updateCheck": "检查更新",
@@ -123,6 +118,6 @@
   "settings.interfaceScale": "界面缩放",
   "settings.interfaceScaleReset": "重置",
   "settings.interfaceScaleHint": "按比例缩放 Studio 的字体和控件（100%–250%）。快捷键：{mod}+= / {mod}+- / {mod}+0。",
-  "settings.semanticAssist": "声明驱动的语义辅助（测试版）",
-  "settings.semanticAssistHint": "在独立 Worker 中提供成员 / 选项补全和跨文件跳转。目前仅提供部分辅助，完整类型检查仍在 CI 中执行。"
+  "settings.semanticAssist": "语义辅助（测试版）",
+  "settings.semanticAssistHint": "输入时提供成员和选项补全，支持跨文件跳转到定义。请在 CI 中执行完整的类型检查。"
 }

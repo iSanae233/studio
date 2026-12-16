@@ -25,14 +25,14 @@ function PalettePreview({ palette, theme }: { palette: Palette; theme: 'light' |
           <span className="h-1.5 w-4/5 rounded-full bg-line" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1.5 rounded-md border border-line bg-surface p-2">
-          <span className="text-xs font-semibold leading-none text-text">assistant</span>
-          <span className="font-mono text-xs leading-none text-muted">loops/chat.ts</span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-1">
-            <span className="rounded bg-accent px-1.5 text-xs font-semibold leading-4 text-on-primary">{t('common.apply')}</span>
-            <span className="rounded bg-tone-accent px-1.5 font-mono text-xs leading-4 text-accent">llm.chat</span>
-            <span className="rounded bg-tone-success px-1.5 font-mono text-xs leading-4 text-success">{t('settings.previewLive')}</span>
-            <span className="rounded bg-tone-warning px-1.5 font-mono text-xs leading-4 text-warning">{t('settings.previewRestart')}</span>
-            <span className="rounded bg-tone-danger px-1.5 font-mono text-xs leading-4 text-danger">{t('settings.previewError')}</span>
+          <span className="flex items-center justify-between">
+            <span className="h-1.5 w-2/5 rounded-full bg-text/60" />
+            <span className="h-3 w-1/5 rounded-sm bg-accent" />
+          </span>
+          <span className="h-1.5 w-3/4 rounded-full bg-muted/40" />
+          <span className="flex gap-1">
+            <span className="h-2 w-1/4 rounded-sm bg-accent/70" />
+            <span className="h-2 w-1/5 rounded-sm bg-accent2/70" />
           </span>
         </span>
       </span>
@@ -73,12 +73,12 @@ export function AppearanceSection() {
       title={t('settings.appearance')}
       subtitle={t('settings.appearanceHint')}
       className="appearance-card"
+      action={<span className="text-xs text-muted">{t('settings.savedAutomatically')}</span>}
     >
-      <div className="flex flex-col gap-4">
-        <span className="text-xs text-muted">{t('settings.savedAutomatically')}</span>
+      <div className="flex flex-col gap-5">
         <div>
           <FieldLabel>{t('settings.colorTheme')}</FieldLabel>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
             {PALETTES.map((p) => {
               const active = p.id === palette
               return (
@@ -97,16 +97,7 @@ export function AppearanceSection() {
                     <span className="truncate text-base font-semibold text-text">{p.title}</span>
                     <Swatches palette={p.id} theme={shown} />
                     <span className="flex-1" />
-                    {active ? (
-                      <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-ctl bg-accent px-2 text-xs font-semibold text-on-primary">
-                        <Check className="size-3.5" strokeWidth={2.4} />
-                        {t('settings.active')}
-                      </span>
-                    ) : (
-                      <span className="inline-flex h-6 shrink-0 items-center rounded-ctl border border-line bg-surface px-2 text-xs font-medium text-text">
-                        {t('settings.usePalette', { name: p.title })}
-                      </span>
-                    )}
+                    {active && <Check aria-hidden className="size-4 shrink-0 text-accent" strokeWidth={2.5} />}
                   </span>
                   <span className="text-xs leading-snug text-muted">{t(p.descriptionKey)}</span>
                 </button>
@@ -140,7 +131,7 @@ export function AppearanceSection() {
             <FieldLabel>{t('settings.interfaceScale')}</FieldLabel>
             <span className="font-mono text-xs tabular-nums text-text">{scale}%</span>
           </div>
-          <div className="flex flex-col gap-2.5 rounded-ctl border border-line bg-surface2 p-3">
+          <div className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <span className="font-mono text-xs text-muted">{SCALE_MIN}%</span>
               <input
@@ -151,7 +142,7 @@ export function AppearanceSection() {
                 value={scale}
                 aria-label={t('settings.interfaceScale')}
                 onChange={(e) => setScale(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer accent-accent"
+                className="h-4 min-w-0 flex-1 cursor-pointer accent-accent"
               />
               <span className="font-mono text-xs text-muted">{SCALE_MAX}%</span>
             </div>
@@ -160,6 +151,7 @@ export function AppearanceSection() {
                 <Button
                   key={preset}
                   size="sm"
+                  aria-pressed={scale === preset}
                   variant={scale === preset ? 'primary' : 'default'}
                   onClick={() => setScale(preset)}
                 >

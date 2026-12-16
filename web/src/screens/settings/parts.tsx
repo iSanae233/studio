@@ -6,11 +6,11 @@ import { t } from '@/i18n'
 /** A two-column fact line: a fixed caption column and a value that fills the rest. */
 export function Fact({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] items-start gap-x-2 py-1">
+    <div className="grid grid-cols-1 @min-[26rem]:grid-cols-[8.5rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 py-1.5">
       <span className="min-w-0 break-words pt-0.5 text-xs font-medium text-muted">{label}</span>
       <div className="min-w-0">
         <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-1.5 text-base">{children}</div>
-        {hint && <p className="mt-0.5 text-xs leading-snug text-muted">{hint}</p>}
+        {hint && <p className="mt-1 break-words text-sm leading-relaxed text-muted">{hint}</p>}
       </div>
     </div>
   )

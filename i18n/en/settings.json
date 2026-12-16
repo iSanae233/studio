@@ -5,8 +5,6 @@
   "settings.savedAutomatically": "Saved automatically",
   "settings.colorTheme": "Color theme",
   "settings.appearanceMode": "Appearance mode",
-  "settings.active": "Active",
-  "settings.usePalette": "Use {name}",
   "settings.paletteTransDescription": "Flag sky-blue, pastel pink & white over a calm deep-navy or ice shell.",
   "settings.paletteSandclaveDescription": "Warm terracotta & sand accents over charcoal or parchment.",
   "settings.modeLight": "Light",
@@ -90,9 +88,6 @@
   "settings.preludeVersion": "Prelude version",
   "settings.preludeHint": "The script-facing API version of the connected runtime. Every loop declares the one it targets ({marker}) and the runtime refuses any other.",
   "settings.activeTheme": "Active theme",
-  "settings.previewLive": "live",
-  "settings.previewRestart": "restart",
-  "settings.previewError": "error",
   "settings.updates": "Updates",
   "settings.updatesSubtitle": "Keep the desktop application up to date from GitHub Releases.",
   "settings.updateCheck": "Check for updates",
@@ -123,6 +118,6 @@
   "settings.interfaceScale": "Interface scale",
   "settings.interfaceScaleReset": "Reset",
   "settings.interfaceScaleHint": "Scales typography and controls across Studio (100%–250%). Shortcuts: {mod}+= / {mod}+- / {mod}+0.",
-  "settings.semanticAssist": "Declaration-driven semantic assist (beta)",
-  "settings.semanticAssistHint": "Runs an isolated worker for member/option completions and cross-file jumps. Partial assistance only; strict type checking remains in CI."
+  "settings.semanticAssist": "Semantic assist (beta)",
+  "settings.semanticAssistHint": "Suggest members and options as you type and jump to definitions across files. Run a type check in CI for full coverage."
 }

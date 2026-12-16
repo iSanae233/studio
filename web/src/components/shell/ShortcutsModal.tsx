@@ -64,7 +64,7 @@ export function ShortcutsGrid() {
   const destinations = useDestinations()
   return (
     <>
-      <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))] gap-x-8 gap-y-4">
         <Rows title={t('settings.shortcutViews')} rows={destinations} />
         <Rows title={t('settings.shortcutActions')} rows={ACTIONS.map((a) => ({ keys: a.keys, what: t(a.whatKey) }))} />
       </div>
