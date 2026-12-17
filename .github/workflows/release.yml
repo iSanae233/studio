@@ -58,7 +58,7 @@ jobs:
     needs: [candidate, verify]
     env:
       VER: ${{ needs.candidate.outputs.version }}
-    name: windows installers (amd64 + arm64)
+    name: windows installers and portable ZIPs (amd64 + arm64)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -100,7 +100,7 @@ jobs:
             }
             $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
-      - name: Build binaries & NSIS installers
+      - name: Build NSIS installers and portable ZIPs
         shell: pwsh
         run: |
           $ver = $env:VER
@@ -118,6 +118,10 @@ jobs:
             try {
               go build -tags "desktop,production,bundled" -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver" -o $bin .
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $portable = Join-Path $env:RUNNER_TEMP "sandclave-studio-portable.exe"
+              go build -tags "desktop,production,bundled" -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver -X main.distribution=portable" -o $portable .
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Compress-Archive -LiteralPath $portable -DestinationPath (Join-Path $outDir "sandclave-studio-$ver-windows-$arch-portable.zip")
             } finally {
               Pop-Location
             }
@@ -130,7 +134,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-artifacts
-          path: release-out/*-setup.exe
+          path: |
+            release-out/*-setup.exe
+            release-out/*-portable.zip
           if-no-files-found: error
 
   macos:
@@ -163,7 +169,7 @@ jobs:
           cd web && npm ci && npm run build
           cd ..
           node web/scripts/desktop-assets.mjs sync
-      - name: Build macOS installer and update archive (.pkg/.tar.gz)
+      - name: Build macOS disk image and update archive (.dmg/.tar.gz)
         run: |
           ARCH="arm64"
           export CGO_ENABLED=1 GOOS=darwin GOARCH="$ARCH"
@@ -255,8 +261,8 @@ jobs:
           VER: ${{ needs.candidate.outputs.version }}
         run: |
           assets=(
-            sandclave-studio-"$VER"-windows-{amd64,arm64}-setup.exe
-            sandclave-studio-"$VER"-darwin-arm64.pkg
+            sandclave-studio-"$VER"-windows-{amd64,arm64}-{setup.exe,portable.zip}
+            sandclave-studio-"$VER"-darwin-arm64.dmg
             sandclave-studio-darwin-arm64.tar.gz
             sandclave-studio_"${VER#v}"_{amd64,arm64}.deb
             sandclave-studio-linux-{amd64,arm64}.tar.gz

@@ -12,7 +12,7 @@ import { APP_VERSION } from '@/components/shell/Shell'
 import { t, useLang, type Params } from '@/i18n'
 import { useDesktopShell, useSecretsStatus } from '@/lib/desktop'
 import { useAppearance, useResolvedMode } from '@/state/appearance'
-import { tokenFor, useConnections } from '@/state/connections'
+import { isPortableConnection, tokenFor, useConnections } from '@/state/connections'
 import { useSession } from '@/state/session'
 import { confirm } from '@/state/ui'
 
@@ -362,17 +362,19 @@ export default function Login() {
                         : t('login.proxyOff', { origin: location.origin })
               }
             />
-            <Checkbox
-              checked={remember}
-              disabled={busy}
-              onChange={setRemember}
-              label={secrets.available ? t('login.rememberKeychain') : t('login.rememberBrowser')}
-              hint={
-                remember
-                  ? t(secrets.available ? 'login.rememberKeychainOn' : 'login.rememberBrowserOn')
-                  : t('login.rememberBrowserOff')
-              }
-            />
+            {!isPortableConnection() && (
+              <Checkbox
+                checked={remember}
+                disabled={busy}
+                onChange={setRemember}
+                label={secrets.available ? t('login.rememberKeychain') : t('login.rememberBrowser')}
+                hint={
+                  remember
+                    ? t(secrets.available ? 'login.rememberKeychainOn' : 'login.rememberBrowserOn')
+                    : t('login.rememberBrowserOff')
+                }
+              />
+            )}
           </div>
 
           {message && (

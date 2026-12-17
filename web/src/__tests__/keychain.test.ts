@@ -131,4 +131,22 @@ describe('desktop OS keychain token storage', () => {
     await vi.waitFor(() => expect(store.has(name)).toBe(false))
     expect(useConnections.getState().profiles).toHaveLength(0)
   })
+
+  it('keeps portable connection secrets in memory even when remember is requested', async () => {
+    vi.stubGlobal('document', { querySelector: () => ({}) })
+    const url = 'http://127.0.0.1:8080'
+    useConnections.setState({
+      profiles: [{ name: 'copied', url, token: 'copied-plaintext', viaProxy: true }],
+    })
+    expect(tokenFor(useConnections.getState().profiles[0])).toBe('')
+    await hydrateDesktopTokens()
+    expect(localStorage.getItem('sandclave-studio:connections')).not.toContain('copied-plaintext')
+    const name = useConnections.getState().remember(url, 'portable-test-token', true, true)
+    const profile = useConnections.getState().profiles.find((p) => p.name === name)
+    expect(tokenFor(profile)).toBe('portable-test-token')
+    expect(localStorage.getItem('sandclave-studio:connections')).not.toContain('portable-test-token')
+    expect(sessionStorage.getItem('sandclave-studio:session-tokens') ?? '').not.toContain('portable-test-token')
+    useConnections.getState().forgetActiveToken()
+    expect(tokenFor(profile)).toBe('')
+  })
 })

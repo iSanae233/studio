@@ -73,7 +73,7 @@ From this directory, set `SANDCLAVE_DIR` to the Runtime checkout if it is outsid
 
 Bundled builds need `curl` and, for Windows or macOS targets, `tar`. [bundle-sandbox.mjs](../web/scripts/bundle-sandbox.mjs) verifies the Alpine root filesystem and caches inputs under `~/.cache/sandclave-studio`. No registry pull is needed when launching the sandbox.
 
-Windows setup and the macOS `.pkg` invoke `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. For unattended macOS installs, retries and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
+Windows setup invokes `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. For macOS installs, retries and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
 
 The Linux `.deb` depends on `runsc`. Use APT with a repository providing [gVisor](https://gvisor.dev/docs/user_guide/install/). The portable tarball also uses `/usr/bin/runsc`. Studio leaves APT sources and system packages under administrator control.
 
@@ -88,13 +88,13 @@ On a supported machine with public HTTPS, run `SANDCLAVE_TEST_SHELL=1 make test-
 
 The build uses plain Go and the `bundled` tag. An unpaired Go development build remains a remote client. The bundle script checks the runtime declarations against the editor and builds for the selected OS and architecture. Updates replace the app and runtime together. Existing workspaces live outside the application.
 
-Windows releases publish only the AMD64 and ARM64 setup EXEs. The standalone executables from `make windows` are local build inputs. Users on older versions that look for standalone EXEs need to run the matching installer once.
+Windows releases include setup EXEs and portable ZIPs for AMD64 and ARM64. The ZIP contains a separate build linked with `-X main.distribution=portable`. It keeps the WebView2 profile and workspaces in `Data` beside the executable, skips legacy profile import and disables installer updates. The standalone executables from `make windows` use the standard profile. Users on older versions that look for standalone EXEs need to run the matching installer once.
 
 ### Rehearse a release
 
 1. Push the compatible Runtime commit first. Set `SANDCLAVE_RUNTIME_REF` to its full 40-character SHA. The commit must include the Runtime release check at `.github/test-gvisor.sh`.
 2. Run the [release workflow](../.github/workflows/release.yml) manually with a version such as `v0.1.0-rc.1`. A manual run can override the pin with `runtime_ref`. The same SHA is tested and bundled on every platform.
-3. Check the CI results, including the Runtime suite, gVisor limits, browser tests and paired workspace workflows. Download the eight packages and `SHA256SUMS.txt` from the run. A manual run never publishes.
+3. Check the CI results, including the Runtime suite, gVisor limits, browser tests and paired workspace workflows. Download the ten packages and `SHA256SUMS.txt` from the run. A manual run never publishes.
 4. Confirm the repository pin matches the rehearsed SHA before pushing a tag. A tag like `v0.1.0-rc.1` publishes a prerelease and leaves the latest stable release in place. A tag like `v0.1.0` publishes a stable release. Debian uses `0.1.0~rc.1` so the stable package upgrades the preview.
 
 ### Build and runtime requirements
@@ -124,8 +124,8 @@ Windows releases publish only the AMD64 and ARM64 setup EXEs. The standalone exe
 1. **macOS** has to be built and run on a Mac.
 2. **Packaging & signing.** Cross-platform packaging scripts live under
    `desktop/packaging/{windows,macos,linux}` and are wired into
-   `.github/workflows/release.yml` (Windows NSIS installer with WebView2
-   bootstrapper check, macOS `.pkg` installer and `.tar.gz` update archive, Linux `.deb` +
+   `.github/workflows/release.yml` (Windows portable ZIP and NSIS installer with WebView2
+   bootstrapper check, macOS drag-and-drop `.dmg` and `.tar.gz` update archive, Linux `.deb` +
    user-local `.tar.gz`, plus `SHA256SUMS.txt` used by the built-in updater).
    Windows Authenticode signing and Apple Developer signing / notarisation are
    not configured yet (macOS builds use ad-hoc `codesign`).

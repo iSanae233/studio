@@ -12,11 +12,13 @@ Build, test and debug TypeScript agents in a browser or desktop app. **Compose**
 
 ## Quick start
 
+**Windows portable** · Extract the matching `-portable.zip` into a private writable folder and run `sandclave-studio-portable.exe`. WebView2 is required. [Moving data and updating](docs/getting-started.md#windows-portable).
+
 **Desktop** · Open a [desktop build](https://github.com/sandclave/studio/releases) with **Local workspaces**. Keep the name `personal` and choose **Start locally**. In **Playground**, select `echo` and send `hello`. Expect `echo: hello` without a model key. [Try editing the loop](#3-test-a-change-before-applying-it).
 
 Studio starts its bundled [Sandclave Runtime](https://github.com/sandclave/sandclave) on demand. Each workspace keeps its own files and SQLite database. **Settings → Local workspaces** lets you open another workspace, find its folder, view logs, stop it or keep it running with the window closed. For an existing runtime or the browser app, follow the steps below.
 
-For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows setup and the macOS `.pkg` download Microsandbox from GitHub. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status.
+For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows setup downloads Microsandbox from GitHub. On macOS, drag Studio from the `.dmg` to Applications and choose **Settings → Local workspaces → Install Microsandbox** for shell jobs. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status.
 
 ### 1. Start a local Runtime
 

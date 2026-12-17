@@ -2,6 +2,12 @@
 
 If a runtime is already running, [connect Studio](#connecting--using-studio). For a new local install, build the binary below and [start the example agent](quick-start.md#start-the-runtime). You can read the guides offline while you set up.
 
+## Windows portable
+
+Extract the AMD64 or ARM64 ZIP to a private writable folder and run `sandclave-studio-portable.exe` with WebView2 installed. For shell jobs, install Microsandbox under **Settings → Local workspaces**.
+
+Quit Studio and stop local workspaces before moving the folder. Keep `Data` private. It contains workspaces, settings and the WebView2 profile. Runtime connection tokens stay in memory for the current window. Reconnect after restarting Studio. To upgrade, back up `Data` and replace only the EXE from the new ZIP. The portable build never runs the setup updater.
+
 ## Local workspaces
 
 In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `hello` to `echo` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
@@ -23,7 +29,7 @@ Expect `Linux` and the start of the page. The command uses the `workspace` proje
 
 Studio includes the Alpine filesystem. The sandbox runner installs separately.
 
-- **Windows and macOS** — Windows setup and the macOS `.pkg` download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. For retries and runner upgrades, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
+- **Windows and macOS** — Windows setup downloads [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. On macOS, drag Studio from the `.dmg` into Applications. The current build uses an ad-hoc signature and is not notarized, so Gatekeeper can block the first launch of a downloaded copy. For initial macOS setup, retries and runner upgrades, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
 - **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
 
 | Desktop | Runner | Host requirements |

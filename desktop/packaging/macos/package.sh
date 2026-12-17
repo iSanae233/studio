@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the signed macOS app as a .pkg installer and a .tar.gz for in-app updates.
+# Package the signed macOS app as a .dmg and a .tar.gz for in-app updates.
 #
 # Usage: package.sh <version> <arch> <binary> <outdir>
 set -euo pipefail
@@ -29,7 +29,7 @@ BUNDLE_VER="${PLAIN_VER%%[-+]*}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-STAGE="$WORK/pkg-root"
+STAGE="$WORK/dmg-root"
 APP="$STAGE/Sandclave Studio.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -107,12 +107,9 @@ mkdir -p "$OUTDIR"
 TAR_NAME="sandclave-studio-darwin-${ARCH}.tar.gz"
 tar -C "$STAGE" -czf "$OUTDIR/$TAR_NAME" "Sandclave Studio.app"
 
-# The installer runs the Microsandbox setup for the desktop user.
-PKG_NAME="sandclave-studio-${VERSION}-darwin-${ARCH}.pkg"
-mkdir -p "$WORK/scripts"
-install -m 0755 "$SCRIPT_DIR/postinstall" "$WORK/scripts/postinstall"
-pkgbuild --root "$STAGE" --install-location /Applications \
-  --identifier dev.sandclave.studio.pkg --version "$BUNDLE_VER" \
-  --scripts "$WORK/scripts" "$OUTDIR/$PKG_NAME"
+DMG="$OUTDIR/sandclave-studio-${VERSION}-darwin-${ARCH}.dmg"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname "Sandclave Studio" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+hdiutil verify "$DMG"
 
-echo "packaged $OUTDIR/$PKG_NAME and $OUTDIR/$TAR_NAME"
+echo "packaged $DMG and $OUTDIR/$TAR_NAME"

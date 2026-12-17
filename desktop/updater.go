@@ -140,6 +140,10 @@ func (u *updater) baseStatus() updateStatus {
 }
 
 func (u *updater) canUpdateTarget() (bool, string) {
+	// Windows self-update launches the installer, which would leave portable mode.
+	if distribution == "portable" {
+		return false, "portable"
+	}
 	if !supportedUpdateTarget(u.goos, u.goarch) {
 		return false, "unsupported_platform"
 	}
@@ -953,7 +957,11 @@ func assetNameFor(goos, goarch, tag string) string {
 		if !installerTag.MatchString(tag) || !isSemver(tag) {
 			return ""
 		}
-		return "sandclave-studio-" + tag + "-windows-" + goarch + "-setup.exe"
+		suffix := "-setup.exe"
+		if distribution == "portable" {
+			suffix = "-portable.zip"
+		}
+		return "sandclave-studio-" + tag + "-windows-" + goarch + suffix
 	}
 	return "sandclave-studio-" + goos + "-" + goarch + ".tar.gz"
 }

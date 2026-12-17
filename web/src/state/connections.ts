@@ -9,7 +9,7 @@
 //   - "Remember" off: sessionStorage only, so a reload keeps you signed in but
 //     closing the tab forgets it.
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { normalizeURL, transportOf } from '@/api/client'
 import { deleteDesktopSecret, getDesktopSecret, getSecretsStatus, setDesktopSecret } from '@/lib/desktop'
 
@@ -38,6 +38,11 @@ interface ConnectionsState {
 
 const SESSION_KEY = 'sandclave-studio:session-tokens'
 const keychainTokens = new Map<string, string>()
+const portableTokens = new Map<string, string>()
+
+export function isPortableConnection(): boolean {
+  return typeof document !== 'undefined' && Boolean(document.querySelector('meta[name="studio-portable"]'))
+}
 let keychainReady = false
 
 export function isKeychainEnabled(): boolean {
@@ -58,6 +63,11 @@ function sessionTokens(): Record<string, string> {
 }
 
 function setSessionToken(name: string, token: string) {
+  if (isPortableConnection()) {
+    if (token) portableTokens.set(name, token)
+    else portableTokens.delete(name)
+    return
+  }
   try {
     const all = sessionTokens()
     if (token) all[name] = token
@@ -71,6 +81,7 @@ function setSessionToken(name: string, token: string) {
 /** The token to use for a profile: the remembered one (localStorage or OS keychain), else this tab's. */
 export function tokenFor(p: Profile | undefined): string {
   if (!p) return ''
+  if (isPortableConnection()) return portableTokens.get(p.name) ?? ''
   return p.token || keychainTokens.get(p.name) || sessionTokens()[p.name] || ''
 }
 
@@ -79,6 +90,18 @@ export function tokenFor(p: Profile | undefined): string {
  * into memory, and migrates any legacy plaintext tokens out of localStorage.
  */
 export async function hydrateDesktopTokens(): Promise<void> {
+  if (isPortableConnection()) {
+    keychainReady = false
+    useConnections.setState((s) => ({
+      profiles: s.profiles.map((p) => ({ ...p, token: undefined, tokenInKeychain: undefined, forgetToken: true })),
+    }))
+    try {
+      sessionStorage.removeItem(SESSION_KEY)
+    } catch {
+      // Portable token lookup never reads browser storage.
+    }
+    return
+  }
   const status = await getSecretsStatus()
   if (!status.available) {
     keychainReady = false
@@ -159,6 +182,7 @@ export const useConnections = create<ConnectionsState>()(
       active: '',
       workspace: '',
       remember: (rawURL, token, remember, viaProxy) => {
+        if (isPortableConnection()) remember = false
         const url = normalizeURL(rawURL)
         const profiles = [...get().profiles]
         const i = profiles.findIndex((p) => p.url === url)
@@ -237,7 +261,7 @@ export const useConnections = create<ConnectionsState>()(
       },
       clearActive: () => set({ active: '', workspace: '' }),
     }),
-    { name: 'sandclave-studio:connections' },
+    { name: 'sandclave-studio:connections', storage: createJSONStorage(() => localStorage) },
   ),
 )
 
@@ -253,7 +277,7 @@ export function importProfiles(saved: { name?: string; url: string; token?: stri
     const url = normalizeURL(s.url)
     if (!url || profiles.some((p) => p.url === url)) continue
     const taken = s.name && !profiles.some((p) => p.name === s.name)
-    const keep = !s.forget_token && !!s.token
+    const keep = !isPortableConnection() && !s.forget_token && !!s.token
     profiles.push({ name: taken ? s.name! : uniqueName(profiles, url), url, viaProxy: true, forgetToken: !keep, token: keep ? s.token : undefined })
   }
   if (profiles.length === 0) return 0

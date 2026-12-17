@@ -31,6 +31,17 @@ type windowState struct {
 // appDataDir is where the app keeps its own files: the window state and, on
 // Windows, the webview's profile.
 func appDataDir() (string, error) {
+	if distribution == "portable" {
+		exe, err := os.Executable()
+		if err != nil {
+			return "", err
+		}
+		dir := filepath.Join(filepath.Dir(exe), "Data")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+		return dir, nil
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return "", err

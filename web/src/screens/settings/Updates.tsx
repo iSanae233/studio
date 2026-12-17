@@ -42,6 +42,7 @@ export function UpdatesSection() {
     badge = <Chip>{t('settings.updateNotChecked')}</Chip>
   }
 
+  const portable = status?.managed_reason === 'portable'
   const blockedReason = !status?.can_self_update
     ? status?.managed_reason === 'readonly'
       ? t('settings.updateReasonReadonly', { platform: status.platform })
@@ -94,24 +95,30 @@ export function UpdatesSection() {
 
         <div className="flex flex-col gap-1.5">
           <Checkbox checked={autoCheck} onChange={setAutoCheck} label={t('settings.updateAutoCheck')} />
-          <Checkbox
-            checked={autoInstall}
-            onChange={(v) => {
-              if (!v) {
-                setAutoInstall(false)
-                return
-              }
-              void confirm({
-                title: t('settings.updateAutoInstall'),
-                message: t('settings.updateAutoInstallHint'),
-                confirmLabel: t('common.confirm'),
-              }).then((ok) => {
-                if (ok) setAutoInstall(true)
-              })
-            }}
-            label={t('settings.updateAutoInstall')}
-          />
-          <p className="pl-6 text-xs text-faint">{t('settings.updateAutoInstallHint')}</p>
+          {portable ? (
+            <p className="text-xs text-faint">{t('settings.updatePortableHint')}</p>
+          ) : (
+            <>
+              <Checkbox
+                checked={autoInstall}
+                onChange={(v) => {
+                  if (!v) {
+                    setAutoInstall(false)
+                    return
+                  }
+                  void confirm({
+                    title: t('settings.updateAutoInstall'),
+                    message: t('settings.updateAutoInstallHint'),
+                    confirmLabel: t('common.confirm'),
+                  }).then((ok) => {
+                    if (ok) setAutoInstall(true)
+                  })
+                }}
+                label={t('settings.updateAutoInstall')}
+              />
+              <p className="pl-6 text-xs text-faint">{t('settings.updateAutoInstallHint')}</p>
+            </>
+          )}
         </div>
 
         {status?.update_available && status.release_notes && (

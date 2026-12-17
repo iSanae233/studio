@@ -407,3 +407,41 @@ func TestWindowsInstallerFailures(t *testing.T) {
 		t.Fatal("stale installer", err)
 	}
 }
+
+func TestPortableUpdateUsesZIP(t *testing.T) {
+	previous := distribution
+	distribution = "portable"
+	t.Cleanup(func() { distribution = previous })
+	for _, fallback := range []bool{false, true} {
+		const tag = "v0.4.0"
+		const name = "sandclave-studio-v0.4.0-windows-arm64-portable.zip"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/repos/sandclave/studio/releases/latest":
+				if fallback {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(githubRelease{TagName: tag, Assets: []githubReleaseAsset{
+					{Name: name, BrowserDownloadURL: "https://example.com/" + name},
+				}})
+			case "/sandclave/studio/releases/latest":
+				http.Redirect(w, r, "/sandclave/studio/releases/tag/"+tag, http.StatusFound)
+			case "/sandclave/studio/releases/download/" + tag + "/" + name:
+				w.WriteHeader(http.StatusOK)
+			case "/sandclave/studio/releases/download/" + tag + "/SHA256SUMS.txt":
+				_, _ = w.Write([]byte(strings.Repeat("a", 64) + "  " + name + "\n"))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		u := &updater{repo: defaultUpdateRepo, apiBase: srv.URL, webBase: srv.URL,
+			currentVersion: "v0.3.0", goos: "windows", goarch: "arm64",
+			httpClient: srv.Client(), downloadClient: srv.Client()}
+		st, err := u.check(t.Context())
+		srv.Close()
+		if err != nil || !st.UpdateAvailable || st.CanSelfUpdate || st.AssetName != name {
+			t.Fatalf("fallback=%t: %+v, %v", fallback, st, err)
+		}
+	}
+}

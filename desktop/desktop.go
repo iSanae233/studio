@@ -415,6 +415,9 @@ func fyneConfigPath() (string, error) {
 // before profiles existed (a bare url and token) read as one profile.
 func readFyneConfig() map[string]any {
 	empty := map[string]any{"found": false, "profiles": []fyneProfile{}}
+	if distribution == "portable" {
+		return empty
+	}
 	path, err := fyneConfigPath()
 	if err != nil {
 		return empty

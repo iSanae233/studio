@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -315,5 +316,48 @@ func TestDesktopSecretsBridge(t *testing.T) {
 	}
 	if rec := call(t, p, "POST", "/__af/__desktop/secrets/delete", "", `{"account":"prod"}`, nil); rec.Code != 503 {
 		t.Fatalf("unavailable secrets/delete code = %d, want 503", rec.Code)
+	}
+}
+
+func TestPortableDesktop(t *testing.T) {
+	previous := distribution
+	distribution = "portable"
+	t.Cleanup(func() { distribution = previous })
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := appDataDir()
+	want := filepath.Join(filepath.Dir(exe), "Data")
+	if err != nil || dir != want {
+		t.Fatalf("portable data directory: %q, %v", dir, err)
+	}
+	if status := newUpdater("v1.0.0").status(); status.CanSelfUpdate || status.ManagedReason != "portable" {
+		t.Fatalf("portable build must not launch setup: %+v", status)
+	}
+}
+
+func TestPortableDataPathWindows(t *testing.T) {
+	if goruntime.GOOS != "windows" {
+		t.Skip("Win32 path handling")
+	}
+	root := t.TempDir()
+	for len(root) <= 260 {
+		root = filepath.Join(root, "nested-portable-profile")
+	}
+	original := filepath.Join(root, "original")
+	copyDir := filepath.Join(root, "copy")
+	for _, dir := range []string{original, copyDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := portableDataPath(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := portableDataPath(copyDir)
+	if err != nil || strings.EqualFold(a, b) {
+		t.Fatalf("portable copies must resolve separately: %q and %q (%v)", a, b, err)
 	}
 }
