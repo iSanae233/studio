@@ -268,7 +268,13 @@ export function ConfigTab({
               <Field
                 hint={studioShell && (!form.shell || form.shell === 'studio') ? (
                   <span role="status">
-                    {studioShell.message} {studioShell.state !== 'unavailable' && t('workspace.shellGrant')}
+                    {studioShell.message}{' '}
+                    {onNavigate && (studioShell.state === 'unavailable' || studioShell.state === 'offline') && (
+                      <button type="button" className="text-accent underline hover:no-underline" onClick={() => goTo('/logs')}>
+                        {t('workspace.viewLogs')}
+                      </button>
+                    )}{' '}
+                    {studioShell.state !== 'unavailable' && t('workspace.shellGrant')}
                   </span>
                 ) : undefined}
                 label={

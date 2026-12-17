@@ -74,6 +74,58 @@ describe('client', () => {
     expect(err.message).toContain('runtime.admin.cors_origins')
   })
 
+  it('opens Windows Logs while idle, then decodes split UTF-8 without replaying history', async () => {
+    const bytes = new TextEncoder().encode('data: 日志\n\ndata: live\n\n')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { headers: { 'X-Studio-Stream': 'private-handle' } }))
+      .mockResolvedValueOnce(new Response(null)) // idle pull
+      .mockResolvedValueOnce(new Response(bytes.slice(0, 7)))
+      .mockResolvedValueOnce(new Response(bytes.slice(7)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const c = new Client({ url: 'studio://personal', token: '', viaProxy: true })
+    const events: string[] = []
+    await c.logs(line => events.push(line), undefined, () => {
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      events.push('open')
+    })
+    expect(events).toEqual(['open', '日志', 'live'])
+    for (const [url, init] of fetchMock.mock.calls.slice(1)) {
+      expect(url).toBe('/__af/__desktop/stream')
+      expect(init.headers).toEqual({ 'X-Studio-Stream': 'private-handle' })
+    }
+  })
+
+  it('closes a Windows log subscription when navigation aborts the pending read', async () => {
+    const ctl = new AbortController()
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { headers: { 'X-Studio-Stream': 'logs' } }))
+      .mockImplementationOnce(async (_url, { signal }) => {
+        ctl.abort()
+        signal.throwIfAborted()
+      })
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const c = new Client({ url: 'http://x', token: 'secret', viaProxy: true })
+    await expect(c.logs(vi.fn(), ctl.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    const [url, init] = fetchMock.mock.calls[2]
+    expect(url).toBe('/__af/__desktop/stream')
+    expect(init.method).toBe('DELETE')
+    expect(init.headers).toEqual({ 'X-Studio-Stream': 'logs' })
+    expect(init.signal).toBeUndefined()
+  })
+
+  it('ignores desktop handles from a direct runtime', async () => {
+    const res = sse(['data: direct\n\n'])
+    res.headers.set('X-Studio-Stream', 'untrusted')
+    const fetchMock = vi.fn().mockResolvedValueOnce(res)
+    vi.stubGlobal('fetch', fetchMock)
+    const line = vi.fn()
+    await new Client({ url: 'http://x', token: 't', viaProxy: false }).logs(line)
+    expect(line).toHaveBeenCalledWith('direct')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('reads a playground turn as trace, reply and done events', async () => {
     const stream = [
       ': keepalive\n\n',

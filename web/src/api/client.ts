@@ -331,6 +331,12 @@ export class Client {
     return r.events ?? []
   }
 
+  private readStream(res: Response, signal: AbortSignal | undefined, onEvent: (event: string, data: string) => void) {
+    // Only our local proxy can issue handles. Never follow one from a direct runtime.
+    const handle = this.viaProxy && res.headers.get('X-Studio-Stream')
+    return readSSE(handle ? desktopChunks(handle, signal) : res, onEvent)
+  }
+
   /** Streams live trace events across one or more agents via SSE. */
   async streamTrace(
     opts: { agents?: string[]; recent?: number },
@@ -342,7 +348,7 @@ export class Client {
       recent: opts.recent && opts.recent > 0 ? String(opts.recent) : undefined,
     })
     const res = await this.raw('GET', `/admin/api/studio/trace/stream${qs}`, undefined, signal, 'text/event-stream')
-    await readSSE(res, (_event, data) => {
+    await this.readStream(res, signal, (_event, data) => {
       let ev: T.TraceEvent
       try {
         ev = JSON.parse(data) as T.TraceEvent
@@ -376,7 +382,7 @@ export class Client {
    */
   async chat(req: T.ChatRequest, onEvent: (ev: T.ChatEvent) => void, signal?: AbortSignal): Promise<void> {
     const res = await this.raw('POST', '/admin/api/studio/chat', req, signal, 'text/event-stream')
-    await readSSE(res, (event, data) => {
+    await this.readStream(res, signal, (event, data) => {
       let ev: T.ChatEvent
       try {
         ev = JSON.parse(data) as T.ChatEvent
@@ -667,7 +673,7 @@ export class Client {
   async logs(onLine: (line: string) => void, signal?: AbortSignal, onOpen?: () => void): Promise<void> {
     const res = await this.raw('GET', '/admin/api/logs', undefined, signal, 'text/event-stream')
     onOpen?.()
-    await readSSE(res, (_event, data) => onLine(data))
+    await this.readStream(res, signal, (_event, data) => onLine(data))
   }
 
   // ---- raw config -----------------------------------------------------------
@@ -892,14 +898,50 @@ export class Client {
   }
 }
 
+// Wails on Windows delivers only completed responses. Each pull reads the
+// next bytes of the same upstream request, including across UTF-8 boundaries.
+async function* desktopChunks(handle: string, signal?: AbortSignal): AsyncGenerator<Uint8Array> {
+  const url = PROXY_PREFIX + '/__desktop/stream'
+  const init: RequestInit = { headers: { 'X-Studio-Stream': handle }, credentials: 'omit', cache: 'no-store' }
+  let ended = false
+  try {
+    for (;;) {
+      const part = await fetch(url, { ...init, signal })
+      if (part.status === 204) {
+        ended = true
+        return
+      }
+      if (!part.ok) throw await errorFromResponse(part)
+      const bytes = new Uint8Array(await part.arrayBuffer())
+      if (bytes.length) yield bytes
+    }
+  } finally {
+    // The original signal may already be aborted when the screen unmounts.
+    if (!ended) void fetch(url, { ...init, method: 'DELETE' }).catch(() => {})
+  }
+}
+
+async function* responseChunks(res: Response): AsyncGenerator<Uint8Array> {
+  if (!res.body) return
+  const reader = res.body.getReader()
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return
+      yield value
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 /**
  * Reads a text/event-stream body and calls onEvent(event, data) per event.
  * EventSource cannot send an Authorization header, so streams are read from
  * fetch directly. Comment lines (keepalives) are skipped.
  */
-export async function readSSE(res: Response, onEvent: (event: string, data: string) => void): Promise<void> {
-  if (!res.body) return
-  const reader = res.body.getReader()
+export async function readSSE(source: Response | AsyncIterable<Uint8Array>, onEvent: (event: string, data: string) => void): Promise<void> {
+  const chunks = source instanceof Response ? responseChunks(source) : source
   const decoder = new TextDecoder()
   let buf = ''
   let event = ''
@@ -916,22 +958,16 @@ export async function readSSE(res: Response, onEvent: (event: string, data: stri
     else if (line.startsWith('event:')) event = line.slice(6).trim()
     else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
   }
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buf += decoder.decode(value, { stream: true })
-      let nl: number
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        feed(buf.slice(0, nl))
-        buf = buf.slice(nl + 1)
-      }
+  for await (const value of chunks) {
+    buf += decoder.decode(value, { stream: true })
+    let nl: number
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      feed(buf.slice(0, nl))
+      buf = buf.slice(nl + 1)
     }
-    if (buf !== '') feed(buf)
-    dispatch()
-  } finally {
-    reader.releaseLock()
   }
+  if (buf !== '') feed(buf)
+  dispatch()
 }
 
 /**

@@ -176,6 +176,9 @@ func main() {
 			return false
 		},
 		OnShutdown: func(context.Context) {
+			if proxy.streams != nil {
+				proxy.streams.shutdown()
+			}
 			locals.shutdown()
 			proxy.tcp.CloseIdleConnections()
 		},

@@ -13,7 +13,10 @@ directory manages the native window, the private proxy and optional local runtim
   (`../web/server/proxy.mjs`) in Go, served from Wails' asset handler. The app
   reaches a runtime over HTTP, a Unix socket or a Windows named pipe with no
   CORS setup; the web app finds the proxy through `/__af/__ping`, as it does
-  under the Vite dev server.
+  under the Vite dev server. On Windows, Wails buffers responses until they
+  finish. For Logs, live traces and Playground, [streams.go](streams.go) keeps
+  one authenticated stream open and returns bounded chunks to the webview.
+  Leaving the screen closes the stream. Abandoned handles expire after a minute.
 - **System locale (`locale.go`).** Reads the OS display language at launch
   (`locale_{darwin,linux,windows,other}.go`) and injects `<meta
   name="studio-system-locale">` into `index.html` via Wails asset middleware so
@@ -74,6 +77,8 @@ From this directory, set `SANDCLAVE_DIR` to the Runtime checkout if it is outsid
 Bundled builds need `curl` and, for Windows or macOS targets, `tar`. [bundle-sandbox.mjs](../web/scripts/bundle-sandbox.mjs) verifies the Alpine root filesystem and caches inputs under `~/.cache/sandclave-studio`. No registry pull is needed when launching the sandbox.
 
 Windows setup and the macOS `.pkg` invoke `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. For unattended macOS installs, retries and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
+
+When a local shell fails, check **Settings → Local workspaces** and **Logs**. A successful `msb run` in a terminal checks the host. Studio also imports its own Alpine image into a private `MSB_HOME`, mounts the workspace and tools, applies limits and network rules, and checks the guest's reply. On Windows the launcher explicitly selects the verified `msb.exe` and `libkrunfw.dll` together. The runtime reports the result in `/admin/api/state` as `studio_shell` with an optional `studio_shell_issue` code. Look for `Studio shell unavailable` and `Studio offline sandbox check failed` in Logs for the stage and any exit or system error codes. Restart the workspace to rerun the check after a repair.
 
 The Linux `.deb` depends on `runsc`. Use APT with a repository providing [gVisor](https://gvisor.dev/docs/user_guide/install/). The portable tarball also uses `/usr/bin/runsc`. Studio leaves APT sources and system packages under administrator control.
 

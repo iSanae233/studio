@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -172,6 +173,7 @@ function loop(): void {
 	}
 	change("open", "personal")
 	waitShell("unavailable")
+	checkShellFailureLog(t, proxy)
 	chat = call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"offline","text":"still here"}`)
 	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: still here") {
 		t.Fatalf("missing sandbox broke echo, status %d", chat.Code)
@@ -197,4 +199,34 @@ function loop(): void {
 	if err != nil || !strings.Contains(status.Items[0].Error, "sandclave.yaml") || status.Items[0].Running {
 		t.Fatal(status, err)
 	}
+}
+
+// Open Logs after startup has failed, using the Windows response bridge on
+// every test host. The warning must be in the replay, even for a quiet child.
+func checkShellFailureLog(t *testing.T, p *proxy) {
+	t.Helper()
+	p.streams = &streamBridge{}
+	defer p.streams.shutdown()
+	res := call(t, p, "GET", "/__af/admin/api/logs", "studio://personal", "", map[string]string{"Accept": "text/event-stream"})
+	id := res.Header().Get(streamHeader)
+	if res.Code != 200 || id == "" {
+		t.Fatalf("log handshake failed: %d", res.Code)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var replay strings.Builder
+	for ctx.Err() == nil {
+		req := httptest.NewRequestWithContext(ctx, "GET", streamPath, nil)
+		req.Header.Set(streamHeader, id)
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("log read failed: %d", rec.Code)
+		}
+		replay.Write(rec.Body.Bytes())
+		if strings.Contains(replay.String(), "Studio shell unavailable stage=") {
+			return
+		}
+	}
+	t.Fatal("startup check failed but its warning was missing from Logs")
 }
