@@ -74,8 +74,10 @@ async function exercise(browser, layout, web) {
   const save = async (label, suffix) => {
     if (migrate && label === 'Apply & save') {
       await button(label).click()
-      await page.getByText(/from .*loops[/]echo.ts to .*studio[/]loops[/]echo.ts/).waitFor()
-      label = 'Change location and save'
+      await visible('Save a copy in the Studio workspace?')
+      await visible(join('loops', 'echo.ts'))
+      await visible(join('studio', 'loops', 'echo.ts'))
+      label = 'Save and switch'
     }
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'PUT' && r.url().endsWith(suffix)),

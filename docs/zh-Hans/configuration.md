@@ -317,7 +317,9 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 **语言。** Studio 默认使用*设置 → 语言*中的**自动**模式，跟随桌面操作系统的显示语言或浏览器的语言偏好（将 `zh-CN`、`zh-SG`、`zh-Hans` 等中文区域映射为简体中文，其他回退英文）。选择**英文**或**简体中文**会立即生效且无需重启或刷新，并在本地存储（浏览器或桌面应用 webview 的本地存储）保存覆盖；切回**自动**会清除覆盖。这些指南跟着同一个开关走，尚未翻译的指南显示英文。配置键、标识符、模型和方案名、YAML、脚本，以及运行时返回的任何内容 —— 包括错误消息 —— 都按运行时的原样显示。
 
-**持久化是配置原生的。** 目录配置下，Studio 写 `profiles/<name>.yaml`（标上 `# managed by sandclave studio`）、`loops/<name>.ts` 和 `prompts/<name>.md`。单配置文件下，它替换 `agents.<name>` 键（保留注释和其他小节），并把循环/提示词写到 `studio.workspace`；定义里存的是绝对路径，所以持久化的文件不依赖下一个进程怎么启动。两种方式都是当下实时应用、下次启动时从配置加载。不是 Studio 写的方案会被拒绝，除非强制覆盖。
+**应用并保存时，文件写到哪里？** 使用目录配置时，Studio 写入 `profiles/<name>.yaml`、`loops/<name>.ts` 和 `prompts/<name>.md`。覆盖没有 `# managed by sandclave studio` 标记的配置文件前，Studio 会要求确认。
+
+使用单个 `sandclave.yaml` 时，Studio 更新 `agents.<name>`，并把循环和提示词保存在 `runtime.studio.workspace` 指定的目录中。新建的桌面工作区和 `sandclave init` 都将该选项设为 `.`，因此编辑 `echo` 会直接更新 `loops/echo.ts`。独立运行的实例若未指定该选项，默认使用配置文件旁的 `studio/` 目录。如果 Studio 提示保存副本，确认后智能体将改用新路径。指定 `agent: echo` 的测试会跟随智能体切换，直接读取旧文件的测试仍会使用旧文件。
 
 **运行它。** 客户端是自己仓库里的独立 Go 模块：
 

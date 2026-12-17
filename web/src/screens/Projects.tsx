@@ -59,7 +59,7 @@ import { TopologyView } from './projects/TopologyView'
 import { commandScenarioId, useProjectsWorkspace } from './projects/useProjectsWorkspace'
 import type { TopologyJumpTarget } from '@/lib/topology'
 import {
-  NEW_DRAFT, newAgentDraft, adoptTab, draftSnapshot, tryDraftSnapshot,
+  NEW_DRAFT, newAgentDraft, adoptTab, draftSnapshot, tryDraftSnapshot, loopSaveChange,
   agentDraftKey,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
@@ -603,17 +603,23 @@ export default function Projects() {
             if (!await confirm({ title: t('builder.overwriteTitle'), message: t('builder.overwriteMessage', { name }),
               confirmLabel: t('builder.forceSave'), danger: true })) return false
           }
-          if (intent !== 'live' && d.detail?.source_path) {
-            const files = snapshot.request.loop_files
-            const single = !files || (Object.keys(files).length === 1 && d.detail.loop_mode === 'file' &&
-              d.detail.managed_file?.split(/[\\/]/).pop() === snapshot.request.loop_entry)
-            const destination = single ? d.detail.managed_file : d.detail.managed_dir
-            if (destination && destination !== d.detail.source_path && !await confirm({
-              title: t('projects.moveSource'),
-              message: t('projects.moveHelp', { source: d.detail.source_path, destination }),
-              confirmLabel: t('projects.moveConfirm'),
-            })) return false
-          }
+          const change = intent === 'live' ? null : loopSaveChange(d.detail, snapshot.request)
+          if (change && !await confirm({
+            title: t(change.kind === 'copy' ? 'projects.moveSource' : 'projects.replaceSource'),
+            message: (
+              <div className="flex flex-col gap-3">
+                <p>{change.kind === 'copy' ? t('projects.moveHelp', { name }) :
+                  t(change.kind === 'file' ? 'projects.toFile' : 'projects.toFolder')}</p>
+                <dl>
+                  <dt className="text-xs text-muted">{t('projects.currentSource')}</dt>
+                  <dd className="break-all font-mono text-sm" title={change.source}>{change.current}</dd>
+                  <dt className="mt-2 text-xs text-muted">{t('projects.savedSource')}</dt>
+                  <dd className="break-all font-mono text-sm" title={change.destination}>{change.next}</dd>
+                </dl>
+              </div>
+            ),
+            confirmLabel: t(change.kind === 'copy' ? 'projects.moveConfirm' : 'projects.replaceConfirm'),
+          })) return false
           const grants = effectiveCapabilities(snapshot.capabilities, catalog)
           const files = snapshot.request.loop_files
           const entry = snapshot.request.loop_entry ?? 'loop.ts'
