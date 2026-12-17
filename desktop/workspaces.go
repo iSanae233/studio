@@ -81,7 +81,7 @@ func (p *localProcess) exitError() error {
 // Lifecycle transitions are serialized. Wait closes done before taking mu, so
 // an exit can always unblock a readiness or drain wait, even during shutdown.
 type workspaces struct {
-	installMu                  sync.Mutex
+	msbArchive                 string
 	msbReady                   bool
 	mu                         sync.Mutex
 	base, revision, executable string
@@ -94,7 +94,8 @@ type workspaces struct {
 func newWorkspaces(base string) *workspaces {
 	rev, _ := runtimeBundle.ReadFile("bundle/revision")
 	_, err := os.Stat(filepath.Join(base, "keep-running"))
-	return &workspaces{base: base, revision: string(rev), background: err == nil,
+	exe, _ := os.Executable()
+	return &workspaces{base: base, msbArchive: msbArchivePath(exe), revision: string(rev), background: err == nil,
 		running: make(map[string]*localProcess), failures: make(map[string]string)}
 }
 
@@ -131,39 +132,15 @@ func (m *workspaces) unpack() error {
 	if err := os.Chmod(exe, 0700); err != nil {
 		return err
 	}
-	// The image is embedded. A missing host runner must leave the rest
-	// of the workspace usable, including the desktop repair action.
+	// Keep the workspace usable even if its sandbox bundle is damaged.
 	sandbox := filepath.Join(dir, "bundle", "sandbox")
 	if err := os.CopyFS(dir, sandboxBundle); err != nil {
 		os.RemoveAll(sandbox)
 	} else if desktopMSB != nil {
-		m.msbReady = desktopMSB.materialize(m.base, sandbox) == nil
+		m.msbReady = desktopMSB.materialize(m.msbArchive, sandbox) == nil
 	}
 	m.executable = exe
 	m.unpackDir = dir
-	return nil
-}
-
-func (m *workspaces) installMicrosandbox(ctx context.Context) error {
-	if desktopMSB == nil || m.revision == "" {
-		return errors.New("Microsandbox installation is unavailable on this platform")
-	}
-	if !m.installMu.TryLock() {
-		return errors.New("Microsandbox installation is already running")
-	}
-	defer m.installMu.Unlock()
-	// Never hold the process lifecycle lock during a network download.
-	if err := desktopMSB.install(ctx, m.base); err != nil {
-		return err
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !m.closed && m.executable != "" && !m.msbReady {
-		if err := desktopMSB.materialize(m.base, filepath.Join(m.unpackDir, "bundle", "sandbox")); err != nil {
-			return err
-		}
-		m.msbReady = true
-	}
 	return nil
 }
 
@@ -384,8 +361,8 @@ func (m *workspaces) status() (workspaceStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := workspaceStatus{Available: m.revision != "", Version: m.revision, Background: m.background, Items: []workspaceInfo{}}
-	if desktopMSB != nil && !m.msbReady && (m.executable != "" || !desktopMSB.present(m.base)) {
-		s.MissingMSB = msbVersion
+	if desktopMSB != nil && m.executable != "" && !m.msbReady {
+		s.MissingMSB = msbManifest.Version
 	}
 	dirs, err := os.ReadDir(m.root())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -414,12 +391,7 @@ func (m *workspaces) serve(w http.ResponseWriter, r *http.Request, action string
 			refuse(w, 400, "invalid workspace request")
 			return
 		}
-		var err error
-		if action == "/install-microsandbox" {
-			err = m.installMicrosandbox(r.Context())
-		} else {
-			err = m.change(r.Context(), strings.TrimPrefix(action, "/"), in.Name, in.Enabled)
-		}
+		err := m.change(r.Context(), strings.TrimPrefix(action, "/"), in.Name, in.Enabled)
 		if err != nil {
 			refuse(w, 400, err.Error())
 			return

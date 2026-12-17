@@ -666,6 +666,7 @@ environments:
 | `tenant_memory` · `max_task_memory` | — | 远程/沙箱执行的按租户及单任务内存上限 |
 | `daily_bandwidth` · `daily_cpu_time_ms` · `daily_memory_mb_min` | — | 每个租户的每日出站带宽、vCPU-ms 与内存 MB-min 预算 |
 | `intercept_apt` | true | 在沙箱内挂载只读 `apt`/`apt-get`/`dpkg` 垫片，快速失败并提示改用 `shell.packages` |
+| `nix.enabled` | 启动时自动检测 | 省略时，若求值器通过 `--version` 检查且普通 Nix 的存储目录存在，则自动启用。Windows 和运行 macOS 26 或更高版本的 Apple 芯片 Mac 上的 Studio 自带 Nova-Nix，无需宿主机的 Nix 存储目录。设为 `false` 可禁用，设为 `true` 可显式启用。远程工作节点使用独立的 `-nix` 开关。 |
 | `nix.*` | — | 声明式 Nix/nova-nix 包解析（`enabled`、`backend: auto \| nix \| nova-nix`、`nix_bin`、`guest_system`、`nixpkgs_ref`、`nixpkgs_url`、`nixpkgs_sha256`、`nixpkgs_dir`、`substituters`、`trusted_public_keys`、`allow_source_build`、`allow_packages`、`deny_packages`、`max_packages`、`max_profiles`、`store_dir`、`resolve_timeout`；会在内存和 `<cache_dir>/eval-cache/` 缓存单包求值结果） |
 
 **要求。** **`gvisor`** 只在 Linux 上跑（x86_64 和 ARM64，内核 5.6 或更新，需要非特权用户命名空间；在没有 `/dev/kvm` 的云主机/容器里也能用）。**`microsandbox`** 通过 `msb` CLI 在 Linux（`/dev/kvm`）、macOS（Apple Silicon Hypervisor.framework）和 Windows（WHP）上跑（进程外 —— Sandclave 仍是纯 Go `CGO_ENABLED=0`），并通过 `--net-rule` 强制执行统一 `net` ACL。配置的运行时在主机上跑不起来时，引擎仍会启动，每次 Shell 调用都以一句说明缺什么的话失败。

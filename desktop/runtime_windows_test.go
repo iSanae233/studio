@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,6 +21,14 @@ func TestWorkspaceProgramData(t *testing.T) {
 		if os.Getenv("OPENAI_API_KEY") != "" || os.Getenv("MSB_HOME") != "" {
 			t.Error("inherited a provider key or user sandbox configuration")
 		}
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := filepath.Join(filepath.Dir(exe), "bundle", "nova-nix", "bin", "nova-nix.exe")
+		if os.Getenv("SANDCLAVE_STUDIO_NOVA_NIX") != want {
+			t.Fatal("runtime did not receive the installed Nova-Nix path")
+		}
 		path, err := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
 		if err != nil || !strings.EqualFold(path, os.Getenv("ProgramData")) {
 			t.Fatalf("cannot resolve the system ProgramData directory: %v", err)
@@ -28,6 +37,7 @@ func TestWorkspaceProgramData(t *testing.T) {
 	}
 	t.Setenv("OPENAI_API_KEY", "test-only")
 	t.Setenv("MSB_HOME", "test-only")
+	t.Setenv("SANDCLAVE_STUDIO_NOVA_NIX", "untrusted.exe")
 	m := newWorkspaces(t.TempDir())
 	exe, err := os.Executable()
 	if err != nil {

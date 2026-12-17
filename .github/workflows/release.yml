@@ -238,8 +238,26 @@ jobs:
           path: release-out/*
           if-no-files-found: error
 
+  microsandbox-sources:
+    needs: [candidate, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Collect corresponding kernel, firmware and runner sources
+        run: |
+          node --input-type=module -e "import { bundleMicrosandboxSources } from './web/scripts/bundle-sandbox.mjs'; bundleMicrosandboxSources('release-out')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-artifacts
+          path: release-out/microsandbox-v0.8.5-sources.tar
+          compression-level: 0
+          if-no-files-found: error
+
   publish:
-    needs: [candidate, verify, windows, macos, linux]
+    needs: [candidate, verify, windows, macos, linux, microsandbox-sources]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -255,6 +273,7 @@ jobs:
           VER: ${{ needs.candidate.outputs.version }}
         run: |
           assets=(
+            microsandbox-v0.8.5-sources.tar
             sandclave-studio-"$VER"-windows-{amd64,arm64}-setup.exe
             sandclave-studio-"$VER"-darwin-arm64.pkg
             sandclave-studio-darwin-arm64.tar.gz

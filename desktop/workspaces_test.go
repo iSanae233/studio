@@ -35,6 +35,10 @@ func TestPairedWorkspace(t *testing.T) {
 		t.Skip("requires -tags bundled")
 	}
 	defer m.shutdown()
+	if desktopMSB != nil {
+		// go test normally puts the executable outside the staging directory.
+		m.msbArchive = filepath.Join("bundle", "microsandbox", "runtime.tar.gz")
+	}
 	proxy := newProxy()
 	proxy.desktop.workspaces = m
 	call := func(method, path, body string) *httptest.ResponseRecorder {
@@ -73,6 +77,9 @@ func TestPairedWorkspace(t *testing.T) {
 		}
 	}
 	change("create", "personal")
+	if desktopMSB != nil && !m.msbReady {
+		t.Fatal("could not unpack bundled Microsandbox")
+	}
 	dir := filepath.Join(m.root(), "personal")
 	if _, err := os.Stat(filepath.Join(dir, "data", "sandclave.db")); err != nil {
 		t.Fatal(err)
@@ -95,8 +102,9 @@ func TestPairedWorkspace(t *testing.T) {
 	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: hello") {
 		t.Fatalf("chat %d: %.400s", chat.Code, chat.Body.String())
 	}
-	// Opt in only on a virtualization-capable host with public HTTPS.
-	if os.Getenv("SANDCLAVE_TEST_SHELL") == "1" {
+	// Run package resolution separately so the baseline probe needs no Nix.
+	testNix := os.Getenv("SANDCLAVE_TEST_NIX") == "1"
+	if os.Getenv("SANDCLAVE_TEST_SHELL") == "1" || testNix {
 		waitShell("ready")
 		change("stop", "personal")
 		cfg := filepath.Join(dir, "sandclave.yaml")
@@ -112,11 +120,15 @@ func TestPairedWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		command, want := `shell.run("wget -T 10 -qO- https://example.com | head -c 256")`, "Example Domain"
+		if testNix {
+			command, want = `shell.run("hello", {packages: ["hello"]})`, "Hello, world!"
+		}
 		script := `// af-prelude-version: 2
 function loop(): void {
   while (true) {
     session.inbox();
-    const result = shell.run("wget -T 10 -qO- https://example.com | head -c 256");
+    const result = ` + command + `;
     session.send(result.stdout);
   }
 }`
@@ -126,7 +138,7 @@ function loop(): void {
 		change("open", "personal")
 		waitShell("ready")
 		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello"}`)
-		if res.Code != 200 || !strings.Contains(res.Body.String(), "Example Domain") {
+		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
 			t.Fatalf("shell chat %d: %.900s", res.Code, res.Body.String()[max(0, res.Body.Len()-900):])
 		}
 		change("stop", "personal")

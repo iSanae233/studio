@@ -10,7 +10,7 @@ package main
 //   GET  fyne-config                     the old Fyne app's saved connections
 //   POST background   {r, g, b}          window colour behind the page
 //   GET  workspaces                    local workspace status
-//   POST workspaces/{create,open,stop,background,install-microsandbox}   manage local servers
+//   POST workspaces/{create,open,stop,background}   manage local servers
 //   POST quit                          stop local servers and exit Studio
 //   POST close                           the app's own close button
 //   GET  update/status                   cached release/updater status

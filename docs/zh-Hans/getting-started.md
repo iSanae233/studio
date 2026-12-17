@@ -21,9 +21,9 @@ session.send(check.stdout || check.stderr);
 
 预期返回 `Linux` 和网页开头的内容。命令使用 `workspace` 项目，每次作业都会启动新的 Alpine 沙箱。不要把用户输入拼接到命令中。文件变更和超时处理见 [Shell 作业与文件](shell-jobs.md)。
 
-Studio 内置 Alpine 文件系统。沙箱运行器单独安装。
+Studio 内置 Alpine 文件系统。
 
-- **Windows 和 macOS** — Windows 安装程序和 macOS 的 `.pkg` 会为当前用户从 GitHub 下载 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和对应固件。若下载失败或运行器版本更新，请选择**设置 → 本地工作区 → 安装 Microsandbox**。安装后重启正在运行的工作区。
+- **Windows 和 macOS** — Studio 自带 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和匹配的固件。首次使用本地工作区时，Studio 会在本地校验并解压这两个文件。运行器随 Studio 一起更新，启动本地 Shell 无需连接 GitHub。
 - **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。
 
 | 桌面系统 | 运行器 | 主机要求 |
@@ -33,6 +33,10 @@ Studio 内置 Alpine 文件系统。沙箱运行器单独安装。
 | 搭载 Apple 芯片的 macOS | Microsandbox | 能够使用 Hypervisor.framework |
 
 在**设置 → 本地工作区**查看当前工作区的状态。启动检查在启用公网过滤的沙箱中执行固定命令，不会访问网站。默认允许公网 TCP 和 DNS，阻止访问私有地址。启动失败后，Studio 会在同一沙箱中尝试离线启动。若两次均失败，工作区的其他功能仍可使用。Studio 不会在宿主机直接执行命令。请查看日志并重启运行时以重试。自定义 Shell 方案和远程工作节点保留原有配置。
+
+运行时启动时若检测到可用的 Nix 或 Nova-Nix，会自动启用 **Shell 软件包**。Windows 安装程序自带 Nova-Nix。ARM64 设备需要 Windows 11 的 x64 仿真支持。在运行 macOS 26 或更高版本的 Apple 芯片 Mac 上，Studio 自带原生 Nova-Nix，存储目录位于工作区内。如需使用已安装的 Nix，请设置 `runtime.sandbox.nix.backend: nix`。Linux 和较早版本的 macOS 使用宿主机的 [Nix](https://nixos.org/download/)。安装后请重启工作区。无需软件包的命令仍可在没有 Nix 的情况下运行。
+
+在授予 `shell.exec` 权限的循环中，使用 `shell.run("hello", { packages: ["hello"] })` 测试。首次使用时，宿主机会下载所需的 Linux 软件包并缓存。将 `runtime.sandbox.nix.enabled` 设为 `false` 可关闭软件包解析。
 
 要部署已保存的智能体，在同一面板中选择**部署到 Sandclave Cloud**，输入可信的运行时 HTTPS 源地址和单元访问令牌。选择智能体和模型，检查源代码并在验证前移除敏感信息。验证时会将定义、循环文件和指令发送到云端单元。启用时需另行确认。目标运行时必须支持仅新建导入，已有智能体不会被覆盖。请在目标端配置依赖项和提供商密钥。历史记录、记忆、场景、项目数据和已存储的凭据会保留在本地。
 

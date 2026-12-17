@@ -85,11 +85,16 @@ Section "Sandclave Studio" SecMain
   ${EndIf}
 
   File "/oname=${EXE_NAME}" "${BINARY}"
-  DetailPrint "Installing Microsandbox from GitHub..."
-  ExecWait '"$INSTDIR\${EXE_NAME}" --install-microsandbox' $0
-  ${If} $0 != 0
-    DetailPrint "Microsandbox unavailable. Retry from Settings > Local workspaces."
-  ${EndIf}
+  ; Both targets use the verified x64 evaluator staged by bundle-runtime.
+  DetailPrint "Installing Nova-Nix for local shell packages..."
+  SetOutPath "$INSTDIR\bundle\nova-nix"
+  File /r "..\..\bundle\nova-nix\*"
+  SetOutPath "$INSTDIR"
+
+  DetailPrint "Installing bundled Microsandbox and firmware..."
+  SetOutPath "$INSTDIR\bundle\microsandbox"
+  File /r "..\..\bundle\microsandbox\*"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
@@ -122,7 +127,10 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
   RMDir "$SMPROGRAMS\${APP_NAME}"
 
-  ; Only remove the managed runner cache. Keep user workspaces and settings.
+  ; Keep workspaces, settings and any separate system Nix installation.
+  RMDir /r "$INSTDIR\bundle\nova-nix"
+  RMDir /r "$INSTDIR\bundle\microsandbox"
+  RMDir "$INSTDIR\bundle"
   RMDir /r "$APPDATA\sandclave-studio\desktop\microsandbox"
   Delete "$INSTDIR\${EXE_NAME}"
   Delete "$INSTDIR\${EXE_NAME}.old"

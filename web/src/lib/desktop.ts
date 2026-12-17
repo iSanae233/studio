@@ -335,7 +335,6 @@ export interface WorkspaceStatus {
 
 export const workspaces = {
   list: () => call<WorkspaceStatus>('workspaces'),
-  installMicrosandbox: () => call<WorkspaceStatus>('workspaces/install-microsandbox', {}),
   open: (name: string, signal?: AbortSignal) => call<WorkspaceStatus>('workspaces/open', { name }, signal),
   create: (name: string) => call<WorkspaceStatus>('workspaces/create', { name }),
   stop: (name: string) => call<WorkspaceStatus>('workspaces/stop', { name }),

@@ -16,7 +16,7 @@ Build, test and debug TypeScript agents in a browser or desktop app. **Compose**
 
 Studio starts its bundled [Sandclave Runtime](https://github.com/sandclave/sandclave) on demand. Each workspace keeps its own files and SQLite database. **Settings → Local workspaces** lets you open another workspace, find its folder, view logs, stop it or keep it running with the window closed. For an existing runtime or the browser app, follow the steps below.
 
-For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows setup and the macOS `.pkg` download Microsandbox from GitHub. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status.
+For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows and macOS builds include Microsandbox and its matching firmware for offline shell startup. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status. Studio enables local shell packages when it detects a working evaluator at startup. Windows and Apple Silicon Macs running macOS 26 or newer use bundled Nova-Nix. On Linux and earlier macOS versions, install [Nix](https://nixos.org/download/) to use packages.
 
 ### 1. Start a local Runtime
 

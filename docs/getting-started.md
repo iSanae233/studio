@@ -21,9 +21,9 @@ session.send(check.stdout || check.stderr);
 
 Expect `Linux` and the start of the page. The command uses the `workspace` project. Each job gets a fresh Alpine sandbox. Keep user input out of shell commands. See [Shell jobs and files](shell-jobs.md) for file changes and timeouts.
 
-Studio includes the Alpine filesystem. The sandbox runner installs separately.
+Studio includes the Alpine filesystem.
 
-- **Windows and macOS** — Windows setup and the macOS `.pkg` download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. For retries and runner upgrades, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
+- **Windows and macOS** — Studio includes [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware. Studio verifies and unpacks both locally on first workspace use. Updating Studio updates the runner. No GitHub connection is needed to start a local shell.
 - **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
 
 | Desktop | Runner | Host requirements |
@@ -33,6 +33,10 @@ Studio includes the Alpine filesystem. The sandbox runner installs separately.
 | macOS on Apple silicon | Microsandbox | Access to Hypervisor.framework |
 
 **Settings → Local workspaces** shows the active workspace’s status. The startup check runs a fixed command with filtered public networking and makes no web request. The default policy allows public TCP and DNS and blocks private destinations. If setup fails, Studio tests the same sandbox offline. If both attempts fail, the workspace remains usable without a shell. Studio never runs the command directly on the host. Check Logs, then restart the runtime to retry. Custom shell profiles and remote workers keep their own settings.
+
+**Shell packages** turn on automatically when the runtime detects a working Nix or Nova-Nix installation at startup. Windows setup includes Nova-Nix. ARM64 devices need Windows 11 x64 emulation. On Apple Silicon with macOS 26 or newer, Studio includes native Nova-Nix and keeps its store inside the workspace. To use your own Nix instead, set `runtime.sandbox.nix.backend: nix`. On Linux and earlier macOS versions, install [Nix](https://nixos.org/download/) on the host and restart the workspace. Commands that request no packages can run without Nix.
+
+Try `shell.run("hello", { packages: ["hello"] })` in a loop with `shell.exec`. The host downloads and caches the Linux packages on first use. Set `runtime.sandbox.nix.enabled` to `false` to disable package resolution.
 
 To deploy a saved agent, choose **Deploy to Sandclave Cloud** in the same panel. Enter your trusted HTTPS runtime origin and a cell access token. Select a saved agent and model, inspect the source and remove any embedded secrets before validating. Validation sends the definition, loop files and instructions to the cell. Confirm activation separately. This requires a cell runtime supporting create-only import. Existing agents cannot be replaced. Configure dependencies and provider keys at the destination. History, memory, scenarios, project data and stored credentials stay local.
 
