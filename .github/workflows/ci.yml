@@ -7,7 +7,17 @@ on:
         description: Compatible sandclave/sandclave commit or tag
         required: true
         type: string
+  workflow_call:
+    inputs:
+      runtime_ref:
+        required: true
+        type: string
+      test_gvisor:
+        required: true
+        type: boolean
   push:
+    branches: ["**"]
+    tags-ignore: ["v*"] # release.yml calls this workflow for release tags
   pull_request:
 
 permissions:
@@ -36,9 +46,9 @@ jobs:
         run: npm run build
 
   paired:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    if: inputs.runtime_ref != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,11 +65,22 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: runtime/go.mod
+      - name: Test the selected runtime
+        working-directory: runtime
+        run: CGO_ENABLED=0 go test -count=1 ./...
       - run: make install
       - run: cd web && npx playwright install --with-deps chromium
       - run: make test-runtime SANDCLAVE_DIR=runtime
+      - name: Browser workflows on fresh mock servers
+        working-directory: web
+        run: npx playwright test --retries=0
+      - run: node web/scripts/desktop-assets.mjs sync
       - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - run: make -C desktop test-bundled SANDCLAVE_DIR="$GITHUB_WORKSPACE/runtime"
+      - name: Verify gVisor limits on the exact runtime being bundled
+        if: inputs.test_gvisor
+        working-directory: runtime
+        run: bash .github/test-gvisor.sh --install-runsc
 
   desktop:
     name: desktop (${{ matrix.os }})

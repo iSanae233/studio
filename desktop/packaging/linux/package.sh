@@ -19,6 +19,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 DEB_VER="${VERSION#v}"
+# Debian sorts 1.0.0~rc.1 before 1.0.0 so stable upgrades a preview.
+DEB_VER="${DEB_VER/-/\~}"
 case "$DEB_VER" in
   [0-9]*) ;;
   *) DEB_VER="0.1.0~${DEB_VER}" ;;

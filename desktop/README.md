@@ -90,7 +90,14 @@ The build uses plain Go and the `bundled` tag. An unpaired Go development build 
 
 Windows releases publish only the AMD64 and ARM64 setup EXEs. The standalone executables from `make windows` are local build inputs. Users on older versions that look for standalone EXEs need to run the matching installer once.
 
-For tag releases, set the repository variable `SANDCLAVE_RUNTIME_REF` to the full 40-character commit SHA of a compatible published runtime. Manual releases accept `runtime_ref` as an override. CI refuses an unpinned release.
+### Rehearse a release
+
+1. Push the compatible Runtime commit first. Set `SANDCLAVE_RUNTIME_REF` to its full 40-character SHA. The commit must include the Runtime release check at `.github/test-gvisor.sh`.
+2. Run the [release workflow](../.github/workflows/release.yml) manually with a version such as `v0.1.0-rc.1`. A manual run can override the pin with `runtime_ref`. The same SHA is tested and bundled on every platform.
+3. Check the CI results, including the Runtime suite, gVisor limits, browser tests and paired workspace workflows. Download the eight packages and `SHA256SUMS.txt` from the run. A manual run never publishes.
+4. Confirm the repository pin matches the rehearsed SHA before pushing a tag. A tag like `v0.1.0-rc.1` publishes a prerelease and leaves the latest stable release in place. A tag like `v0.1.0` publishes a stable release. Debian uses `0.1.0~rc.1` so the stable package upgrades the preview.
+
+### Build and runtime requirements
 
 | OS | To build (requires Go 1.27.3+ & Node.js 22+) | To run |
 |---|---|---|
