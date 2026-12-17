@@ -24,11 +24,11 @@ Expect `Linux` and the start of the page. The command uses the `workspace` proje
 Studio includes the Alpine filesystem.
 
 - **Windows and macOS** — Studio includes [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware. Studio verifies and unpacks both locally on first workspace use. Updating Studio updates the runner. No GitHub connection is needed to start a local shell.
-- **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
+- **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`. Once it is installed, run Studio as your normal user. Studio creates the virtual network interface inside gVisor and routes traffic through the runtime’s network filter. This needs no sudo or host `/dev/net/tun` access.
 
 | Desktop | Runner | Host requirements |
 | --- | --- | --- |
-| Linux x86-64 or ARM64 | gVisor | User namespaces for rootless execution, delegated cgroup v2 or a systemd scope for limits, and access to `/dev/net/tun` for networking |
+| Linux x86-64 or ARM64 | gVisor | Permission for `runsc` to create user namespaces and a delegated cgroup v2 or systemd scope for limits |
 | Windows x86-64 or ARM64 | Microsandbox | Hardware virtualization and Windows Hypervisor Platform enabled |
 | macOS on Apple silicon | Microsandbox | Access to Hypervisor.framework |
 

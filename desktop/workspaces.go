@@ -136,6 +136,9 @@ func (m *workspaces) unpack() error {
 	sandbox := filepath.Join(dir, "bundle", "sandbox")
 	if err := os.CopyFS(dir, sandboxBundle); err != nil {
 		os.RemoveAll(sandbox)
+	} else if runtime.GOOS == "linux" {
+		// Embedded files lose executable bits. A missing helper leaves offline jobs usable.
+		_ = os.Chmod(filepath.Join(sandbox, "studio-net"), 0500)
 	} else if desktopMSB != nil {
 		m.msbReady = desktopMSB.materialize(m.msbArchive, sandbox) == nil
 	}

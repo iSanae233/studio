@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -180,6 +181,15 @@ function loop(): void {
 	// executable from PATH, and keep non-shell agents usable.
 	change("stop", "second")
 	bin := filepath.Join(filepath.Dir(m.executable), "sandbox")
+	if runtime.GOOS == "linux" && os.Geteuid() != 0 && os.Getenv("SANDCLAVE_TEST_SHELL") == "1" {
+		// Missing guest networking must leave rootless offline gVisor usable.
+		if err := os.Remove(filepath.Join(bin, "studio-net")); err != nil {
+			t.Fatal(err)
+		}
+		change("open", "personal")
+		waitShell("offline")
+		change("stop", "personal")
+	}
 	if err := os.Rename(bin, bin+"-missing"); err != nil {
 		t.Fatal(err)
 	}

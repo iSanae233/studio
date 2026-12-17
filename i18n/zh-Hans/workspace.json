@@ -8,7 +8,7 @@
   "workspace.shellReady": "{provider} Shell 已就绪，可按网络策略访问公网。",
   "workspace.shellStarting": "正在检查 {provider}… 沙箱启动期间可继续工作。",
   "workspace.shellOffline": "{provider} Shell 已就绪，暂时无法联网。请查看日志并重启运行时以重试。",
-  "workspace.noGvisor": "gVisor 启动失败。请检查 /usr/bin/runsc、Linux 用户命名空间、/dev/net/tun、cgroup 或 systemd 限制和运行时日志，然后重启运行时。其他功能仍可使用。",
+  "workspace.noGvisor": "gVisor 启动失败。请检查 /usr/bin/runsc、runsc 的用户命名空间权限、cgroup 或 systemd 限制和运行时日志，然后重启运行时。其他功能仍可使用。",
   "workspace.missingMSB": "无法解压或验证内置的 Microsandbox {version}。请检查磁盘空间并重启 Studio。如果问题仍然存在，请重新安装 Studio。",
   "workspace.noMsb": "Microsandbox 启动检查失败。请查看日志，然后重启运行时以重试。",
   "workspace.msbRunner": "无法运行内置的 Microsandbox。请查看日志并重启 Studio。",

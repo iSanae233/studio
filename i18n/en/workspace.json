@@ -8,7 +8,7 @@
   "workspace.shellReady": "{provider} shell ready with filtered public networking.",
   "workspace.shellStarting": "Checking {provider}… You can keep working while the sandbox starts.",
   "workspace.shellOffline": "{provider} shell ready without networking. Check the logs and restart the runtime to retry.",
-  "workspace.noGvisor": "gVisor could not start. Check /usr/bin/runsc, Linux user namespaces, /dev/net/tun, cgroup or systemd limits and the runtime logs, then restart the runtime. Other features remain available.",
+  "workspace.noGvisor": "gVisor could not start. Check /usr/bin/runsc, user namespace permissions for runsc, cgroup or systemd limits and the runtime logs, then restart the runtime. Other features remain available.",
   "workspace.missingMSB": "Studio could not unpack or verify bundled Microsandbox {version}. Check free disk space, then restart Studio. If this persists, reinstall Studio.",
   "workspace.noMsb": "The Microsandbox startup check failed. Open Logs for details, then restart the runtime to retry.",
   "workspace.msbRunner": "Studio could not run bundled Microsandbox. Check Logs and restart Studio.",

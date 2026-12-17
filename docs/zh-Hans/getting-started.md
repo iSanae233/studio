@@ -24,11 +24,11 @@ session.send(check.stdout || check.stderr);
 Studio 内置 Alpine 文件系统。
 
 - **Windows 和 macOS** — Studio 自带 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和匹配的固件。首次使用本地工作区时，Studio 会在本地校验并解压这两个文件。运行器随 Studio 一起更新，启动本地 Shell 无需连接 GitHub。
-- **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。
+- **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。安装后请以普通用户身份运行 Studio。虚拟网卡在 gVisor 内创建，流量经过运行时的网络过滤器，无需 sudo 或访问宿主机的 `/dev/net/tun`。
 
 | 桌面系统 | 运行器 | 主机要求 |
 | --- | --- | --- |
-| Linux x86-64 或 ARM64 | gVisor | 非特权运行需要用户命名空间，资源限制需要已委派的 cgroup v2 或 systemd 作用域，联网需要访问 `/dev/net/tun` |
+| Linux x86-64 或 ARM64 | gVisor | 允许 `runsc` 创建用户命名空间，资源限制需要已委派的 cgroup v2 或 systemd 作用域 |
 | Windows x86-64 或 ARM64 | Microsandbox | 启用硬件虚拟化和 Windows 虚拟机监控程序平台 |
 | 搭载 Apple 芯片的 macOS | Microsandbox | 能够使用 Hypervisor.framework |
 
