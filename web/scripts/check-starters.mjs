@@ -130,6 +130,7 @@ function loop() {
     ['neg_no_reply', 'import { loops } from "sandclave:loops/v1";\nloops.onText(msg => { session.send(msg.text); });\n'],
     ['neg_bad_role', 'import { loops } from "sandclave:loops/v1";\nloops.turn([{ role: "unknown", content: "hi" }]);\n'],
     ['neg_bad_tool_set', 'tool.set(["files.unknown"]);\n'],
+    ['neg_unregistered_handler', 'import { loops } from "sandclave:loops/v1";\nloops.chat({ tools: [tool.builtin("files.read")] });\n'],
     ['neg_wrong_option', 'import { loops } from "sandclave:loops/v1";\nloops.chat({ maxRounds: 3 });\n'],
     ['neg_result_misuse', 'import { loops } from "sandclave:loops/v1";\nconst r = loops.turn("hi");\nconst t: string = r.text;\n'],
     ['neg_missing_import', 'loops.chat();\n'],

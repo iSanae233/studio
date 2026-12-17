@@ -41,6 +41,54 @@ Open **Projects → New agent** and search for a task or capability such as `net
 
 **File reader assistant** is Text assistant with a read-only file tool. **Workflow** uses `loops.onText` to receive text and `loops.workflow` to run the steps. The [Loop API](loops-reference.md#standard-loops-sandclaveloopsv1) describes each function.
 
+### Read a file with a built-in tool
+
+Start a **File reader assistant** draft. Its starter already registers `files.read`. Replace the whole entry file with this version to pin the workspace to `app` and allow one read per question. On a blank Text assistant, **Compose → Add tool** can also add the registration and the name to the selected call.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
+
+function loop() {
+  loops.chat({ tools: reader, maxToolCalls: 1 });
+}
+```
+
+`tool.builtin` creates a handler with fixed arguments. `tool.set` registers it once and returns `["files_read"]`. The model sees `files_read` and supplies a path. The handler adds the workspace and byte limit. The model can also answer without calling any tool.
+
+Paste this into **Mock scenario** and click **Test draft**. This test needs no file or model key.
+
+```yaml
+messages:
+  - text: What is the release name in README.md?
+llm:
+  - match: Juniper
+    text: The release is Juniper.
+  - tool_calls:
+      - id: read1
+        name: files_read
+        args: { path: README.md }
+ops:
+  files.read: '{"ok":true,"content":"Release name = Juniper","truncated":false}'
+expect: ["The release is Juniper."]
+expect_ops_exact: [tools.list, llm.chat, files.read, llm.chat]
+```
+
+Follow the four operations in **Results**.
+
+1. `tools.list` finds the visible definition for `files_read`.
+2. The first `llm.chat` requests `files_read({ path: "README.md" })` with call ID `read1`.
+3. The loop validates the request and calls `tools.run`. The built-in handler invokes `files.read`, which is what appears in the trace.
+4. The second `llm.chat` receives the result tagged `read1`. Only the file result contains `Juniper`, so the matching mock reply proves the result reached the model. The loop sends that reply once.
+
+For a live run, choose a model that supports tool calls, grant `llm.chat`, `tools` and `files`, and give the agent access to `README.md` in workspace `app`. Include `files_read` in any explicit `skills` allowlist. A mock verifies the conversation flow. Check permissions and the actual file separately.
+
+See [which loops accept tools](standard-loops.md#choose-tools-for-a-loop) and [how to select ToolSpec entries per message](composable-helpers.md#filter-tools-per-message).
+
 ### Try a change
 
 1. Choose **Reviewer** and enter `Keep the answer under 40 words.` as the review criteria.

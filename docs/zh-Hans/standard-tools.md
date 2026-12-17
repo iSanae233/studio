@@ -19,7 +19,16 @@ function loop() {
 }
 ```
 
-在 `loop()` 前的顶层注册**点号 ID**。在 `tools.run` 和技能列表中使用**下划线名称**。让模型选择工具时，把 `tools.list()` 传给 `llm.chat`，再由[循环分派返回的调用](loops-reference.md#multi-round-tool-loop)。继续之前请检查结果中的错误。
+同一个工具在不同步骤中有不同的表示方式。
+
+| 步骤 | 值 | 用法 |
+| --- | --- | --- |
+| 选择内置工具 | `"files.read"` | 带点号的目录 ID，用于 `tool.use`、`tool.set` 或 `tool.builtin` |
+| 配置处理函数 | `tool.builtin("files.read", options)` | 带处理函数的定义。在脚本顶层通过 `tool.set([definition])` 或 `tool.def(definition)` 注册。 |
+| 按名称选择 | `"files_read"` | 模型使用的名称，用于 `skills`、`tools.run` 或循环的 `tools` 数组 |
+| 按规格选择 | `tools.list()` | 当前可见的 `ToolSpec[]`。在循环内按 `spec.function.name` 筛选。 |
+
+使用[内置工具循环](built-in-loops.md#read-a-file-with-a-built-in-tool)自动处理模型调用和工具结果。[按消息选择工具](composable-helpers.md#filter-tools-per-message)时可传入名称、规格或两者的组合。直接调用 `llm.chat` 时，请传入工具规格，并自行[分派模型返回的调用](loops-reference.md#multi-round-tool-loop)。
 
 按任务选择[预设](#presets)，或按 API 类别选择[工具组](#groups)。以下示例可单独使用，请避免重复注册同名工具。
 
@@ -34,7 +43,7 @@ function loop() {
 
 选择**预设**可逐个查看工具集合。添加预设前，请取消勾选当前脚本包中已注册的工具。
 
-从**组合**面板添加工具时，请先选择目标 `loops.chat` 或 `loops.turn` 调用。可按组浏览，也可选择预设中的部分工具。预览注册语句、所选调用的工具列表和权限建议。移除某个调用中的工具会保留注册，其他轮次仍可使用它。
+从**组合**面板添加工具时，请先选择目标循环或辅助函数调用。可按组浏览，也可选择预设中的部分工具。预览注册语句、所选调用的工具列表和权限建议。移除某个调用中的工具会保留注册，其他轮次仍可使用它。
 
 若无法编辑或测试，请检查 Studio 与运行时的工具目录是否一致，并查看其他文件是否已注册该工具。若 `tools.list()` 中缺少工具，请检查能力、技能和策略。注册不会授予权限。`files_delete` 需要宿主审批。策略要求确认时，缺少审批路径的其他标准工具将被隐藏。
 

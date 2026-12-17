@@ -16,6 +16,20 @@
 
 在 Studio 中打开**项目 → 新建智能体**，或在标准草稿中选择**组合 → 行为**。[13 种预设](built-in-loops.md#choose-a-behavior)中的**工作流**将 `loops.onText` 和 [`workflow` 辅助函数](composable-helpers.md#loopsworkflow) 组合起来。运行 `./sandclave loop catalog` 可查看本机运行时提供的功能。
 
+## 为循环选择工具
+
+先试试[文件读取示例和模拟场景](built-in-loops.md#read-a-file-with-a-built-in-tool)。在文件顶层注册一次工具，再将选定的工具传给需要它们的循环或辅助函数。
+
+| 收件循环 | 单次交互 | 模型何时可以使用工具 |
+| --- | --- | --- |
+| `loops.chat` | `loops.turn` | 每次收到新问题，不带历史 |
+| `loops.assistant` | `loops.respond` | 每次带近期对话回答问题。只保存成功的用户文本和最终回复。 |
+| `loops.agent` | `loops.execute` | 仅限执行阶段。规划阶段不使用工具。 |
+
+这六个函数都接受 `tools`。工具固定时，用 `tool.set(["files.read"])` 注册并传入返回的名称列表。如果使用 `tool.use("files.read")`，需自行指定 `tools: ["files_read"]`。运行时可从 `tools.list()` 中[筛选 ToolSpec](composable-helpers.md#filter-tools-per-message) 后传入。省略 `tools` 或传入 `[]` 可跳过工具发现。
+
+`loops.onText` 和 `loops.events` 接收处理函数。请把工具选项传给处理函数内的辅助函数。工作流中需要访问文件的步骤可使用 `value => loops.turn(value, { tools: reader })`。`loops.researcher` 直接调用搜索服务，可用 `count` 设置结果数量。
+
 ## 对话
 
 ### `loops.chat`
@@ -41,10 +55,16 @@ function loop() {
 // af-prelude-version: 2
 import { loops } from "sandclave:loops/v1";
 
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
+
 function loop() {
-  loops.assistant({ history: 6 });
+  loops.assistant({ history: 6, tools: reader, maxToolCalls: 1 });
 }
 ```
+
+现在可以先问“README.md 写了什么？”，再问“用一句话总结一下”。请授予 `tools` 和 `files` 权限，允许访问 `app` 工作区，若限制了技能则加入 `files_read`。后续问题能看到之前的回答。要获取最新文件内容，需要重新读取。
 
 若不希望把 `/help` 等命令写入记忆，可[组合使用 `onText` 和 `respond`](composable-helpers.md#commands-and-conversation)。
 

@@ -129,6 +129,39 @@ function extractReturnType(sig) {
   return undefined
 }
 
+function extractInterfaceFields(afDts, objNode) {
+  const textOf = (n) => afDts.slice(n.from, n.to)
+  const fields = []
+  for (let ch = objNode.firstChild; ch; ch = ch.nextSibling) {
+    if (ch.name === 'PropertyType') {
+      const propName = ch.getChild('PropertyDefinition')
+      const typeAnn = ch.getChild('TypeAnnotation')
+      if (!propName) continue
+      const rawProp = textOf(ch)
+      const optional = rawProp.slice(propName.to - ch.from).trimStart().startsWith('?')
+      const typeText = typeAnn ? cleanWhitespace(textOf(typeAnn).replace(/^:\s*/, '').replace(/;$/, '')) : 'unknown'
+      const { doc } = parseJSDoc(afDts, ch.from)
+      fields.push({
+        name: textOf(propName),
+        type: typeText,
+        optional,
+        ...(doc ? { doc } : {}),
+      })
+    } else if (ch.name === 'MethodType') {
+      const propName = ch.getChild('PropertyDefinition')
+      if (!propName) continue
+      const { doc } = parseJSDoc(afDts, ch.from)
+      fields.push({
+        name: textOf(propName),
+        type: cleanWhitespace(textOf(ch).replace(/;$/, '')),
+        optional: false,
+        ...(doc ? { doc } : {}),
+      })
+    }
+  }
+  return fields
+}
+
 function generateApiModule() {
   const afPath = path.join(studioRoot, 'docs/ts/af.d.ts')
   const afDts = fs.readFileSync(afPath, 'utf8').replace(/\r\n?/g, '\n')
@@ -200,38 +233,6 @@ function generateApiModule() {
     }
   }
 
-  const extractInterfaceFields = (objNode) => {
-    const fields = []
-    for (let ch = objNode.firstChild; ch; ch = ch.nextSibling) {
-      if (ch.name === 'PropertyType') {
-        const propName = ch.getChild('PropertyDefinition')
-        const typeAnn = ch.getChild('TypeAnnotation')
-        if (!propName) continue
-        const rawProp = textOf(ch)
-        const optional = rawProp.slice(propName.to - ch.from).trimStart().startsWith('?')
-        const typeText = typeAnn ? cleanWhitespace(textOf(typeAnn).replace(/^:\s*/, '').replace(/;$/, '')) : 'unknown'
-        const { doc } = parseJSDoc(afDts, ch.from)
-        fields.push({
-          name: textOf(propName),
-          type: typeText,
-          optional,
-          ...(doc ? { doc } : {}),
-        })
-      } else if (ch.name === 'MethodType') {
-        const propName = ch.getChild('PropertyDefinition')
-        if (!propName) continue
-        const { doc } = parseJSDoc(afDts, ch.from)
-        fields.push({
-          name: textOf(propName),
-          type: cleanWhitespace(textOf(ch).replace(/;$/, '')),
-          optional: false,
-          ...(doc ? { doc } : {}),
-        })
-      }
-    }
-    return fields
-  }
-
   for (let ch = tree.topNode.firstChild; ch; ch = ch.nextSibling) {
     let decl = ch
     let isExport = false
@@ -248,7 +249,7 @@ function generateApiModule() {
         if (decl.name === 'InterfaceDeclaration') {
           const obj = decl.getChild('ObjectType')
           if (obj) {
-            interfaces[typeName] = extractInterfaceFields(obj)
+            interfaces[typeName] = extractInterfaceFields(afDts, obj)
           }
         }
       }
@@ -339,6 +340,18 @@ function generateStandardLoopsModule() {
   for (const method of descriptor.methods) {
     if (!members[method]) throw new Error('Missing loop declaration for ' + method)
   }
+  const loopOptions = {}
+  typescriptLanguage.parser.parse(dts).iterate({
+    enter({ node }) {
+      if (node.name !== 'InterfaceDeclaration') return
+      const id = node.getChild('TypeDefinition')
+      const name = id && dts.slice(id.from, id.to)
+      if (name !== 'LoopOptions' && name !== 'AssistantOptions') return
+      loopOptions[name] = extractInterfaceFields(dts, node.getChild('ObjectType'))
+        .map(({ name, type, doc }) => ({ name, type: type.replaceAll('import("./af").', ''), doc: doc ?? '' }))
+    },
+  })
+  if (!loopOptions.LoopOptions || !loopOptions.AssistantOptions) throw new Error('Missing loop option declarations')
   const expandedChat = chatBody
     .replace(/\n+$/, '')
     .replaceAll('/*__LOOPS_BINDING__*/.turn(msg.text/*__LOOPS_OPTS_ARG__*/)', 'handler(msg)')
@@ -357,6 +370,8 @@ export const standardLoopsSpecifier = ${JSON.stringify(descriptor.specifier)}
 export const standardLoopsDescriptor = ${JSON.stringify(descriptor, null, 2)} as const
 
 export const standardLoopMembers = ${JSON.stringify(members, null, 2)} as const
+
+export const standardLoopOptions = ${JSON.stringify(loopOptions, null, 2)} as const
 
 export const standardLoopsChatBody = ${JSON.stringify(chatBody)}
 

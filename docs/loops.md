@@ -1316,7 +1316,7 @@ function loop() {
 }
 ```
 
-- **Options (`LoopOptions`)**: `tools?: readonly string[]` (each entry requires an exact `1` match in `tools.list()`), `maxToolRounds?: number` (default `3`, bounds `1..8`), and `maxToolCalls?: number` (default `8`, bounds `1..32`). Serialized tool results are bounded to `16 KiB` UTF-8 per result and `64 KiB` cumulative per turn.
+- **Options (`LoopOptions`)**: `tools?: readonly (string | ToolSpec)[]` (each entry requires an exact `1` match in `tools.list()`), `maxToolRounds?: number` (default `3`, bounds `1..8`), and `maxToolCalls?: number` (default `8`, bounds `1..32`). Serialized tool results are bounded to `16 KiB` UTF-8 per result and `64 KiB` cumulative per turn.
 - **Return value (`TurnResult`)**: `loops.turn(input, opts?)` returns `{ ok: true, text, rounds, calls }` or `{ ok: false, reason, rounds, calls }` where `reason` is one of `"tool_unavailable"`, `"invalid_call"`, `"tool_failed"`, `"limit_reached"`, `"model_failed"`, or `"empty_response"`.
 
 Use **Compose → Add a command** to give a built-in chat a custom reply. The generated handler stays editable before Apply. Studio lets you select and configure each recognizable model turn by file and line. You can review source and configuration changes separately, then run the command scenario with **Test draft**.

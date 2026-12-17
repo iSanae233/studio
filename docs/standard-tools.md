@@ -19,7 +19,16 @@ function loop() {
 }
 ```
 
-Register the **dotted ID** at the top level before `loop()`. Pass the **underscore name** to `tools.run` and skills. For a model-driven loop, pass `tools.list()` to `llm.chat` and [dispatch the returned calls](loops-reference.md#multi-round-tool-loop). Check results for errors before continuing.
+The same tool appears in several forms. Use the form expected at each step.
+
+| Step | Value | Where it belongs |
+| --- | --- | --- |
+| Choose a built-in | `"files.read"` | Dotted catalog ID for `tool.use`, `tool.set` or `tool.builtin` |
+| Configure its handler | `tool.builtin("files.read", options)` | A definition with a handler. Register it with `tool.set([definition])` or `tool.def(definition)` at the top level. |
+| Select by name | `"files_read"` | Model name for `skills`, `tools.run` or the loop’s `tools` array |
+| Select by spec | `tools.list()` | Visible `ToolSpec[]`. Filter by `spec.function.name` inside the loop. |
+
+Use the [built-in tool loop](built-in-loops.md#read-a-file-with-a-built-in-tool) to handle model calls and results automatically. For [per-message selection](composable-helpers.md#filter-tools-per-message), pass names, specs or both. If you call `llm.chat` directly, supply tool schemas and [dispatch the returned calls](loops-reference.md#multi-round-tool-loop) yourself.
 
 Choose [a preset](#presets) for a task or [a group](#groups) for one API family. Each example below is an alternative. Avoid registering the same name twice.
 
@@ -34,7 +43,7 @@ Choose [a preset](#presets) for a task or [a group](#groups) for one API family.
 
 Choose **Presets** to inspect one collection at a time. Uncheck any tools already registered in the bundle before adding the preset.
 
-When adding tools from **Compose**, select the target `loops.chat` or `loops.turn` call first. Browse groups or choose individual members of a preset. Review the registration, the selected call’s tool list and any proposed permissions. Removing a tool from one call preserves its registration for other turns.
+When adding tools from **Compose**, select the specific loop or helper call first. Browse groups or choose individual members of a preset. Review the registration, the selected call’s tool list and any proposed permissions. Removing a tool from one call preserves its registration for other turns.
 
 If editing or tests are disabled, check for a Studio/runtime catalog mismatch or a registration elsewhere in the bundle. If a tool is missing from `tools.list()`, check capabilities, skills and policy. Registration grants no permissions. `files_delete` requires host approval. A policy requiring confirmation hides other standard tools without an approval path.
 

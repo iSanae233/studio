@@ -16,6 +16,20 @@ Each example below is a complete entry file. Pick one. A second inbox loop place
 
 In Studio, open **Projects → New agent** or **Compose → Behavior** on a standard draft. The [13 presets](built-in-loops.md#choose-a-behavior) include **Workflow**, which combines `loops.onText` with the [`workflow` helper](composable-helpers.md#loopsworkflow). Run `./sandclave loop catalog` to inspect the installed Runtime.
 
+## Choose tools for a loop
+
+Start with the [file reader walkthrough and mock scenario](built-in-loops.md#read-a-file-with-a-built-in-tool). Register tools once at the top of the file. Pass a selection to the specific loop or helper that should offer them.
+
+| Inbox loop | Single exchange | When the model sees tools |
+| --- | --- | --- |
+| `loops.chat` | `loops.turn` | Each new question, without history |
+| `loops.assistant` | `loops.respond` | Each question with recent dialogue. Only the successful text pair is saved. |
+| `loops.agent` | `loops.execute` | Execution only. Planning stays tool-free. |
+
+All six accept `tools`. For a fixed set, use `tool.set(["files.read"])` and pass the returned names. With `tool.use("files.read")`, supply `tools: ["files_read"]` yourself. To select tools at run time, pass [filtered ToolSpec entries](composable-helpers.md#filter-tools-per-message) from `tools.list()`. Omit `tools` or pass `[]` to skip discovery.
+
+`loops.onText` and `loops.events` take handlers. Put tool options on the helper inside the handler. For a workflow, use a callback such as `value => loops.turn(value, { tools: reader })` for the step that needs files. `loops.researcher` calls search directly and takes `count`.
+
 ## Conversation
 
 ### `loops.chat`
@@ -41,10 +55,16 @@ Chat, Assistant and Task agent all accept `tools`, `maxToolRounds` and `maxToolC
 // af-prelude-version: 2
 import { loops } from "sandclave:loops/v1";
 
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
+
 function loop() {
-  loops.assistant({ history: 6 });
+  loops.assistant({ history: 6, tools: reader, maxToolCalls: 1 });
 }
 ```
+
+This assistant can answer “What does README.md say?” and then “Summarize that in one sentence.” Grant `tools` and `files` for the `app` workspace, and allow `files_read` in restricted skills. The follow-up sees the previous answer. A request for fresh file contents needs another read.
 
 To keep commands like `/help` out of memory, use [`onText` with `respond`](composable-helpers.md#commands-and-conversation).
 

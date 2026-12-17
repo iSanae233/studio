@@ -760,9 +760,15 @@ function loop() {
 
 消息数组是完整上下文。请自行加入指令、所需历史和当前输入。历史工具调用与结果必须通过 ID 配对。`loops.turn` 不会执行历史调用、修改输入数组或自动读写记忆。参数无效时会抛出异常。工具轮次用尽后，仍可能再调用一次模型，此时不提供工具。
 
+`tools` 接受 `readonly (string | ToolSpec)[]`。传入规格时，循环按 `function.name` 选择工具，使用当前注册的描述和参数结构。传入规格不会注册处理函数，也不会授予权限。请先用 `tool.set` 或 `tool.def` 注册 `tool.builtin(...)`。扁平的 `{ name, parameters }` 规格用于 `llm.chat`。参见[工具的不同表示方式](standard-tools.md#start-with-one-tool)和[按消息筛选](composable-helpers.md#filter-tools-per-message)。
+
+空名称、无效的选择项和重复请求的名称会在选项校验时抛出异常。可见定义缺失或不唯一时，循环在向模型提供工具之前返回 `tool_unavailable`。当选择列表非空时，除代码中显式调用的 `tools.list()` 外，循环每轮还会查询一次工具列表。
+
+如果编辑器仍显示 `readonly string[]`，或运行时提示每一项都必须是字符串，请同步更新 Studio 和运行时。使用旧版运行时时，可将选中的规格列表转换为 `selected.map(spec => spec.function.name)` 再传入。
+
 | `LoopOptions` 字段 | 类型 | 默认值 | 范围 / 说明 |
 | --- | --- | --- | --- |
-| `tools` | `readonly string[]` | `[]` | 在 `tools.list()` 中每项须精确匹配 `1` 个工具 |
+| `tools` | 名称或 `ToolSpec`，可以混用 | `[]` | 在 `tools.list()` 中每项须精确匹配 `1` 个工具 |
 | `maxToolRounds` | `number` | `3` | `1..8` |
 | `maxToolCalls` | `number` | `8` | `1..32` |
 
@@ -770,8 +776,8 @@ function loop() {
 | --- | --- |
 | `"tool_unavailable"` | 请求的工具在 `tools.list()` 中缺失或重复 |
 | `"invalid_call"` | 模型发起了未请求的工具调用或参数格式无效 |
-| `"tool_failed"` | `tools.run` 失败或抛出异常 |
-| `"limit_reached"` | 超出 `maxToolRounds`、`maxToolCalls` 或 UTF-8 结果上限（`16 KiB`/`64 KiB`） |
+| `"tool_failed"` | `tools.run` 失败、抛出异常或结果不可用，包括单条超过 `16 KiB` 或累计超过 `64 KiB` |
+| `"limit_reached"` | 模型请求的调用超出 `maxToolRounds` 或 `maxToolCalls` |
 | `"model_failed"` | `llm.chat` 调用失败 |
 | `"empty_response"` | 模型既未返回文本也未发起工具调用 |
 

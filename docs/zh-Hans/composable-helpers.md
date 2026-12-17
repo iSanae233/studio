@@ -23,7 +23,55 @@
 
 `loops.turn(input, options?) → TurnResult` 执行一次有调用上限的模型交互。传入字符串时自动加入智能体指令。传入 `ChatMessage[]` 时，由调用方提供完整上下文，包括需要的系统消息。此函数保留原始输入，不会自动读写对话或发送回复。
 
-生成内容需要 `llm.chat`。提供工具时，将模型使用的准确名称填入 `options.tools`，并检查[注册和权限](standard-tools.md)。用 `maxToolRounds` 和 `maxToolCalls` 限制本次交互的工具调用。
+生成内容需要 `llm.chat`。提供工具时，在 `options.tools` 中传入模型工具名或 `ToolSpec`，并检查[注册和权限](standard-tools.md)。用 `maxToolRounds` 和 `maxToolCalls` 限制本次交互的工具调用。
+
+### 按消息筛选工具
+
+只有在模型应当看到**所有可见工具**（包括自定义工具和原生工具）时，才使用 `tools: tools.list()`。需要缩小范围时，在处理函数内筛选 `ToolSpec[]`。下例注册了两个文件工具，只有以 `/docs ` 开头的消息才允许模型读取文件。模型始终看不到目录列表工具。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files", { only: ["list", "read"], fixed: { workspace: "app" } });
+
+function loop() {
+  loops.onText(msg => {
+    if (!msg.text.startsWith("/docs ")) return loops.turn(msg.text);
+
+    const readers = tools.list().filter(spec => spec.function.name === "files_read");
+    if (!readers.length) return "File reading is unavailable.";
+    return loops.turn(msg.text, { tools: readers, maxToolCalls: 1 });
+  });
+}
+```
+
+在循环内调用 `tools.list()`。每项都带有 `type: "function"`，工具名位于 `function.name`。当读取工具不可见时，示例直接回复用户。如果省略空列表检查，`tools: []` 会让模型在没有工具的情况下生成回答。自行调用 `tools.list()` 抛出的异常需要在处理函数中捕获。
+
+试试以下**模拟场景**。第一条消息跳过工具发现，第二条消息从文件中获取答案。
+
+```yaml
+messages:
+  - text: Hello
+  - text: /docs What is the release name in README.md?
+llm:
+  - match: Hello
+    text: Hi!
+  - match: Juniper
+    text: The release is Juniper.
+  - tool_calls:
+      - id: read1
+        name: files_read
+        args: { path: README.md }
+ops:
+  files.read: '{"ok":true,"content":"Release name = Juniper","truncated":false}'
+expect: ["Hi!", "The release is Juniper."]
+expect_ops_exact: [llm.chat, tools.list, tools.list, llm.chat, files.read, llm.chat]
+```
+
+**为何有两次工具查询？** 处理函数从第一份列表中选择名称，轮次在调用模型前再次检查当前可见的工具定义。动态工厂可能执行两次。若工具固定，可按[内置循环示例](built-in-loops.md#read-a-file-with-a-built-in-tool)使用 `tool.set` 注册并传入返回的列表，这样每轮只需查询一次。
+
+名称和工具规格可以混用。例如，当两个工具都可见时，`tools: [...readers, "files_list"]` 会在这个分支增加列出文件的能力。每个名称只能出现一次。需要历史时可用 `loops.respond(msg, { tools: readers })`，需要先规划再执行时可用 `loops.execute(msg.text, { tools: readers })`。
 
 ### `loops.respond`
 

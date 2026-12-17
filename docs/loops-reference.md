@@ -763,9 +763,15 @@ Return nonblank text or a `TurnResult` from the handler. A failed result produce
 
 A message array supplies the entire context. Include instructions, any history and the current input yourself. Pair historical tool calls and results by ID. `loops.turn` leaves the input unchanged, never executes historical calls and does not automatically read or write memory. Invalid arguments throw. A final model call without tools may follow the last allowed tool round.
 
+`tools` accepts a `readonly (string | ToolSpec)[]`. A spec selects its `function.name`. The loop uses the current registered description and schema. Passing a spec never registers a handler or grants permission. Register `tool.builtin(...)` with `tool.set` or `tool.def` first. A flat `{ name, parameters }` schema belongs to `llm.chat`. See [registration forms](standard-tools.md#start-with-one-tool) and [per-message filtering](composable-helpers.md#filter-tools-per-message).
+
+Empty names, malformed selectors and duplicate requested names throw during option validation. A missing or ambiguous visible definition returns `tool_unavailable` before the tool-enabled model call. A nonempty selection adds one discovery call per turn, in addition to any `tools.list()` call in your code.
+
+If your editor still shows `readonly string[]` or the runtime says each entry must be a string, update Studio and the runtime together. With an older runtime, pass `selected.map(spec => spec.function.name)` for a list of selected specs.
+
 | `LoopOptions` field | Type | Default | Bounds / Notes |
 | --- | --- | --- | --- |
-| `tools` | `readonly string[]` | `[]` | Exact `1` match per name in `tools.list()` |
+| `tools` | Names and/or `ToolSpec` entries | `[]` | Exact `1` match per name in `tools.list()` |
 | `maxToolRounds` | `number` | `3` | `1..8` |
 | `maxToolCalls` | `number` | `8` | `1..32` |
 
@@ -773,8 +779,8 @@ A message array supplies the entire context. Include instructions, any history a
 | --- | --- |
 | `"tool_unavailable"` | Requested tool missing or duplicated in `tools.list()` |
 | `"invalid_call"` | Model emitted a tool call outside the requested list or malformed arguments |
-| `"tool_failed"` | `tools.run` failed or threw |
-| `"limit_reached"` | `maxToolRounds`, `maxToolCalls`, or UTF-8 result cap (`16 KiB`/`64 KiB`) exceeded |
+| `"tool_failed"` | `tools.run` failed, threw or returned an unusable result, including more than `16 KiB` for one result or `64 KiB` total |
+| `"limit_reached"` | The model requested calls beyond `maxToolRounds` or `maxToolCalls` |
 | `"model_failed"` | `llm.chat` failed |
 | `"empty_response"` | Model returned no text and no tool calls |
 

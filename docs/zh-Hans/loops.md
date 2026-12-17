@@ -1092,7 +1092,7 @@ function loop() {
 }
 ```
 
-- **选项（`LoopOptions`）**：`tools?: readonly string[]`（每项要求在 `tools.list()` 中精确匹配 `1` 个工具）、`maxToolRounds?: number`（默认 `3`，范围 `1..8`）、`maxToolCalls?: number`（默认 `8`，范围 `1..32`）。序列化后的工具结果限制为单条 `16 KiB` UTF-8、单轮累计 `64 KiB` UTF-8。
+- **选项（`LoopOptions`）**：`tools?: readonly (string | ToolSpec)[]`（每项要求在 `tools.list()` 中精确匹配 `1` 个工具）、`maxToolRounds?: number`（默认 `3`，范围 `1..8`）、`maxToolCalls?: number`（默认 `8`，范围 `1..32`）。序列化后的工具结果限制为单条 `16 KiB` UTF-8、单轮累计 `64 KiB` UTF-8。
 - **返回值（`TurnResult`）**：`loops.turn(input, opts?)` 返回 `{ ok: true, text, rounds, calls }` 或 `{ ok: false, reason, rounds, calls }`，其中 `reason` 为 `"tool_unavailable"`、`"invalid_call"`、`"tool_failed"`、`"limit_reached"`、`"model_failed"` 或 `"empty_response"`。
 
 在 **组合 → 添加命令** 中为内置聊天配置自定义回复。应用前即可编辑生成的处理函数。Studio 按文件和行号显示可识别的模型轮次，可单独配置每个轮次。分别预览代码与配置变更，再通过 **测试草稿** 运行命令场景。

@@ -23,7 +23,55 @@ A helper processes one input and returns control to your code. Choose a [standar
 
 `loops.turn(input, options?) → TurnResult` runs one bounded model exchange. A string includes the agent’s instructions. A `ChatMessage[]` supplies the entire context, including any system message you want. The helper leaves the input unchanged and does no automatic dialogue reads, writes or delivery.
 
-Grant `llm.chat` for generation. To offer tools, pass their exact model-facing names in `options.tools` and check [registration and permissions](standard-tools.md). Use `maxToolRounds` and `maxToolCalls` to limit work in this exchange.
+Grant `llm.chat` for generation. To offer tools, pass model-facing names or `ToolSpec` entries in `options.tools` and check [registration and permissions](standard-tools.md). Use `maxToolRounds` and `maxToolCalls` to limit work in this exchange.
+
+### Filter tools per message
+
+Use `tools: tools.list()` when the model should see **every visible tool**, including custom and native tools. For a narrower selection, filter the `ToolSpec[]` inside the handler. In this example the agent registers two file tools. Only `/docs ` can ask the model to read a file. The model never receives the directory listing tool.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+tool.use("files", { only: ["list", "read"], fixed: { workspace: "app" } });
+
+function loop() {
+  loops.onText(msg => {
+    if (!msg.text.startsWith("/docs ")) return loops.turn(msg.text);
+
+    const readers = tools.list().filter(spec => spec.function.name === "files_read");
+    if (!readers.length) return "File reading is unavailable.";
+    return loops.turn(msg.text, { tools: readers, maxToolCalls: 1 });
+  });
+}
+```
+
+`tools.list()` runs inside the loop. Each entry has `type: "function"` and a nested `function.name`. The empty-selection check gives a direct reply when the reader is hidden. Without that check, `tools: []` would run a tool-free model turn. An exception from your own `tools.list()` call propagates to your handler.
+
+Try this **Mock scenario**. The first message skips discovery. The second gets its answer from the file.
+
+```yaml
+messages:
+  - text: Hello
+  - text: /docs What is the release name in README.md?
+llm:
+  - match: Hello
+    text: Hi!
+  - match: Juniper
+    text: The release is Juniper.
+  - tool_calls:
+      - id: read1
+        name: files_read
+        args: { path: README.md }
+ops:
+  files.read: '{"ok":true,"content":"Release name = Juniper","truncated":false}'
+expect: ["Hi!", "The release is Juniper."]
+expect_ops_exact: [llm.chat, tools.list, tools.list, llm.chat, files.read, llm.chat]
+```
+
+**Why two list operations?** The handler selects names from the first list. The turn checks those names against the latest visible definitions before calling the model. Dynamic factories can run on both calls. To use a fixed reader with one lookup, register it with `tool.set` and pass the returned list as in the [built-in example](built-in-loops.md#read-a-file-with-a-built-in-tool).
+
+You can mix names and specs. For example, `tools: [...readers, "files_list"]` adds listing to this branch when both tools are visible. Each name must appear only once. The same selection works with `loops.respond(msg, { tools: readers })` for history or `loops.execute(msg.text, { tools: readers })` for planning followed by execution.
 
 ### `loops.respond`
 

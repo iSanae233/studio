@@ -1,4 +1,4 @@
-import { standardLoopMembers } from './standardLoops.generated'
+import { standardLoopMembers, standardLoopOptions } from './standardLoops.generated'
 import { GENERATED_API, GENERATED_INTERFACES } from './api.generated'
 import { lex } from './lexer'
 import type {
@@ -60,11 +60,8 @@ const CALL_RETURN_TYPES: Record<string, string> = {
 }
 
 const LOOP_INTERFACES: Record<string, readonly { name: string; type: string; doc: string }[]> = {
-  LoopOptions: [
-    { name: 'tools', type: 'readonly string[]', doc: 'Model-visible tool names to offer in this loop/turn.' },
-    { name: 'maxToolRounds', type: 'number', doc: 'Maximum tool-calling rounds (1-8, default 3).' },
-    { name: 'maxToolCalls', type: 'number', doc: 'Maximum total tool dispatches (1-32, default 8).' },
-  ],
+  LoopOptions: standardLoopOptions.LoopOptions,
+  AssistantOptions: [...standardLoopOptions.LoopOptions, ...standardLoopOptions.AssistantOptions],
   TurnResult: [
     { name: 'ok', type: 'boolean', doc: 'True when the turn produced a final assistant reply.' },
     { name: 'text', type: 'string', doc: 'Final assistant reply when ok is true.' },
@@ -73,11 +70,6 @@ const LOOP_INTERFACES: Record<string, readonly { name: string; type: string; doc
     { name: 'calls', type: 'number', doc: 'Attempted tool calls.' },
   ],
 }
-
-LOOP_INTERFACES.AssistantOptions = [
-  ...LOOP_INTERFACES.LoopOptions,
-  { name: 'history', type: 'number', doc: 'Recent dialogue turns for this sender (1–100, default 20).' },
-]
 
 function loopOptions(method: string) {
   if (!['chat', 'agent', 'assistant', 'turn', 'execute', 'respond'].includes(method)) return

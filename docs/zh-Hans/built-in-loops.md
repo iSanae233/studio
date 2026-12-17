@@ -41,6 +41,54 @@
 
 文件读取助手是带只读文件工具的文本助手。工作流使用 `loops.onText` 收取用户文本，再用 `loops.workflow` 执行步骤。各函数的用法见[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)。
 
+### 用内置工具读取文件
+
+新建**文件读取助手**草稿。模板已注册 `files.read`。用下方代码替换整个入口文件，将工作区固定为 `app`，每个问题最多允许读取一次文件。从空白文本助手开始时，也可以通过**组合 → 添加工具**注册工具，并将工具名加入选中的调用。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
+
+function loop() {
+  loops.chat({ tools: reader, maxToolCalls: 1 });
+}
+```
+
+`tool.builtin` 创建带固定参数的处理函数。`tool.set` 注册一次并返回 `["files_read"]`。模型看到的名称是 `files_read`，只需提供路径。处理函数会补上工作区和字节上限。模型也可以直接回答，不调用工具。
+
+将下方内容粘贴到**模拟场景**，点击**测试草稿**。测试无需真实文件或模型密钥。
+
+```yaml
+messages:
+  - text: What is the release name in README.md?
+llm:
+  - match: Juniper
+    text: The release is Juniper.
+  - tool_calls:
+      - id: read1
+        name: files_read
+        args: { path: README.md }
+ops:
+  files.read: '{"ok":true,"content":"Release name = Juniper","truncated":false}'
+expect: ["The release is Juniper."]
+expect_ops_exact: [tools.list, llm.chat, files.read, llm.chat]
+```
+
+在**结果**中依次查看四个操作。
+
+1. `tools.list` 查找当前可见的 `files_read` 定义。
+2. 第一次 `llm.chat` 请求执行 `files_read({ path: "README.md" })`，调用 ID 为 `read1`。
+3. 循环校验请求并调用 `tools.run`。内置处理函数执行 `files.read`，因此轨迹中显示的是宿主操作 `files.read`。
+4. 第二次 `llm.chat` 收到带有 `read1` 的工具结果。只有文件结果中包含 `Juniper`，因此命中这条模拟回复说明工具结果已传给模型。循环只发送一次最终回复。
+
+真实运行时，请选择支持工具调用的模型，授予 `llm.chat`、`tools` 和 `files` 权限，并确保智能体能读取 `app` 工作区中的 `README.md`。如果设置了 `skills` 允许列表，需包含 `files_read`。模拟场景验证对话流程，实际权限与文件访问需单独检查。
+
+参见[哪些循环支持工具](standard-loops.md#choose-tools-for-a-loop)和[按消息筛选 ToolSpec](composable-helpers.md#filter-tools-per-message)。
+
 ### 试着修改一次
 
 1. 选择**审阅助手**，把审阅标准改为“回答不超过 40 字”。

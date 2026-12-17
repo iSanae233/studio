@@ -8,6 +8,16 @@ import {
 } from './semanticEngine'
 
 describe('declaration-driven semanticEngine', () => {
+  it.each(['chat', 'assistant', 'agent', 'turn', 'respond', 'execute'])('offers ToolSpec selectors for loops.%s', method => {
+    const first = ['turn', 'respond', 'execute'].includes(method) ? 'input, ' : ''
+    const prefix = `import { loops } from "sandclave:loops/v1";\nfunction loop() { loops.${method}(${first}{ to`
+    const completion = semanticCompletions(prefix + ' }); }', prefix.length)
+    expect(completion?.items.find(item => item.label === 'tools')).toMatchObject({
+      detail: 'readonly (string | ToolSpec)[]',
+      info: expect.stringContaining('tools.list()'),
+    })
+  })
+
   it('completes inferred Prelude return members and tool.def((info) => ...) properties', () => {
     const src = `// af-prelude-version: 2
 tool.def((info) => {
