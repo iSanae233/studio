@@ -254,13 +254,11 @@ jobs:
         env:
           VER: ${{ needs.candidate.outputs.version }}
         run: |
-          deb=${VER#v}
-          deb=${deb/-/\~}
           assets=(
             sandclave-studio-"$VER"-windows-{amd64,arm64}-setup.exe
             sandclave-studio-"$VER"-darwin-arm64.pkg
             sandclave-studio-darwin-arm64.tar.gz
-            sandclave-studio_"$deb"_{amd64,arm64}.deb
+            sandclave-studio_"${VER#v}"_{amd64,arm64}.deb
             sandclave-studio-linux-{amd64,arm64}.tar.gz
           )
           actual=(*)

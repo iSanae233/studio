@@ -75,7 +75,9 @@ EOF
 chmod 0755 "$PKG_ROOT/DEBIAN/postinst"
 
 mkdir -p "$OUTDIR"
-DEB_NAME="sandclave-studio_${DEB_VER}_${ARCH}.deb"
+# GitHub replaces ~ in uploaded filenames, invalidating checksum manifests.
+# Keep the Debian ordering marker in the package metadata only.
+DEB_NAME="sandclave-studio_${DEB_VER//\~/-}_${ARCH}.deb"
 dpkg-deb --root-owner-group --build "$PKG_ROOT" "$OUTDIR/$DEB_NAME" >/dev/null
 
 # 2. Build portable tarball (.tar.gz) for ~/.local/ installation and auto-update.
