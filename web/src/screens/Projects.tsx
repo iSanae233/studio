@@ -84,7 +84,7 @@ export default function Projects() {
   const { project: paramProject = '', name: routeAgent } = useParams()
   const location = useLocation()
   const creating = location.pathname === '/new-agent'
-  const [composeOpen, setComposeOpen] = useState(true)
+  const [composeOpen, setComposeOpen] = useStored('sandclave-studio:projects.composeOpen', true)
   const [filesPreference, setFilesPreference] = useState<boolean>()
   const [persist, setPersist] = useStored('sandclave-studio:builder.persist', true)
   const [conflictKey, setConflictKey] = useState('')
@@ -1655,7 +1655,7 @@ export default function Projects() {
   }, [composeDraft, catalog.models, catalog.prelude_version])
   const agentBody = composeDraft && activeTab && activeTab.kind !== 'package-file' ? (
     <AgentEditor canEditRawConfig={canEditRawConfig} key={composeTargetKey} draft={composeDraft} tab={activeTab} workspace={workspace}
-      compose={composePanel} composeOpen={composeOpen} onToggleCompose={() => setComposeOpen(open => !open)} lastFile={file}
+      compose={composePanel} composeOpen={composeOpen} onToggleCompose={() => setComposeOpen(!composeOpen)} lastFile={file}
       onSelect={tab => void handleSelectTab(tab)}>
       {editorBody}
     </AgentEditor>

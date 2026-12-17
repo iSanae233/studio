@@ -252,6 +252,8 @@
   "projects.draftTest.modelSource": "Model: {src}",
   "projects.draftTest.instructionsSource": "Instructions: {src}",
   "projects.compose.button": "Compose",
+  "projects.compose.collapse": "Collapse Compose panel",
+  "projects.compose.expand": "Expand Compose panel",
   "projects.compose.openEntry": "Open entry",
   "projects.compose.behavior": "Behavior",
   "projects.compose.modeChat": "Built-in chat",

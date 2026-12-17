@@ -252,6 +252,8 @@
   "projects.draftTest.modelSource": "模型来源：{src}",
   "projects.draftTest.instructionsSource": "指令来源：{src}",
   "projects.compose.button": "组合",
+  "projects.compose.collapse": "收起组合面板",
+  "projects.compose.expand": "展开组合面板",
   "projects.compose.openEntry": "打开入口文件",
   "projects.compose.behavior": "行为",
   "projects.compose.modeChat": "内置对话",
