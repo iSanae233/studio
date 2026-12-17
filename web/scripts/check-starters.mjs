@@ -1,4 +1,5 @@
 // Strict-typechecks shipped starters, recipes, and example loops against docs/ts/{af,standard_tools,standard_loops}.d.ts.
+import { createServer } from 'vite'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,18 +49,26 @@ try {
     checkFiles.push(dst)
   }
 
-  // 2. Check starters & recipes by evaluating starters.ts (strip TS annotations for Node).
-  const startersSrc = fs.readFileSync(path.join(webRoot, 'src/script/starters.ts'), 'utf8')
-  const jsSrc = startersSrc
-    .replace(/export interface LoopRecipe \{[\s\S]*?\}\n\n/, '')
-    .replace(/: readonly LoopRecipe\[\]/g, '')
-    .replace(/\(preludeVersion = 2\): string/g, '(preludeVersion = 2)')
-    .replace(/\(\): string/g, '()')
-    .replace(/\(source: string, templateId\?: string\): \{ id: string; yaml: string \}/g, '(source, templateId)')
-    .replace(/\(v = 2\) =>/g, '(v = 2) =>')
-  const startersMod = path.join(tmpDir, 'starters.mjs')
-  fs.writeFileSync(startersMod, jsSrc, 'utf8')
-  const mod = await import(startersMod)
+  // Load the same TypeScript and catalog used by Compose, including its parser.
+  const server = await createServer({
+    root: webRoot, server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true }, logLevel: 'error',
+  })
+  const { mod, presets } = await (async () => {
+    try {
+      const mod = await server.ssrLoadModule('/src/script/starters.ts')
+      const { behaviors, behaviorSource } = await server.ssrLoadModule('/src/script/behaviors.ts')
+      const presets = behaviors.map(b => {
+        const source = behaviorSource(b)
+        const scenario = mod.defaultScenarioForSource(source)
+        if (scenario.id === 'sample') throw new Error('Missing scenario for ' + b.id)
+        return { id: 'standard-' + b.id, code: () => source, scenarioYaml: scenario.yaml }
+      })
+      return { mod, presets }
+    } finally {
+      await server.close()
+    }
+  })()
 
   // Pair the Studio checkout with an explicit Runtime binary. Keep normal
   // standalone Studio builds independent of Go and sibling repositories.
@@ -74,6 +83,7 @@ try {
       { id: 'echo', code: mod.defaultEchoStarter, scenarioYaml: mod.defaultEchoScenarioYaml() },
       { id: 'chat', code: mod.standardChatStarter, scenarioYaml: mod.standardChatScenarioYaml() },
       { id: 'reader', code: mod.standardFileReaderStarter, scenarioYaml: mod.standardFileReaderScenarioYaml() },
+      ...presets,
       ...mod.LOOP_RECIPES,
     ]) {
       const file = path.join(tmpDir, r.id + '.yaml')
@@ -97,7 +107,7 @@ function loop() {
     return loops.turn(transcript, { tools: reader });
   });
 }`],
-    ...mod.LOOP_RECIPES.map((r) => [`recipe_${r.id.replace(/[^a-z0-9]/gi, '_')}`, r.code(2)]),
+    ...[...presets, ...mod.LOOP_RECIPES].map((r) => [`recipe_${r.id.replace(/[^a-z0-9]/gi, '_')}`, r.code(2)]),
   ]
   for (const [name, code] of snippets) {
     const dst = path.join(tmpDir, `${name}.ts`)

@@ -24,7 +24,7 @@ export interface ScenarioDraft {
   dirty?: boolean
   revision?: string
   path?: string
-  generatedFromCommand?: boolean
+  generated?: boolean
   id: string
   name: string
   yaml: string

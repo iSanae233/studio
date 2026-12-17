@@ -1,3 +1,5 @@
+import { BehaviorSettings } from './BehaviorSettings'
+import { behaviors, type BehaviorId } from '@/script/behaviors'
 import { DialogPreview } from './DialogPreview'
 import { useId, useState } from 'react'
 import { AlertTriangle, Code2, Eye, FlaskConical, Plus, Terminal, Trash2 } from 'lucide-react'
@@ -11,6 +13,8 @@ const commandPattern = /^\/[a-zA-Z0-9_-]+$/
 
 interface ComposePanelProps {
   analysis: CompositionAnalysis
+  contacts: string
+  persistent: boolean
   entry: string
   targetId?: string
   activeFile?: string
@@ -131,10 +135,11 @@ function CommandForm({ current, commands, onCancel, onSubmit }: {
 }
 
 export function ComposePanel({
-  analysis, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onTestCommand, testing, onJumpToConfig, onJumpToSource,
+  analysis, contacts, persistent, entry, activeFile, targetId, onSelectTarget, onOpenEntry, onAddTools, onPlanIntent, onTestCommand, testing, onJumpToConfig, onJumpToSource,
 }: ComposePanelProps) {
   const [implOpen, setImplOpen] = useState(false)
   const [commandForm, setCommandForm] = useState<'new' | Command | null>(null)
+  const preset = analysis.preset
   const target = selectedLoopTarget(analysis, targetId)
   const withHistory = target?.method === 'assistant' || target?.method === 'respond'
   const task = target?.method === 'agent' || target?.method === 'execute'
@@ -218,17 +223,27 @@ export function ComposePanel({
       <section className="space-y-2 border-b border-line pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">{t('projects.compose.behavior')}</h3>
-          {!target?.canExpand && (!showTargetChoice || target) && <Chip tone={target ? 'accent' : 'neutral'}>
+          {!preset && !target?.canExpand && (!showTargetChoice || target) && <Chip tone={target ? 'accent' : 'neutral'}>
             {t(withHistory ? 'agents.template.standard-assistant-v1.title' : task ? 'agents.template.standard-agent-v1.title' : target?.method === 'chat' ? 'projects.compose.modeChat' : target ? 'projects.compose.modeTurn' : 'projects.compose.modeCustom')}
           </Chip>}
         </div>
-        {target?.canExpand && (
-          <select aria-label={t('projects.compose.behavior')} className={inputClass} value={target.method}
-            onChange={e => onPlanIntent({ kind: 'set-behavior', behavior: e.target.value as 'chat' | 'assistant' | 'agent', targetId: target.id })}>
-            {(['chat', 'assistant', 'agent'] as const).map(name =>
-              <option key={name} value={name}>{t('agents.template.standard-' + name + '-v1.title')}</option>)}
+        {(preset || target?.canExpand) && (
+          <select aria-label={t('projects.compose.behavior')} className={inputClass} disabled={!analysis.compatibleLoops}
+            value={preset?.behavior.id ?? target?.method}
+            onChange={e => onPlanIntent({ kind: 'set-behavior', behavior: e.target.value as BehaviorId, targetId: preset ? undefined : target?.id })}>
+            {behaviors.map(({ id }) =>
+              <option key={id} value={id}>{t('agents.template.standard-' + id + '-v1.title')}</option>)}
           </select>
         )}
+        {preset && <>
+          <p className="leading-relaxed text-muted">{t('agents.template.standard-' + preset.behavior.id + '-v1.description')}</p>
+          <BehaviorSettings key={JSON.stringify([preset.behavior.id, preset.settings])} call={preset} contacts={contacts} persistent={persistent} disabled={!analysis.compatibleLoops}
+            onReview={settings => onPlanIntent({ kind: 'set-behavior', behavior: preset.behavior.id, settings })} />
+          <div className="flex flex-wrap gap-2">
+            {onJumpToConfig && <Button size="sm" onClick={onJumpToConfig}>{t('projects.compose.openConfig')}</Button>}
+            <Button size="sm" icon={Eye} onClick={() => setImplOpen(true)}>{t('projects.compose.viewImpl')}</Button>
+          </div>
+        </>}
         {target && <p className="leading-relaxed text-muted">{t(
           withHistory ? 'agents.template.standard-assistant-v1.description' :
           task ? 'agents.template.standard-agent-v1.description' :
@@ -249,7 +264,7 @@ export function ComposePanel({
             </select>
           </label>
         )}
-        {!target && <p className="text-muted">{t(showTargetChoice ? 'projects.compose.pickTargetHint' : 'projects.compose.modeCustomHint')}</p>}
+        {!preset && !target && <p className="text-muted">{t(showTargetChoice ? 'projects.compose.pickTargetHint' : 'projects.compose.modeCustomHint')}</p>}
         {target && (
           <div className="flex flex-wrap gap-1.5">
             {target.canAddCommand && standardLoopsDescriptor.methods.includes('onText') && (
@@ -289,7 +304,7 @@ export function ComposePanel({
         ))}
       </section>
 
-      <section className="space-y-2 border-b border-line py-3">
+      {(!preset || target || toolNames.length > 0) && <section className="space-y-2 border-b border-line py-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold">{t('projects.compose.tools')}</h3>
           <Button size="sm" icon={Plus} disabled={!analysis.compatibleTools || (analysis.targets.length > 0 && !canEditTools)}
@@ -323,7 +338,7 @@ export function ComposePanel({
         {toolNames.length > 5 && <Button size="sm" aria-expanded={allTools} onClick={() => setAllTools(!allTools)}>
           {allTools ? t('projects.compose.fewerTools') : t('projects.compose.allTools', { n: toolNames.length })}
         </Button>}
-      </section>
+      </section>}
 
       {target && (withHistory || toolNames.length > 0 || target.maxToolCalls !== undefined || target.maxToolRounds !== undefined || target.dynamicFields.length > 0) && <Limits key={JSON.stringify([target.id, target.history, target.maxToolRounds, target.maxToolCalls, target.dynamicFields])}
         target={target} disabled={!analysis.compatibleLoops} onPlanIntent={onPlanIntent} onJump={jump} />}

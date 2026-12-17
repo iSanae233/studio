@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Client } from '@/api/client'
 import { errorMessage } from '@/api/client'
 import type { Catalog, State } from '@/api/types'
@@ -59,17 +59,24 @@ export function useProjectsWorkspace({
     }
   }, [client.displayURL, runtime?.cell?.id])
 
-  const defaultScenarioForAgent = useCallback(
-    (agent: string): ScenarioDraft => {
+  // The editor, scenario picker and digest all request the same scenario
+  // during a render. Parse each immutable draft only once.
+  const defaultScenarioForAgent = useMemo(() => {
+    const cache = new Map<string, ScenarioDraft>()
+    return (agent: string): ScenarioDraft => {
+      const cached = cache.get(agent)
+      if (cached) return cached
       const d = drafts[agentDraftKey(agent, false)]
       const src = d ? (d.loopFiles?.[d.loopEntry] ?? d.loop) : ''
       const starter = d?.detail?.scenarios?.find(s => s.id === 'starter')
-      if (starter) return { ...starter, name: starter.path.split('/').pop()! }
       const seeded = defaultScenarioForSource(src)
-      return { id: seeded.id, name: `${seeded.id}.yaml`, yaml: seeded.yaml }
-    },
-    [drafts],
-  )
+      const scenario = starter && (!d?.dirty || seeded.id === 'sample' || seeded.id === 'echo')
+        ? { ...starter, name: starter.path.split('/').pop()! }
+        : { id: seeded.id, name: `${seeded.id}.yaml`, yaml: seeded.yaml, generated: true }
+      cache.set(agent, scenario)
+      return scenario
+    }
+  }, [drafts])
 
   const getScenarios = useCallback(
     (agent: string): ScenarioDraft[] => {
@@ -81,19 +88,19 @@ export function useProjectsWorkspace({
         for (const { command, reply } of commands) {
           const id = commandScenarioId(command)
           if (defaults.some((scenario) => scenario.id === id)) continue
-          defaults.push({ id, name: `${id}.yaml`, yaml: commandScenarioYaml(command, reply), generatedFromCommand: true })
+          defaults.push({ id, name: `${id}.yaml`, yaml: commandScenarioYaml(command, reply), generated: true })
         }
       }
       const saved = draft?.detail?.scenarios ?? []
       const edited = scenariosByAgent[agent] ?? []
       const combined = new Map(defaults.map((scenario) => [scenario.id, scenario]))
       for (const sc of saved) {
-        if (sc.id !== 'starter') combined.set(sc.id, { ...sc, name: sc.id + '.yaml' })
+        if (!combined.has(sc.id) || sc.id !== 'starter') combined.set(sc.id, { ...sc, name: sc.id + '.yaml' })
       }
       for (const scenario of edited) {
         // Running a generated scenario records its status. Only a manual YAML
-        // edit should detach the expected reply from its source command.
-        if (scenario.generatedFromCommand && combined.get(scenario.id)?.yaml !== scenario.yaml) continue
+        // edit should detach the expected reply from its source.
+        if (scenario.generated && combined.get(scenario.id)?.yaml !== scenario.yaml) continue
         combined.set(scenario.id, scenario)
       }
       return [...combined.values()]
@@ -147,7 +154,7 @@ export function useProjectsWorkspace({
     if (!seed || seed.yaml === yaml) return
     setScenariosByAgent((prev) => {
       const cur = new Map((prev[agent] ?? []).map((sc) => [sc.id, sc]))
-      cur.set(scenarioId, { ...seed, yaml, dirty: true, generatedFromCommand: false, lastStatus: undefined })
+      cur.set(scenarioId, { ...seed, yaml, dirty: true, generated: false, lastStatus: undefined })
       return { ...prev, [agent]: [...cur.values()] }
     })
   }, [getScenarios])
@@ -293,7 +300,7 @@ export function useProjectsWorkspace({
         const latest = current.get(sc.id) ?? sc
         current.set(sc.id, {
           ...latest, path: saved.path, revision: saved.revision,
-          generatedFromCommand: false, dirty: latest.yaml !== sc.yaml,
+          generated: false, dirty: latest.yaml !== sc.yaml,
         })
         return { ...prev, [agent]: [...current.values()] }
       })

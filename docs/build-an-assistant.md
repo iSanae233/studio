@@ -47,7 +47,7 @@ In **Loop**, look beside **Compose** to see the generated `loops.onText` handler
 
 - Add a [standard tool](standard-tools.md) in **Compose**. Review the capabilities and skills it needs. **Update code only** keeps your current grants.
 - Use **Files** to open another file. Toggle **Compose** to hide or show the guided controls without leaving the editor. When there are several calls, use **Configure a call** to select one by file and line. Fields marked **Set in code** keep their expressions. You can still edit independent literal settings.
-- For timers or custom delivery, see [how to take over the inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). If composition actions are unavailable, check that Studio and the connected Runtime have matching standard libraries.
+- For recurring tasks, choose [Scheduled agent or Monitor](built-in-loops.md) in a standard draft. For custom delivery, see [how to take over the inbox](loops.md#14-composing-loops-with-sandclaveloopsv1). If composition actions are unavailable, check that Studio and the connected Runtime have matching standard libraries.
 
 ## Try a live turn
 

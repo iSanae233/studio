@@ -1,5 +1,6 @@
 // New agent: start from a template or a blank definition.
 // Everything can be edited in Projects afterwards.
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import { standardLoopsDigest } from '@/script/standardLoops.generated'
@@ -54,8 +55,14 @@ export function NewAgentDialog() {
   const setOpen = useUI((s) => s.setNewAgent)
   const catalog = useCatalog()
   const navigate = useNavigate()
+  const [search, setSearch] = useState('')
+  const close = () => { setSearch(''); setOpen(false) }
+  const query = search.toLowerCase().trim()
+  const templates = visibleTemplates(catalog.templates).filter(tpl =>
+    [tpl.name, templateTitle(tpl), templateDescription(tpl), ...(tpl.capabilities ?? [])]
+      .join(' ').toLowerCase().includes(query))
   const use = (template?: string) => {
-    setOpen(false)
+    close()
     navigate(newAgentPath(template, project))
   }
   const card = (
@@ -82,15 +89,19 @@ export function NewAgentDialog() {
   return (
     <Modal
       open={open}
-      onClose={() => setOpen(false)}
+      onClose={close}
       title={t('agents.newTitle')}
       subtitle={t('agents.newSubtitle')}
       width={680}
-      footer={<Button onClick={() => setOpen(false)}>{t('common.cancel')}</Button>}
+      footer={<Button onClick={close}>{t('common.cancel')}</Button>}
     >
       <div className="flex flex-col gap-2">
-        {card('blank', t('agents.blankTitle'), t('agents.blankTag'), 'neutral', t('agents.blankDescription'))}
-        {visibleTemplates(catalog.templates).map((tpl) =>
+        <input type="search" className="mb-1 rounded-ctl border border-line bg-bg px-3 py-2 text-sm text-text"
+          aria-label={t('agents.searchTemplates')} placeholder={t('agents.searchTemplates')}
+          value={search} onChange={event => setSearch(event.target.value)} />
+        {query && !templates.length && <p role="status">{t('common.noMatches')}</p>}
+        {!query && card('blank', t('agents.blankTitle'), t('agents.blankTag'), 'neutral', t('agents.blankDescription'))}
+        {templates.map((tpl) =>
           card(`tpl:${tpl.name}`, templateTitle(tpl), tpl.name, 'accent', templateDescription(tpl), tpl.name),
         )}
       </div>

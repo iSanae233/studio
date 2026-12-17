@@ -20,6 +20,19 @@ expect_ops: [llm.chat]
 
 Choose **Test draft**. The command supplies the first reply and the mocked model supplies the second. Rerun after changing the source. The separate `echo` exercise below shows how to handle the inbox and delivery yourself.
 
+## Test a behavior preset
+
+Choose a [built-in behavior](built-in-loops.md) and open **Mock scenario**. Studio generates inputs and assertions for the selected behavior. Change the settings, review the diff and rerun **Test draft**. Editing or saving a scenario keeps that copy independent of future settings changes.
+
+| Behavior | Input and expected evidence |
+| --- | --- |
+| Worker | `type: request` includes text. Look for `agent.reply`. |
+| Router and Supervisor | Set `agent.request` under `ops` to a JSON message with `payload.text`. One canned message serves every request. |
+| Scheduled agent and Monitor | `type: timer` fires immediately. Check the state writes. With a destination set, Monitor should record one mock notification across two identical results. |
+| Event handler | A `shell.result` event changes the next text reply without starting a shell. |
+
+Use `expect_ops_exact` to catch unexpected calls, including extra model passes. Use `expect_ops` when only the relative order matters.
+
 ## Edit the draft
 
 In **Projects → Agents**, open the loop file for `echo`. In the editor, replace the starter loop with this draft. Leave it unsaved.

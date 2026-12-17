@@ -1088,6 +1088,10 @@ export default function Projects() {
       akey: composeTargetKey, snapshot: afterSnap, inverseFiles: applied.inverseFiles,
       prevCaps, prevSkills, prevMemory: composeDraft.form.memory, prevYaml: composeDraft.yaml, nextYaml,
     })
+    if (lastComposeIntent?.kind === 'set-behavior' && !composeDraft.form.spawn) {
+      workspace.selectScenario(composeDraft.name, '')
+      setComposeSelection(null)
+    }
     if ((lastComposeIntent?.kind === 'add-command' || lastComposeIntent?.kind === 'edit-command') && !composeDraft.form.spawn) {
       workspace.selectScenario(composeDraft.name, commandScenarioId(lastComposeIntent.command))
     }
@@ -1605,6 +1609,8 @@ export default function Projects() {
     <ComposePanel
       key={composeTargetKey}
       analysis={composeAnalysis}
+      contacts={composeDraft.form.canContact}
+      persistent={composeDraft.form.persistent}
       entry={composeEntry}
       activeFile={activeTab?.kind === 'agent-loop' ? activeTab.file : undefined}
       targetId={composeCallId}

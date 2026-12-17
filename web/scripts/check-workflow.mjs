@@ -136,6 +136,43 @@ async function exercise(browser, layout, web) {
     await page.goto(web + '/#/configuration/limits')
     await page.getByText(/Unlimited \(resolved\)/).first().waitFor()
     await page.getByText(/30m \(default\)/).first().waitFor()
+    if (layout === 'dir') {
+      await page.setViewportSize({ width: 1366, height: 768 })
+      await page.goto(web + '/#/new-agent?template=standard-researcher-v1')
+      const behavior = page.getByRole('combobox', { name: 'Behavior', exact: true })
+      assert.equal(await behavior.inputValue(), 'researcher')
+      const ids = await behavior.locator('option').evaluateAll(options => options.map(o => o.value))
+      assert.equal(ids.length, 13)
+      for (const id of ['researcher', ...ids.filter(id => id !== 'researcher')]) {
+        if (id !== 'researcher') {
+          await behavior.selectOption(id)
+          await button('Update draft').click()
+        }
+        if (id === 'reviewer' || id === 'monitor') {
+          if (id === 'reviewer') await page.getByLabel('Revision passes (1–3)').fill('3')
+          else {
+            await page.getByLabel('Seconds or cron (e.g. 0 9 * * *)').fill('*/15 * * * *')
+            await page.getByLabel('Notification channel (optional)').fill('test')
+            await page.getByLabel('Recipient ID (required for notifications)').fill('alerts')
+          }
+          await button('Review changes').click()
+          if (id === 'monitor') await visible('channel.push')
+          await button('Update draft').click()
+        }
+        const [response] = await Promise.all([
+          page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/studio/loop/test')),
+          button('Test draft').click(),
+        ])
+        assert.equal(response.status(), 200, id)
+        const { result } = await response.json()
+        assert.equal(result.ok, true, id + ' ' + JSON.stringify(result.assertions))
+        assert(result.assertions.length > 0, id)
+        if (id === 'monitor') assert.deepEqual(result.sends, ['Guide\nhttps://example.org/guide'])
+        if (id === 'reviewer') assert.equal(result.ops.filter(op => op === 'llm.chat').length, 4)
+        assert.equal(await behavior.inputValue(), id)
+      }
+      console.log('All Compose behavior switches and mock scenarios passed')
+    }
     console.log(layout + ': CLI, draft, separate saves, restart, live chat, trace and navigation passed')
   } catch (err) {
     console.error((await page.locator('body').innerText()).replaceAll(token, '[redacted]').slice(-900))

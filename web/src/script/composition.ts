@@ -1,6 +1,7 @@
 import { typescriptLanguage } from '@codemirror/lang-javascript'
 import type { SyntaxNode } from '@lezer/common'
 import type { Catalog } from '@/api/types'
+import { behaviors, behaviorCaps, matchBehavior, renderCall, validSettings, type BehaviorCall, type BehaviorId, type Settings } from './behaviors'
 import { parseImports } from './project'
 import { standardLoopsChatBody, standardLoopsDescriptor, standardLoopsDigest, standardLoopsSpecifier } from './standardLoops.generated'
 import {
@@ -67,6 +68,7 @@ export interface LoopTarget extends ChatCallInfo {
 }
 
 export interface CompositionAnalysis {
+  preset?: BehaviorCall
   targets: LoopTarget[]
   mode: 'chat' | 'custom'
   compatibleLoops: boolean
@@ -110,7 +112,7 @@ export type CompositionIntent = { targetId?: string } & (
   | { kind: 'add-preset'; preset: string; only?: ToolId[]; exclude?: ToolId[] }
   | { kind: 'set-chat-tools'; tools: string[] }
   | { kind: 'remove-from-chat'; toolName: string; removeRegistration?: boolean }
-  | { kind: 'set-behavior'; behavior: 'chat' | 'assistant' | 'agent' }
+  | { kind: 'set-behavior'; behavior: BehaviorId; settings?: Settings }
   | { kind: 'set-limits'; history?: number; maxToolRounds?: number; maxToolCalls?: number }
   | { kind: 'customize-reply' }
   | { kind: 'expand-chat' }
@@ -346,7 +348,8 @@ function commandSlot(source: string, call: SyntaxNode, binding: string): ParsedT
   return { canInsert: directFallback && commands.length === block.length, at: ret.from, param: nameArg, commands, ranges }
 }
 
-function findTargets(files: Record<string, string>, entry: string, compatible: boolean): ParsedTarget[] {
+function findTargets(files: Record<string, string>, entry: string, compatible: boolean) {
+  let preset: BehaviorCall | undefined
   const targets: ParsedTarget[] = []
   for (const file of [entry, ...Object.keys(files).filter(f => f !== entry).sort()]) {
     const source = files[file]
@@ -383,8 +386,13 @@ function findTargets(files: Record<string, string>, entry: string, compatible: b
       if (object?.name !== 'VariableName' || dot?.name !== '.' || !property) continue
       const method = text(source, property) as LoopTarget['method']
       const binding = text(source, object)
-      if (!Object.hasOwn(ordinal, method) || !bindings.has(binding)) continue
+      if (!bindings.has(binding)) continue
       if (shadows.some(s => s.name === binding && s.scope.from <= call.from && s.scope.to >= call.to)) continue
+      if (loopBody && call.parent?.name === 'ExpressionStatement' && call.parent.parent?.from === loopBody.from) {
+        preset = matchBehavior(source, call, binding)
+        if (preset) break
+      }
+      if (!Object.hasOwn(ordinal, method)) continue
       const parts = children(list, ['(', ')'])
       const args = parts.filter(n => n.name !== ',')
       const argIndex = ['chat', 'assistant', 'agent'].includes(method) ? 0 : 1
@@ -414,10 +422,15 @@ function findTargets(files: Record<string, string>, entry: string, compatible: b
       targets.push(target)
     }
   }
-  return targets
+  return { targets, preset }
 }
+
+export function findPreset(source: string) {
+  return findTargets({ entry: source }, 'entry', false).preset
+}
+
 export function findLoopCommands(files: Record<string, string>, entry: string) {
-  return findTargets(files, entry, false).flatMap(target => target.commands ?? [])
+  return findTargets(files, entry, false).targets.flatMap(target => target.commands ?? [])
 }
 
 export function analyzeComposition(
@@ -468,7 +481,7 @@ export function analyzeComposition(
     })
   }
 
-  const targets = findTargets(files, entry, compatibleLoops)
+  const { targets, preset } = findTargets(files, entry, compatibleLoops)
   const selected = targetId !== undefined ? targets.find(t => t.id === targetId) : targets.length === 1 ? targets[0] : undefined
   const mode = selected ? 'chat' : 'custom'
 
@@ -476,6 +489,13 @@ export function analyzeComposition(
     config.capabilities.length > 0 ? config.capabilities : (catalog?.default_capabilities ?? [])
   const hasCaps = effectiveCaps.length > 0
 
+  if (preset && hasCaps) {
+    for (const capability of behaviorCaps(preset.behavior, preset.settings)) {
+      if (!effectiveCaps.includes(capability)) issues.push({
+        code: 'missing-capability', capability, message: preset.behavior.title + ' requires ' + capability + '.',
+      })
+    }
+  }
   if (selected) {
     if (hasCaps && !effectiveCaps.includes('llm.chat')) {
       issues.push({
@@ -562,6 +582,7 @@ export function analyzeComposition(
 
   return {
     mode,
+    preset,
     compatibleLoops,
     compatibleTools,
     packageConflict,
@@ -620,7 +641,8 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
     capabilities: snapshot.catalogCapabilities ?? null,
   }, snapshot.configuredPackages, intent.targetId)
   const target = analysis.chatCall as ParsedTarget | undefined
-  if (!target && (intent.targetId !== undefined || analysis.targets.length)) return fail('Select the call to edit.')
+  const switchingPreset = intent.kind === 'set-behavior' && analysis.preset && intent.targetId === undefined
+  if (!switchingPreset && !target && (intent.targetId !== undefined || analysis.targets.length)) return fail('Select the call to edit.')
   const register = intent.kind === 'add-tool' || intent.kind === 'add-tools' || intent.kind === 'add-preset'
   if ((!register || target) && !analysis.compatibleLoops) return fail('Runtime standard loops library is incompatible or missing.')
   if ((register || intent.kind === 'set-chat-tools' || intent.kind === 'remove-from-chat') && !analysis.compatibleTools) {
@@ -659,23 +681,39 @@ export function planCompositionEdit(snapshot: CompositionSnapshot, intent: Compo
   }
 
   if (intent.kind === 'set-behavior') {
-    if (!target?.canExpand) return fail('Edit the behavior in code to preserve custom options.')
-    if (target.historyProperty && intent.behavior !== 'assistant') {
+    const current = analysis.preset ?? target
+    const next = behaviors.find(item => item.id === intent.behavior)
+    if (!current || !next || (!analysis.preset && !target?.canExpand)) {
+      return fail('Edit the behavior in code to preserve custom options.')
+    }
+    const settings = intent.settings ?? next.defaults
+    if (!validSettings(next, settings)) return fail('Check the behavior settings.')
+    const base = snapshot.capabilities.length ? snapshot.capabilities : snapshot.defaultCapabilities
+    proposal.addCapabilities = behaviorCaps(next, settings).filter(cap => !base.includes(cap))
+    const unavailable = proposal.addCapabilities.find(cap => snapshot.catalogCapabilities?.length && !snapshot.catalogCapabilities.includes(cap))
+    if (unavailable) return fail('This Runtime does not offer ' + unavailable + '.')
+    if (next.id === 'assistant' && snapshot.memory === '') proposal.memory = 'conversational'
+    if (snapshot.rawDirty && (proposal.memory || proposal.addCapabilities.length)) {
+      proposal.manualYamlPatch = [
+        proposal.addCapabilities.length && formatManualYamlPatch([...base, ...proposal.addCapabilities], []),
+        proposal.memory && 'memory: ' + proposal.memory,
+      ].filter(Boolean).join('\n')
+    }
+    // Moving between the three model loops preserves tool options. Replacing
+    // an entire preset requires a recognized, comment-free call in loop().
+    if (analysis.preset || Object.keys(next.defaults).length) {
+      if (!analysis.preset && /\/[/*]/.test(text(source, current))) return fail('Edit the commented call in code.')
+      if (['msg', 'result', 'request', 'text', 'session', 'String'].includes(current.binding)) {
+        return fail('Use a different import alias before switching behaviors.')
+      }
+      update(entry, current.from, current.to, renderCall(next, settings, current.binding))
+      return finish()
+    }
+    if (!target) return fail('Select the call to edit.')
+    if (target.historyProperty && next.id !== 'assistant') {
       const field = target.historyProperty
       if (/\/[/*]/.test(text(snapshot.files[target.file], field))) return fail('Edit the commented history option in code.')
       update(target.file, field.from, field.to, '')
-    }
-    const base = snapshot.capabilities.length ? snapshot.capabilities : snapshot.defaultCapabilities
-    if (intent.behavior === 'assistant' && !base.includes('memory')) {
-      if (snapshot.catalogCapabilities?.length && !snapshot.catalogCapabilities.includes('memory')) return fail('Memory is unavailable.')
-      proposal.addCapabilities = ['memory']
-    }
-    if (intent.behavior === 'assistant' && snapshot.memory === '') proposal.memory = 'conversational'
-    if (snapshot.rawDirty && (proposal.memory || proposal.addCapabilities.length)) {
-      proposal.manualYamlPatch = [
-        formatManualYamlPatch(proposal.addCapabilities, []),
-        proposal.memory && 'memory: ' + proposal.memory,
-      ].filter(Boolean).join('\n')
     }
     const start = target.from + target.binding.length + 1
     update(target.file, start, start + target.method.length, intent.behavior)

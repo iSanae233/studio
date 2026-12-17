@@ -1070,6 +1070,10 @@ if (msg.payload && msg.payload.api === "openai.chat") {
 | 你要控制的部分 | 入口 | 谁负责发送 |
 | --- | --- | --- |
 | 模型指令、工具和限制 | `loops.chat(options)` | 内置循环 |
+| 历史、规划、研究或修改 | `loops.assistant`、`loops.agent`、`loops.researcher` 或 `loops.reviewer` | 内置循环 |
+| 命令和多智能体协作 | `loops.router`、`loops.worker` 或 `loops.supervisor` | 路由与协调智能体发送文本，工作智能体回复请求。 |
+| 定时任务 | `loops.schedule` 或 `loops.monitor` | 回调自行决定发送时机，监控助手可向指定目标推送。 |
+| 多种事件 | `loops.events` | 内置循环发送文本和请求回复，其他事件由处理函数自行发送。 |
 | 每条文本消息的处理逻辑 | `loops.onText(handler)` | 内置循环发送返回值 |
 | 事件、重试和回复方式 | 自定义收件循环内调用 `loops.turn(input, options)` | 你的代码 |
 

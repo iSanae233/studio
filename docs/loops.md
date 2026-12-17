@@ -1294,6 +1294,10 @@ different policy, but the engine-side validation is not optional.
 | What you control | Start with | Who sends the reply |
 | --- | --- | --- |
 | Instructions, tools and limits | `loops.chat(options)` | Built-in loop |
+| History, planning, research or revision | `loops.assistant`, `loops.agent`, `loops.researcher` or `loops.reviewer` | Built-in loop |
+| Commands and multi-agent tasks | `loops.router`, `loops.worker` or `loops.supervisor` | Router and Supervisor send text. Worker replies to the request. |
+| Timer-driven work | `loops.schedule` or `loops.monitor` | The callback controls delivery. Monitor can push to a configured destination. |
+| Several event types | `loops.events` | The wrapper delivers text and request replies. Other handlers own delivery. |
 | How each text message is handled | `loops.onText(handler)` | Built-in loop sends the returned value |
 | Event handling, retries and delivery | `loops.turn(input, options)` inside your inbox loop | Your code |
 

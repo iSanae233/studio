@@ -1,3 +1,6 @@
+import { behaviors, behaviorScenario } from './behaviors'
+import { findPreset } from './composition'
+
 export interface LoopRecipe {
   id: string
   titleKey: string
@@ -110,6 +113,12 @@ expect_ops: [tools.list, llm.chat, files.read, llm.chat]
 }
 
 export function defaultScenarioForSource(source: string, templateId?: string): { id: string; yaml: string } {
+  const preset = findPreset(source)
+  const behavior = preset?.behavior ?? (templateId && behaviors.find(item => templateId === 'standard-' + item.id + '-v1'))
+  if (behavior) {
+    const scenario = behaviorScenario(behavior, preset?.settings)
+    if (scenario) return scenario
+  }
   if (templateId === 'standard-assistant-v1' || /\.(assistant|respond)\s*\(/.test(source)) {
     return { id: 'history', yaml: `timeout: 3s
 messages:

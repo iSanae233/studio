@@ -54,6 +54,20 @@ Open **Playground**, select `echo` and send `hello`. You should get `echo: hello
 
 From the Runtime directory, run `./sandclave loop test first-agent/scenarios/echo.yaml` again. The CLI should print `received: hello`. It uses the same saved scenario and looks up the loop by agent name.
 
+## Choose and test a behavior
+
+Open **Projects → New agent** and search by task or capability. A matching Runtime offers **13 behaviors**. On a standard draft you can also use **Compose → Behavior** beside the TypeScript editor.
+
+| You want to… | Choose |
+| --- | --- |
+| Reply to messages, remember a conversation or plan a task | Text assistant, Assistant with history, Task agent |
+| Answer from sources, improve a draft or chain prompts | Researcher, Reviewer, Workflow |
+| Send work to another agent or combine responses | Router, Worker, Supervisor |
+| Run on a timer or track search results | Scheduled agent, Monitor |
+| Handle incoming text or several event types yourself | Text handler, Event handler |
+
+Try **Reviewer**. Set **Revision passes** to `2`, choose **Review changes → Update draft**, then **Test draft**. Open **Results** to see three simulated model calls, one for the draft and two for revisions. The [behavior guide](docs/built-in-loops.md) explains live permissions, schedules and the difference between a preset and an editable recipe.
+
 ## Add a command to a text assistant
 
 To build the example in the screenshot, choose **Overview → Start a draft**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.

@@ -19,15 +19,43 @@ You now have two paths. An exact `/help` gets your fixed reply without asking th
 
 ## Choose a behavior
 
-Start with **Projects → New agent**. You can also use **Compose → Behavior** on a simple text draft. Review the change before updating your draft. Keep **Text assistant** if every question stands on its own.
+Open **Projects → New agent** and search for a task or capability such as `net.search`. To switch an existing standard draft, open **Loop → Compose → Behavior**. If the panel is hidden, choose **Compose** beside **Files**. Review the TypeScript and any proposed capability changes before choosing **Update draft**.
 
-| Pick | What happens | Try it |
+| Behavior | What you can change | What the mock checks |
 | --- | --- | --- |
-| Text assistant | `loops.chat()` replies independently to each message. | Test two greetings. |
-| Assistant with history | `loops.assistant()` recalls recent replies for this sender and saves successful exchanges. | Click **Test draft**. The second question needs the project name from the first reply. Change **Recent turns** under **Limits**. |
-| Task agent | `loops.agent()` first asks the model for a plan, then uses a bounded turn to work on the goal. | Try the welcome message scenario. Inspect the two model calls in **Results**. |
+| Text assistant | Commands, tools and limits | Two independent greetings |
+| Assistant with history | Recent turns, tools and limits | A follow-up answer uses the first exchange |
+| Task agent | Tools and limits | A plan precedes execution |
+| Researcher | Number of web results | The model sees the supplied source and returns a link |
+| Reviewer | Criteria and revision count | One draft plus the selected number of revisions |
+| Workflow | Ordered prompts, one per line | One model call per step |
+| Router | Command, worker address, timeout and fallback | A local reply and a forwarded request |
+| Worker | Prompt for incoming requests | A correlated agent reply |
+| Supervisor | Worker addresses and per-worker timeout | Requests in sequence followed by synthesis |
+| Scheduled agent | Interval or cron expression and prompt | A timer causes a model call and a state write |
+| Monitor | Schedule, query and optional destination | Two identical results produce at most one notification |
+| Text handler | Reply prefix | A direct text reply without a model |
+| Event handler | Fallback reply | A shell result changes the next status reply |
 
-Switching to history can propose the `memory` capability. Check the dialogue store in **Config** before live use. Switching away stops automatic history for new messages. Previously saved records and grants remain. A task agent uses at least two model calls on success. Use **Add tool** to offer specific tools. Existing access rules still apply.
+**File reader assistant** is Text assistant with a read-only file tool. **Workflow** uses `loops.onText` to receive text and `loops.workflow` to run the steps. The [Loop API](loops-reference.md#standard-loops-sandclaveloopsv1) describes each function.
+
+### Try a change
+
+1. Choose **Reviewer** and enter `Keep the answer under 40 words.` as the review criteria.
+2. Set **Revision passes** to `2`. Choose **Review changes → Update draft** and inspect the call in TypeScript.
+3. Open **Mock scenario**, then **Test draft**. Look for three `llm.chat` calls in **Results**. The mock checks the number of passes. Use a live model to judge the writing.
+
+Studio updates generated mock expectations as you edit a recognized preset. Hand-edited or saved scenarios keep their own assertions. After custom edits, check which scenario is selected. If Studio cannot safely recognize the entire call, edit it in TypeScript. **Undo compose edit** restores the last reviewed change while the draft still matches it.
+
+### Before running live
+
+- **Models and history** — Select a model in **Config** for generation. History also needs `memory` and a dialogue store. The default is 20 recent turns, scoped by sender and session. Switching behaviors leaves saved history, registered tools and grants in place. Review the new call and remove unused permissions.
+- **Search** — Configure a search provider and grant `net.search`. Researcher works from returned snippets. Follow the links to check the evidence.
+- **Delegation** — For Router, create a **Worker** named `worker`. Allow `worker` in the caller’s **Config → Can contact** and grant `agent.request`. Send `/ask status`. Supervisor starts with `agent:writer` and `agent:editor`. Create both workers or change the list. Each must return a text payload.
+- **Timers** — Grant `scheduler` and `session.state`. Enter seconds, `*/15 * * * *` for every 15 minutes, or `0 9 * * *` for 09:00 in the scheduler’s local time. Choose **Daemon (persistent)** for unattended runs. Scheduled agent writes its last successful reply to `report`.
+- **Notifications** — Monitor records the top search result. Leave both destination fields blank for state only. Supply both a channel and recipient, then review `channel.push` to send the first result and later changes.
+
+**Test draft** simulates services and delivers timer events immediately. A passing mock cannot verify provider access, contacts, real clock timing or channel delivery. Check these in your deployment before relying on a live run.
 
 ### Keep history when adding code
 
@@ -49,7 +77,7 @@ For a task agent the fallback is `loops.execute(msg.text)`. To control the inbox
 
 ### Start from a recipe
 
-Open **Loop → Recipes** and search by task. Review the source, scenario and required grants. Inserting a recipe replaces the entry file in the draft and adds a mock scenario. Check **Config** before running live.
+Use a preset to adjust settings in Compose. For a worked TypeScript example, open **Loop → Recipes** and search by task. Review the source, scenario and required grants. Inserting a recipe replaces the entry file in the draft and adds a mock scenario. Check **Config** before running live.
 
 - **Route a command** handles local commands and forwards a request to a fixed worker. **Answer agent requests** shows the receiving end. Configure authorized contacts before connecting them.
 - **Handle multiple events** mixes chat with background job results. **Scheduled report** and **Monitor changes** use session timers. For unattended runs configure a persistent agent.

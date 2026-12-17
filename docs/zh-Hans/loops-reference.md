@@ -688,12 +688,40 @@ function loop() {
 
 | 收件循环 | 单次操作 | 约定 |
 | --- | --- | --- |
+| `chat(options?)` | `turn(input, options?)` | 每条非空用户消息独立调用模型。 |
+| `onText(handler)` | 返回文本或 `TurnResult` | 内置循环负责发送。处理函数中可调用 `workflow` 等辅助函数。 |
 | `assistant(options?)` | `respond(msg, options?)` | 支持对话工具选项和 history（1–100 轮，默认 20）。需要 memory 权限和对话存储。 |
 | `agent(options?)` | `execute(goal, options?)` | 先通过 plan 无工具规划，再执行一次有界工具对话。规划失败则停止。 |
 | `events(handlers)` | `dispatch(msg, handlers)` | 支持 text、request、timer、cron、boot、shellResult 和 fallback。文本返回回复，请求返回对象，其他事件自行处理，未匹配事件跳过。 |
 | `worker(handler)` | `delegate(address, payload, timeoutSeconds?)` | 按请求 ID 回复。委派需要 agent.request 权限和已授权联系人，默认超时 30 秒。超时或联系人错误会抛出异常。 |
 | `router(options)` | `route(msg, options)` | 按首词或 select 函数选择 routes 中的处理函数或固定地址，未命中时使用 fallback。 |
 | `schedule(when, handler)` | `events({ timer: handler })` | 支持秒数（至少 0.1）或调度器支持的 cron 表达式。需要调度器和 session.state。每个会话使用一个定时器，保留键 sandclave.loops.v1.timer 以便重启时替换。 |
+
+### 研究、审阅、协调与监控
+
+以下四个方法均负责收取消息。每个方法接收一个选项对象。在组合面板中的配置方法见[行为指南](built-in-loops.md)。
+
+| 方法 | 选项 | 真实运行时的行为 |
+| --- | --- | --- |
+| `loops.researcher()` | 可选 `count` 为 1–10，默认 5 | 需要 `net.search` 和 `llm.chat`。发送标题、HTTP(S) 链接和每条最多 1,200 个字符的摘要。无可用来源时跳过模型调用，在回复末尾补充未列出的结果链接。 |
+| `loops.reviewer({ criteria })` | 非空审阅标准，可选 `iterations` 为 1–3，默认 1 | 生成初稿后通过 `review` 逐次修改。失败即停止，每次成功处理调用模型 2–4 次。 |
+| `loops.supervisor({ workers })` | 1–8 个不同的 `agent:name` 地址，每项超时 `timeoutSeconds` 为 1–60 秒，默认 10 秒 | 需要 `agent.request`、联系人授权和 `llm.chat`。依次请求。发生错误、返回 `ok: false` 或缺少文本时停止。每条回复最多取 4,000 个字符参与汇总。 |
+| `loops.monitor({ query, every })` | 非空查询、秒数或 cron 表达式。可选通知参数 `channel` 和 `replyTo` 需成对填写 | 需要 `scheduler`、`session.state` 和 `net.search`。把查询、标题和 URL 保存在 `sandclave.loops.v1.monitor`，跳过空结果和未变化的结果。通知另需 `channel.push`。 |
+
+监控助手与 `schedule` 使用同一个定时器位置。启用通知时，首次获取结果和结果变化时先发送再写状态。发送成功后若状态写入失败，可能重复通知。搜索摘要和工作智能体回复均为外部数据，重要信息需核实来源。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.supervisor({ workers: ["agent:writer", "agent:editor"], timeoutSeconds: 10 });
+}
+```
+
+调用方需设置 `can_contact: [writer, editor]`。每个工作智能体接收 `{ text }`，并返回包含非空 `text` 的对象。模拟场景在 `ops.agent.request` 中提供回复。
+
+### 对话历史
 
 `history` 按会话、发送者、渠道和租户身份分区。`context` 组合指令、历史和当前消息，按预算裁剪。`respond` 成功后在发送前使用 `remember` 保存文本对。若发送失败，记录仍可能存在。`recall` 在同一分区检索，默认 6 条，最多 20 条。
 

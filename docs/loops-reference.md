@@ -692,12 +692,40 @@ Call only one inbox owner in `loop()`. Use a single-message helper inside a hand
 
 | Inbox owner | Callable inside your code | Contract |
 | --- | --- | --- |
+| `chat(options?)` | `turn(input, options?)` | One independent model exchange per nonblank user message. |
+| `onText(handler)` | Return text or a `TurnResult` | The wrapper delivers the returned reply. A handler can run `workflow` or other helpers. |
 | `assistant(options?)` | `respond(msg, options?)` | Accepts the same tool options as chat plus `history` (1–100 recent turns, default 20). Requires `memory` and a dialogue store. |
 | `agent(options?)` | `execute(goal, options?)` | Calls `plan(goal)` without tools, then runs one bounded turn with the plan. A failed plan stops execution. |
 | `events(handlers)` | `dispatch(msg, handlers)` | Handles one of `text`, `request`, `timer`, `cron`, `boot`, `shellResult` or `fallback`. Unhandled events are skipped. Text returns a reply. Requests return a payload. Other handlers own side effects. |
 | `worker(handler)` | `delegate(address, payload, timeoutSeconds?)` | Workers reply using host request IDs. Delegation returns the reply payload and defaults to 30 seconds. Requires `agent.request` and an authorized contact. Timeout and contact errors propagate. |
 | `router(options)` | `route(msg, options)` | Match the first word exactly, or return a key from `select(msg)`. Provide a `routes` map and a `fallback`. Each destination is a function or a fixed address expecting a text reply. |
 | `schedule(when, handler)` | `events({ timer: handler })` for existing timers | Supply seconds (minimum 0.1) or a supported `scheduler.cron` expression. Requires the host scheduler and `session.state`. Reserves `sandclave.loops.v1.timer` to replace the previous timer on startup. Use one per session. |
+
+### Research, review, coordination and monitoring
+
+These four methods own the inbox. Each accepts one options object. The [behavior guide](built-in-loops.md) shows how to configure them in Compose.
+
+| Method | Options | Live behavior |
+| --- | --- | --- |
+| `loops.researcher()` | Optional `count` from 1 to 10, default 5 | Uses `net.search` and `llm.chat`. Sends titles, HTTP(S) links and up to 1,200 characters of each snippet to the model. With no usable sources it skips generation. It appends retrieved links missing from the answer. |
+| `loops.reviewer({ criteria })` | Nonblank `criteria` and optional `iterations` from 1 to 3, default 1 | Generates a draft and calls `review` with the criteria. A failure ends the chain. Budget for 2–4 model calls per successful message. |
+| `loops.supervisor({ workers })` | 1–8 distinct `agent:name` addresses, optional `timeoutSeconds` from 1 to 60 per worker, default 10 | Requires `agent.request`, authorized contacts and `llm.chat`. Requests run sequentially. An error, explicit `ok: false` or missing text stops the chain. Each reply contributes at most 4,000 characters to synthesis. |
+| `loops.monitor({ query, every })` | Nonblank search query, seconds or cron expression, optional `channel` and `replyTo` together | Requires `scheduler`, `session.state` and `net.search`. Stores the query, title and URL in `sandclave.loops.v1.monitor`. Skips empty or unchanged results. An explicit destination also requires `channel.push`. |
+
+Monitor shares the timer slot used by `schedule`. With notifications enabled, it pushes the first result and each change before saving state. A failure between delivery and the state write can result in a duplicate. Search snippets and worker responses are untrusted evidence. Verify important claims against the sources.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.supervisor({ workers: ["agent:writer", "agent:editor"], timeoutSeconds: 10 });
+}
+```
+
+The caller needs `can_contact: [writer, editor]`. Each worker receives `{ text }` as the request payload and should return an object with nonblank `text`. Mock tests supply the reply via `ops.agent.request`.
+
+### Conversation history
 
 `history(msg, limit?)` reads recent user and assistant messages for the same session, sender, channel and tenant identity. `context(msg, limit?)` adds effective instructions and current input, then applies the history budget. `remember(msg, text)` saves a text pair. `respond` saves only a successful pair before delivery, so a failed send can still leave history. Fixed commands bypass that path. `recall(msg, limit?)` searches this partition (default 6, maximum 20). Storage durability and search support depend on the memory profile.
 
