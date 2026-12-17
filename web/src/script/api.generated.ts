@@ -28,7 +28,7 @@ export interface GeneratedInterfaceField {
 
 export const AF_DTS_METADATA = {
   "source": "api/ts/af.d.ts",
-  "revision": "6a3bd146e1ba",
+  "revision": "aac840d3921e",
   "sha256": "98dee237d5b3b3e99a40a2b0aeaa7b9227350b1c6f5ea5d55cda1cef26523ce0"
 } as const
 

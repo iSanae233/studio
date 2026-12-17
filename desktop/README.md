@@ -13,6 +13,10 @@ directory adds only the thin Go shell for what a browser tab cannot do.
   reaches a runtime over HTTP, a Unix socket or a Windows named pipe with no
   CORS setup; the web app finds the proxy through `/__af/__ping`, as it does
   under the Vite dev server.
+- **System locale (`locale.go`).** Reads the OS display language at launch
+  (`locale_{darwin,linux,windows,other}.go`) and injects `<meta
+  name="studio-system-locale">` into `index.html` via Wails asset middleware so
+  Studio's **Automatic** language mode picks the OS language before first paint.
 - **The desktop bridge (`desktop.go`).** Answers under `/__af/__desktop/`. The
   web side is `../web/src/lib/desktop.ts`, used only when `/__af/__ping`
   reports `"shell": "wails"`:
@@ -47,8 +51,8 @@ directory adds only the thin Go shell for what a browser tab cannot do.
 - **The window (`window.go`)** remembers its size, position and maximised
   state in `<config dir>/sandclave-studio/desktop/window.json`. A second launch
   brings the running window forward.
-- **Storage.** Connections (addresses and profile metadata), language and theme
-  live in the webview's localStorage (`$XDG_DATA_HOME/sandclave-studio` on
+- **Storage.** Connections (addresses and profile metadata), any explicit
+  language override and theme live in the webview's localStorage (`$XDG_DATA_HOME/sandclave-studio` on
   Linux, whatever the binary is called via `prgname_linux.go`, and the app data
   folder on Windows). Remembered admin tokens are stored in the OS keychain
   (`keychain.go` / `keychain_*.go`) and hydrated into memory at startup.

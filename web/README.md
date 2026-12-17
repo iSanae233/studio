@@ -211,10 +211,13 @@ working screens use semantic surface and accent tokens.
 
 ## Language
 
-English and Simplified Chinese, switched exclusively under *Settings →
-Language*. The choice applies without a reload and is saved in `localStorage`; a
-first visit follows the browser's languages (mapping any `zh*` tag to `zh-Hans`)
-and falls back to English. The messages are the shared catalogues in `../i18n`,
+Studio defaults to **Automatic** under *Settings → Language*, reading the OS
+display language supplied by the desktop shell (`<meta
+name="studio-system-locale">`) or following `navigator.languages` (mapping any
+`zh*` tag to `zh-Hans`, falling back to English, and updating on
+`languagechange`). Selecting **English** or **简体中文** applies without a
+reload and saves an override in `localStorage`; selecting **Automatic** clears
+it. The messages are the shared catalogues in `../i18n`,
 read through `t()` from `src/i18n`; `../i18n/README.md` describes the syntax and
 the glossary. Text the runtime returns is shown as it is. The guides follow the
 same switch: `../docs/zh-Hans/` holds their translations, and an untranslated
