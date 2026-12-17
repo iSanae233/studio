@@ -2,8 +2,9 @@
 // A failure points at the field to fix, and nothing is saved until a
 // connection has actually worked.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Workspaces } from './settings/Workspaces'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, BookOpen, Eye, EyeOff, Moon, Sun, Trash2, X } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronDown, ChevronRight, Eye, EyeOff, Moon, Sun, Trash2, X } from 'lucide-react'
 import { ApiError, errorMessage, normalizeURL, probeProxy, transportOf, type Transport } from '@/api/client'
 import { describeURL } from '@/api/describe'
 import { Banner, BrandBanner, Button, Checkbox, Chip, Field, IconButton, Input, Segmented, Spinner, cx } from '@/components/ui'
@@ -56,7 +57,10 @@ export default function Login() {
   const submitting = useRef(false)
   const urlInput = useRef<HTMLInputElement>(null)
   const tokenInput = useRef<HTMLInputElement>(null)
-  const busy = step !== ''
+  const [paired, setPaired] = useState(false)
+  const [showRemote, setShowRemote] = useState(() => profiles.length > 0 || !!message)
+  const [opening, setOpening] = useState(false)
+  const busy = opening || step !== ''
 
   useEffect(() => {
     let live = true
@@ -87,8 +91,8 @@ export default function Login() {
 
   useEffect(() => {
     // Start in the field that still needs typing.
-    if (url.trim() !== '' && token.trim() === '') tokenInput.current?.focus()
-    else urlInput.current?.focus()
+    if (url.trim() !== '' && token.trim() === '') tokenInput.current?.focus({ preventScroll: true })
+    else urlInput.current?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -142,6 +146,7 @@ export default function Login() {
   }, [])
 
   const submit = async () => {
+    if (opening) return
     if (busy || submitting.current) {
       abort.current?.abort()
       return
@@ -201,8 +206,18 @@ export default function Login() {
         <p className="mt-2 text-base text-muted">{t('login.tagline')}</p>
         <div className="brand-rule mt-4 h-[3px] w-44 rounded-full" />
 
+        {inDesktop && <div className="mt-6 w-full empty:hidden"><Workspaces disabled={busy} onBusy={setOpening} onAvailable={setPaired} /></div>}
+
+        {paired && (
+          <Button className="mt-3 w-full" icon={showRemote ? ChevronDown : ChevronRight} disabled={busy}
+            aria-expanded={showRemote} aria-controls="remote-connection" onClick={() => setShowRemote(!showRemote)}>
+            {t('workspace.remote')}
+          </Button>
+        )}
         <form
-          className="mt-6 flex w-full flex-col gap-3.5 rounded-card border border-line bg-surface p-5"
+          id="remote-connection"
+          className={cx('w-full flex-col gap-3.5 rounded-card border border-line bg-surface p-5',
+            paired ? 'mt-3' : 'mt-6', paired && !showRemote ? 'hidden' : 'flex')}
           onSubmit={(e) => {
             e.preventDefault()
             void submit()
@@ -366,10 +381,10 @@ export default function Login() {
             </Banner>
           )}
 
-          <Button type="submit" variant={busy ? 'default' : 'primary'} icon={busy ? X : ArrowRight} className="h-9 w-full">
-            {busy ? t('common.cancel') : t('login.connect')}
+          <Button type="submit" disabled={opening} variant={step ? 'default' : 'primary'} icon={step ? X : ArrowRight} className="h-9 w-full">
+            {step ? t('common.cancel') : t('login.connect')}
           </Button>
-          {busy && (
+          {step && (
             <div className="flex min-w-0 items-center justify-center gap-2 text-xs text-muted">
               <Spinner className="size-3.5 shrink-0" />
               <span className="min-w-0 break-all">{step}</span>

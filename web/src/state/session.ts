@@ -4,6 +4,7 @@
 import { create } from 'zustand'
 import { ApiError, Client, errorMessage } from '@/api/client'
 import type { Catalog, State } from '@/api/types'
+import { inDesktopShell, workspaces } from '@/lib/desktop'
 import { t } from '@/i18n'
 import { activeProfile, hydrateDesktopTokens, tokenFor, useConnections } from './connections'
 import { toast, useUI } from './ui'
@@ -117,7 +118,9 @@ export const useSession = create<SessionState>((set, get) => ({
     if (gen !== connectGen) return
     // Only a connection that worked is saved, so a wrong URL or token never
     // becomes next launch's default. Embedded mode skips modifying saved profiles.
-    if (!useUI.getState().embedded) {
+    if (client.workspace) {
+      useConnections.setState({ active: '', workspace: client.workspace })
+    } else if (!useUI.getState().embedded) {
       useConnections.getState().remember(client.displayURL, client.token, remember, client.viaProxy)
     }
     set({ client, catalog: { ...EMPTY_CATALOG, ...catalog }, online: true, runtime })
@@ -127,9 +130,11 @@ export const useSession = create<SessionState>((set, get) => ({
   restore: async () => {
     set({ restoring: true, restoreStep: '', restoreError: '', restoreCause: undefined })
     await hydrateDesktopTokens()
-    const p = activeProfile()
-    const token = tokenFor(p)
-    if (!p || !token) {
+    const workspace = useConnections.getState().workspace
+    const local = workspace && await inDesktopShell() ? workspace : ''
+    const p = local ? { name: local, url: 'studio://' + local, viaProxy: true, forgetToken: true } : activeProfile()
+    const token = local ? '' : tokenFor(p)
+    if (!p || (!local && !token)) {
       set({ restoring: false, restoreStep: '' })
       return false
     }
@@ -143,6 +148,8 @@ export const useSession = create<SessionState>((set, get) => ({
     }, CONNECT_TIMEOUT_MS)
     set({ restoring: true, restoreStep: t('connection.contacting', { url: p.url }), restoreError: '', restoreCause: undefined })
     try {
+      if (local) await workspaces.open(local, ctl.signal)
+      if (ctl.signal.aborted) return false
       await get().connect(p.url, token, {
         remember: !p.forgetToken,
         viaProxy: p.viaProxy,
@@ -177,11 +184,13 @@ export const useSession = create<SessionState>((set, get) => ({
     connectGen++
     stopHeartbeat()
     useUI.getState().closeDialog()
-    useConnections.getState().forgetActiveToken()
+    if (get().client?.workspace) useConnections.getState().clearActive()
+    else useConnections.getState().forgetActiveToken()
     set({ client: null, online: false, runtime: null })
   },
 
   disconnect: () => {
+    if (useConnections.getState().workspace) useConnections.getState().clearActive()
     connectGen++
     stopHeartbeat()
     useUI.getState().closeDialog()

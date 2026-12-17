@@ -2,6 +2,16 @@
 
 If a runtime is already running, [connect Studio](#connecting--using-studio). For a new local install, build the binary below and [start the example agent](quick-start.md#start-the-runtime). You can read the guides offline while you set up.
 
+## Local workspaces
+
+In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `hello` to `echo` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
+
+Open **Settings → Local workspaces** to create or switch workspaces, show their folders, stop a server or open its logs. Each folder holds `sandclave.yaml`, loops, scenarios and a separate SQLite database. For startup failures, fix the configuration in that folder and choose **Open** again. Use **Settings → Connection** to restart a running server. Studio restores the last active workspace on launch.
+
+Switching connections leaves local servers running. Closing Studio stops them by default. Enable **Keep local workspaces running** to hide the window instead. Launch Studio again to bring it back. Choose **Quit Studio and stop all workspaces** for a full shutdown.
+
+To deploy a saved agent, choose **Deploy to Sandclave Cloud** in the same panel. Enter your trusted HTTPS runtime origin and a cell access token. Select a saved agent and model, inspect the source and remove any embedded secrets before validating. Validation sends the definition, loop files and instructions to the cell. Confirm activation separately. This requires a cell runtime supporting create-only import. Existing agents cannot be replaced. Configure dependencies and provider keys at the destination. History, memory, scenarios, project data and stored credentials stay local.
+
 ## Install Guide
 
 ### Prerequisites

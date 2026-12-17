@@ -26,6 +26,7 @@ export interface Profile {
 interface ConnectionsState {
   profiles: Profile[]
   active: string
+  workspace?: string
   /** Saves (or updates) the profile for url and makes it active. Returns its name. */
   remember: (url: string, token: string, remember: boolean, viaProxy: boolean) => string
   select: (name: string) => Profile | undefined
@@ -156,6 +157,7 @@ export const useConnections = create<ConnectionsState>()(
     (set, get) => ({
       profiles: [],
       active: '',
+      workspace: '',
       remember: (rawURL, token, remember, viaProxy) => {
         const url = normalizeURL(rawURL)
         const profiles = [...get().profiles]
@@ -169,7 +171,7 @@ export const useConnections = create<ConnectionsState>()(
           const next: Profile = { name, url, viaProxy, forgetToken: false, tokenInKeychain: true }
           if (i >= 0) profiles[i] = next
           else profiles.push(next)
-          set({ profiles, active: name })
+          set({ profiles, active: name, workspace: '' })
           void setDesktopSecret(name, token).then((ok) => {
             if (ok || keychainTokens.get(name) !== token) return
             keychainTokens.delete(name)
@@ -201,12 +203,12 @@ export const useConnections = create<ConnectionsState>()(
         if (i >= 0) profiles[i] = next
         else profiles.push(next)
         setSessionToken(name, remember ? '' : token)
-        set({ profiles, active: name })
+        set({ profiles, active: name, workspace: '' })
         return name
       },
       select: (name) => {
         const p = get().profiles.find((x) => x.name === name)
-        if (p) set({ active: name })
+        if (p) set({ active: name, workspace: '' })
         return p
       },
       forgetActiveToken: () => {
@@ -233,7 +235,7 @@ export const useConnections = create<ConnectionsState>()(
         const profiles = get().profiles.filter((p) => p.name !== name)
         set({ profiles, active: get().active === name ? '' : get().active })
       },
-      clearActive: () => set({ active: '' }),
+      clearActive: () => set({ active: '', workspace: '' }),
     }),
     { name: 'sandclave-studio:connections' },
   ),

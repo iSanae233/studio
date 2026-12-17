@@ -22,6 +22,7 @@ function tokenState(p: Profile | undefined): TokenState {
 }
 
 function transportLabel(url: string, viaProxy: boolean): string {
+  if (url.startsWith('studio://')) return t('workspace.private')
   const kind = transportOf(url)
   if (kind === 'unix') return t('settings.transportSocket')
   if (kind === 'npipe') return t('settings.transportPipe')
@@ -110,9 +111,9 @@ export function ConnectionSection() {
           <Fact label={t('settings.transport')} hint={transportNote(client)}>
             {transportLabel(client.displayURL, client.viaProxy)}
           </Fact>
-          <Fact label={t('settings.adminToken')} hint={t(TOKEN_NOTE_KEY[token])}>
+          {client.workspace ? <Fact label={t('settings.adminToken')}>{t('workspace.managed')}</Fact> : <Fact label={t('settings.adminToken')} hint={t(TOKEN_NOTE_KEY[token])}>
             <TokenChip state={token} />
-          </Fact>
+          </Fact>}
         </div>
 
         {rt && (
@@ -145,7 +146,7 @@ export function ConnectionSection() {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
+          {!client.workspace && <Button
             icon={Lock}
             onClick={() => {
               void confirmDiscardIfDirty().then((ok) => {
@@ -155,7 +156,7 @@ export function ConnectionSection() {
             title={t('settings.lockTitle')}
           >
             {t('settings.lock')}
-          </Button>
+          </Button>}
           <Button
             icon={Plus}
             onClick={() => {
@@ -170,7 +171,7 @@ export function ConnectionSection() {
           >
             {t('shell.useAnotherConnection')}
           </Button>
-          <span className="text-xs text-muted">{t('settings.lockNote')}</span>
+          {!client.workspace && <span className="text-xs text-muted">{t('settings.lockNote')}</span>}
         </div>
 
         <div>

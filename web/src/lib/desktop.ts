@@ -81,8 +81,9 @@ export const desktopWindow = {
   close: () => void call('close', {}).catch(() => {}),
 }
 
-async function call<T>(action: string, body?: unknown): Promise<T> {
+async function call<T>(action: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(DESKTOP + action, {
+    signal,
     method: body === undefined ? 'GET' : 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -322,4 +323,20 @@ export function startDesktopBridge(): void {
       m.startAutoUpdateLoop()
     })
   })
+}
+
+export interface WorkspaceStatus {
+  available: boolean
+  version: string
+  background: boolean
+  items: { name: string; running: boolean; path: string; error?: string }[]
+}
+
+export const workspaces = {
+  list: () => call<WorkspaceStatus>('workspaces'),
+  open: (name: string, signal?: AbortSignal) => call<WorkspaceStatus>('workspaces/open', { name }, signal),
+  create: (name: string) => call<WorkspaceStatus>('workspaces/create', { name }),
+  stop: (name: string) => call<WorkspaceStatus>('workspaces/stop', { name }),
+  background: (enabled: boolean) => call<WorkspaceStatus>('workspaces/background', { enabled }),
+  quit: () => call('quit', {}),
 }

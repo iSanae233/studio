@@ -828,6 +828,7 @@ export interface State {
   config_epoch: string
   config_store?: 'file' | 'database' | 'cell' | string
   can_restart?: boolean
+  can_import_agent?: boolean
   instance: string
   region: string
   topology: string

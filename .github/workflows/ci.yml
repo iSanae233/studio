@@ -58,6 +58,8 @@ jobs:
       - run: make install
       - run: cd web && npx playwright install --with-deps chromium
       - run: make test-runtime SANDCLAVE_DIR=runtime
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: make -C desktop test-bundled SANDCLAVE_DIR="$GITHUB_WORKSPACE/runtime"
 
   desktop:
     name: desktop (${{ matrix.os }})

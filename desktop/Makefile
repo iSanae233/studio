@@ -34,7 +34,7 @@ else
   RUN_BIN := ./$(BIN)
 endif
 
-.PHONY: web build windows winres run test clean
+.PHONY: test-bundled bundle web build windows winres run test clean
 
 web:
 	cd ../web && npm run build
@@ -43,8 +43,11 @@ web:
 frontend/dist/index.html:
 	$(MAKE) web
 
-build: frontend/dist/index.html
-	go build -tags $(TAGS) -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) .
+bundle:
+	node ../web/scripts/bundle-runtime.mjs
+
+build: frontend/dist/index.html bundle
+	go build -tags $(TAGS),bundled -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) .
 
 # Windows binaries cross-compile from any OS: Wails needs no cgo there.
 windows: frontend/dist/index.html
@@ -59,6 +62,9 @@ winres:
 
 run: build
 	$(RUN_BIN)
+
+test-bundled: bundle
+	go test -tags $(TAGS),bundled -run Workspace ./...
 
 test:
 	go test -tags $(TAGS) ./...

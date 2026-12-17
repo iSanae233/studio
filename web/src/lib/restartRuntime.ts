@@ -10,7 +10,10 @@ export function canRestartRuntime(state: State | null | undefined): boolean {
 
 type ProcessState = Pick<State, 'instance' | 'started_at' | 'uptime_s'>
 
-export function verifiedRestart(before: ProcessState, after: ProcessState): boolean {
+export function verifiedRestart(before: ProcessState, after: ProcessState, managed = false): boolean {
+  // A workspace URL can only resolve to a child owned by this desktop.
+  // Its lease owner includes a fresh nonce. Two boots can share a Unix second.
+  if (managed) return !!before.instance && !!after.instance && before.instance !== after.instance
   if (!before.instance || before.instance !== after.instance) return false
   return before.started_at > 0 && after.started_at > before.started_at
 }
@@ -61,7 +64,7 @@ export async function requestRuntimeRestart(onRecovered?: () => void | Promise<v
         const next = await client.state(ctl.signal).finally(() => clearTimeout(timer))
         if (useSession.getState().client !== client) return false
         reachable = true
-        if (verifiedRestart(runtime, next)) {
+        if (verifiedRestart(runtime, next, !!client.workspace)) {
           useSession.getState().setRuntimeState(next)
           await useSession.getState().reloadCatalog()
           await onRecovered?.()

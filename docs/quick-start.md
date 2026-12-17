@@ -4,6 +4,8 @@ Run a local agent, send `hello` and check for `echo: hello`. Then turn the excha
 
 ## Start the runtime
 
+**Desktop** · Under **Local workspaces**, choose **Start locally**. Studio starts the included server and connects automatically. [Send a message](#send-a-message). For a separate server or the browser client, continue below.
+
 Studio is where you edit and test agents. The **runtime** runs their code. With the [runtime binary](getting-started.md#install-guide) in your current folder, open a terminal and run these commands once.
 
 ```bash

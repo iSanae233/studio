@@ -2,10 +2,11 @@
 
 The desktop app is the Studio web app (`../web`) shown in the system's
 webview by [Wails v2](https://wails.io). Every screen is the web app's; this
-directory adds only the thin Go shell for what a browser tab cannot do.
+directory manages the native window, the private proxy and optional local runtimes.
 
 ## What the Go side does
 
+- **Local workspaces (`workspaces.go`).** Studio unpacks the bundled executable and its Apache license and notice on first use. A workspace lives in `<config dir>/sandclave-studio/desktop/workspaces/<name>`. Its child runs there with a loopback gateway, a private Unix socket or Windows pipe, and a per-process admin credential sent over stdin. The proxy resolves `studio://<name>` exclusively to its own processes. Closing stdin requests shutdown. Exit 75 requests a supervised restart. Closing the window stops children unless background mode is on.
 - **Embeds the web app.** `make web` builds `../web` and copies it into
   `frontend/dist`, which is compiled into the binary.
 - **The local proxy (`proxy.go`).** The web app's proxy
@@ -67,16 +68,20 @@ that runs JavaScript in the window and resizes it, for scripted screen checks.
 
 ## Build
 
-    make build        # make web, then go build -tags desktop,production[,webkit2_41]
+From this directory, set `SANDCLAVE_DIR` to the Runtime checkout if it is outside the default sibling path `../../sandclave`. Run `npm ci` in `../web` first.
+
+    make build        # embed frontend and a matching standalone runtime
     make run          # build and run
     make windows      # cross-compile Windows amd64 and arm64 .exe files (no cgo)
     make winres       # regenerate the Windows resources after changing winres/
     make test         # proxy and desktop-bridge tests
+    make test-bundled # private connection, echo, restart, stop, recovery
 
-No Wails CLI is needed: a Wails v2 app builds with plain `go build` and the
-`desktop,production` tags.
+The build uses plain Go and the `bundled` tag. An unpaired Go development build remains a remote client. The bundle script checks the runtime declarations against the editor and builds for the selected OS and architecture. Updates replace the app and runtime together. Existing workspaces live outside the application.
 
-| OS | To build (requires Go 1.27+ & Node.js 22+) | To run |
+For tag releases, set the repository variable `SANDCLAVE_RUNTIME_REF` to the full 40-character commit SHA of a compatible published runtime. Manual releases accept `runtime_ref` as an override. CI refuses an unpinned release.
+
+| OS | To build (requires Go 1.27.3+ & Node.js 22+) | To run |
 |---|---|---|
 | Linux | Go, Node.js, a C toolchain, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev` (Debian/Ubuntu) | `libwebkit2gtk-4.1-0` |
 | Windows | Go and Node.js only (or cross-compile with `make windows`) | the WebView2 runtime, part of Windows 11 and current Windows 10 |
@@ -95,13 +100,6 @@ No Wails CLI is needed: a Wails v2 app builds with plain `go build` and the
   Credential Manager `windows-credman` roundtrip).
 - **macOS**: not yet built or run on real Mac hardware (CI validates compilation
   on `macos-latest`).
-
-| | This app | The Fyne app it replaced |
-|---|---|---|
-| Binary | ~14 MB (plus the system webview) | 34 MB |
-| Memory, all processes | about 333 MB connected | about 125 MB at the login screen |
-| Resizing | the browser's layout | custom layouts with known bugs |
-| UI code | the web app's screens | 21,500 lines of Go, a second copy of every screen |
 
 ## Still open
 

@@ -2,7 +2,7 @@
   "login.tagline": "在你自己的运行时上构建、运行并追踪智能体。",
   "login.connectTitle": "连接运行时",
   "login.introWeb": "Studio 使用 Bearer 令牌调用 Sandclave 的管理 API，不会在服务器上存储任何数据。",
-  "login.introDesktop": "Studio 使用 Bearer 令牌调用 Sandclave 的管理 API，无需浏览器，也不受 CORS 限制。",
+  "login.introDesktop": "输入自托管服务器地址和管理令牌，或 Sandclave Cloud 运行时的 HTTPS 地址和单元令牌。",
   "login.savedConnections": "已保存的连接",
   "login.tokenSaved": "已保存令牌",
   "login.noToken": "未保存令牌",

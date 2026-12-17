@@ -1,5 +1,6 @@
 // Settings: appearance, language and connection in one place, plus the keyboard
 // reference and what this build is.
+import { Workspaces } from './settings/Workspaces'
 import { useNavigate } from 'react-router-dom'
 import { BookOpen } from 'lucide-react'
 import { Button, Checkbox, Kbd, Page, Section, cx } from '@/components/ui'
@@ -69,12 +70,14 @@ function AboutSection() {
 export default function Settings() {
   const embedded = useUI((s) => s.embedded)
   const cloudSession = useUI((s) => s.cloudSession)
+  const desktop = useDesktopShell()
   const showConnection = !embedded && !cloudSession
   return (
     <Page className="@container" title={t('nav.settings')} subtitle={t('settings.subtitle')}>
       <div className={cx('mx-auto grid w-full max-w-[60rem] grid-cols-1 gap-4 py-2',
         showConnection && '@min-[72rem]:max-w-[98rem] @min-[72rem]:grid-cols-2 @min-[72rem]:gap-6',
       )}>
+        {showConnection && desktop && <Workspaces />}
         <div className="flex min-w-0 flex-col gap-4">
           <AppearanceSection />
           <LanguageSection />

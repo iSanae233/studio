@@ -134,7 +134,7 @@ export class Client {
   constructor(opts: ClientOptions) {
     this.displayURL = normalizeURL(opts.url)
     this._token = opts.token.trim()
-    this.viaProxy = opts.viaProxy || transportOf(this.displayURL) !== 'http'
+    this.viaProxy = opts.viaProxy || this.local
   }
 
   get token(): string {
@@ -147,7 +147,11 @@ export class Client {
 
   /** True when the admin API is reached over a local socket or pipe. */
   get local(): boolean {
-    return transportOf(this.displayURL) !== 'http'
+    return !!this.workspace || transportOf(this.displayURL) !== 'http'
+  }
+
+  get workspace(): string {
+    return /^studio:\/\/([a-z0-9][a-z0-9_-]{0,47})$/.exec(this.displayURL)?.[1] ?? ''
   }
 
   private target(path: string): { url: string; headers: Record<string, string> } {
@@ -265,6 +269,10 @@ export class Client {
 
   saveScenario(agent: string, id: string, yaml: string, revision?: string): Promise<T.SavedScenario> {
     return this.json('PUT', `/admin/api/studio/agents/${enc(agent)}/scenarios/${enc(id)}`, { yaml, revision })
+  }
+
+  createCellAgent(req: T.ValidateRequest, signal?: AbortSignal): Promise<T.ApplyResult> {
+    return this.json('POST', '/admin/api/studio/agents', { ...req, persist: true, apply: true, force: false }, signal)
   }
 
   putAgent(name: string, req: T.AgentRequest, signal?: AbortSignal): Promise<T.ApplyResult> {

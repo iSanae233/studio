@@ -12,7 +12,9 @@ Build, test and debug TypeScript agents in a browser or desktop app. **Compose**
 
 ## Quick start
 
-Studio connects to [Sandclave Runtime](https://github.com/sandclave/sandclave), which runs the loops and owns the project files. The bundled guides work offline. You can complete this walkthrough with a local Runtime and no model key.
+**Desktop** · Open a [desktop build](https://github.com/sandclave/studio/releases) with **Local workspaces**. Keep the name `personal` and choose **Start locally**. In **Playground**, select `echo` and send `hello`. Expect `echo: hello` without a model key. [Try editing the loop](#3-test-a-change-before-applying-it).
+
+Studio starts its bundled [Sandclave Runtime](https://github.com/sandclave/sandclave) on demand. Each workspace keeps its own files and SQLite database. **Settings → Local workspaces** lets you open another workspace, find its folder, view logs, stop it or keep it running with the window closed. For an existing runtime or the browser app, follow the steps below.
 
 ### 1. Start a local Runtime
 
@@ -112,6 +114,8 @@ Traces can contain operation metadata without message content. Scrubbing a trace
 
 ## Connections and tokens
 
+To copy a saved local agent, open **Settings → Local workspaces → Deploy to Sandclave Cloud**. Use a trusted HTTPS runtime address and a cell token. Pick the destination model, inspect the source for secrets, validate it in the cell, then confirm activation. This creates a new agent on a compatible runtime. It leaves the local copy, scenarios, session history, memory, model keys and credential stores in place.
+
 Studio uses the Runtime's `/admin/api/` endpoints. The desktop app and the included web servers provide a local proxy for TCP, Unix sockets (`unix:///run/sandclave/admin.sock`) and Windows named pipes (`npipe://sandclave-admin`). For a direct browser connection from static hosting, add the exact Studio origin to `runtime.admin.cors_origins`.
 
 Keep the local starter on loopback. An admin token can change running code. Leave **Remember** off on shared devices. Session tokens use `sessionStorage`. Remembered tokens use the desktop OS keychain when available, or plaintext `localStorage` in the browser and as a desktop fallback. See [Setup and connections](docs/getting-started.md) for troubleshooting.
@@ -124,12 +128,12 @@ Run these commands from the Studio repository root. The [React web app](web/READ
 | --- | --- |
 | Install locked web dependencies | `make install` |
 | Build and serve the web app on loopback port 4173 | `make web && npm --prefix web start` |
-| Build the desktop app | `make desktop` |
+| Build the desktop app | `make desktop SANDCLAVE_DIR=../sandclave` |
 | Check web types, examples and unit tests | `npm --prefix web run check` |
 | Run web checks and desktop Go tests | `make test` |
 | Run browser tests against the mock admin API | `npm --prefix web run test:e2e` |
 
-Desktop builds require Go 1.27.2+ and the [platform dependencies](desktop/README.md#build). Browser tests require Chromium. With web dependencies installed, run `(cd web && npx playwright install chromium)` or set `PLAYWRIGHT_CHROME_PATH` to a compatible executable.
+Paired desktop builds require a compatible Runtime checkout, Go 1.27.3+ and the [platform dependencies](desktop/README.md#build). Browser tests require Chromium. With web dependencies installed, run `(cd web && npx playwright install chromium)` or set `PLAYWRIGHT_CHROME_PATH` to a compatible executable.
 
 ### Test with a Runtime checkout
 

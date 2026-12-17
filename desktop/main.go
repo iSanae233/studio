@@ -5,6 +5,7 @@
 // cannot do on its own:
 //   - the local proxy (proxy.go), so the app reaches a runtime over HTTP, a
 //     Unix socket or a Windows named pipe without any CORS setup;
+//   - the optional local runtime and its private workspaces (workspaces.go);
 //   - a window that remembers its size, position and maximised state
 //     (window.go).
 //
@@ -98,6 +99,13 @@ func main() {
 	var ctx context.Context
 	var closing atomic.Bool
 	proxy := newProxy()
+	locals := newWorkspaces(dataDir)
+	proxy.desktop.workspaces = locals
+	var forceQuit atomic.Bool
+	proxy.desktop.quit = func(c context.Context) {
+		forceQuit.Store(true)
+		runtime.Quit(c)
+	}
 	frameless := wantFrameless()
 	proxy.desktop.frameless = frameless
 	// The app's own close button: quit the Wails loop (which triggers
@@ -143,6 +151,10 @@ func main() {
 			}
 		},
 		OnBeforeClose: func(c context.Context) bool {
+			if !forceQuit.Load() && locals.keepRunning() {
+				runtime.WindowHide(c)
+				return true
+			}
 			if !closing.CompareAndSwap(false, true) {
 				return true
 			}
@@ -151,6 +163,7 @@ func main() {
 			return false
 		},
 		OnShutdown: func(context.Context) {
+			locals.shutdown()
 			proxy.tcp.CloseIdleConnections()
 		},
 		// A second launch brings the running window forward instead of

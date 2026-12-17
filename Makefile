@@ -18,7 +18,7 @@ web/node_modules:
 	cd web && npm ci
 
 desktop: web/node_modules
-	$(MAKE) -C desktop web build
+	$(MAKE) -C desktop web build SANDCLAVE_DIR="$(abspath $(SANDCLAVE_DIR))"
 
 web: web/node_modules
 	cd web && npm run build

@@ -84,12 +84,15 @@ function makeIco(outPath = path.join(desktopDir, 'packaging', 'windows', 'app.ic
 
 function buildWindows(version = 'dev') {
   for (const arch of ['amd64', 'arm64']) {
+    execFileSync(process.execPath, [path.join(scriptDir, 'bundle-runtime.mjs')], {
+      env: { ...process.env, GOOS: 'windows', GOARCH: arch }, stdio: 'inherit',
+    })
     execFileSync(
       'go',
       [
         'build',
         '-tags',
-        'desktop,production',
+        'desktop,production,bundled',
         '-trimpath',
         '-ldflags',
         `-s -w -H windowsgui -X main.version=${version || 'dev'}`,

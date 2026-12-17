@@ -104,3 +104,7 @@ Copyright 2026 Sandclave LLC. This product includes software developed at Sandcl
 The bundled standard tool catalog and factory are derived from Sandclave Runtime
 under the [Apache License, Version 2.0](web/public/SANDCLAVE-APACHE-2.0.txt).
 Studio adapts the factory for editor validation and source export.
+
+## Sandclave Runtime
+
+Paired desktop builds include the standalone [Sandclave Runtime](https://github.com/sandclave/sandclave) under Apache-2.0. The desktop build embeds the corresponding Runtime `LICENSE` and `NOTICE` alongside the executable and extracts them together on use.

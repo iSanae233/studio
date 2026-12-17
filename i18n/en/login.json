@@ -2,7 +2,7 @@
   "login.tagline": "Build, run and trace agents on your own runtime.",
   "login.connectTitle": "Connect to a runtime",
   "login.introWeb": "Studio talks to Sandclave’s admin API with its bearer token. Nothing is stored on a server.",
-  "login.introDesktop": "Studio talks to Sandclave's admin API with its bearer token. No browser, no CORS.",
+  "login.introDesktop": "Use your self-hosted server address and admin token, or your Sandclave Cloud runtime HTTPS address and cell token.",
   "login.savedConnections": "Saved connections",
   "login.tokenSaved": "token saved",
   "login.noToken": "no token",

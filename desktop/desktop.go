@@ -9,6 +9,9 @@ package main
 //   POST open-folder  {path}            show a folder in the file manager
 //   GET  fyne-config                     the old Fyne app's saved connections
 //   POST background   {r, g, b}          window colour behind the page
+//   GET  workspaces                    local workspace status
+//   POST workspaces/{create,open,stop,background}   manage local servers
+//   POST quit                          stop local servers and exit Studio
 //   POST close                           the app's own close button
 //   GET  update/status                   cached release/updater status
 //   POST update/check                    query GitHub Releases for a newer version
@@ -33,6 +36,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strings"
 	"sync"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -47,11 +51,12 @@ type desktop struct {
 	ctx context.Context // the Wails app context, set at startup
 	// frameless is reported by /__af/__ping, so the web app knows to draw the
 	// window controls; close is what its close button runs.
-	frameless bool
-	close     func(ctx context.Context)
-	quit      func(ctx context.Context)
-	updater   *updater
-	secrets   secretStore
+	frameless  bool
+	close      func(ctx context.Context)
+	quit       func(ctx context.Context)
+	workspaces *workspaces
+	updater    *updater
+	secrets    secretStore
 	// The window calls, swappable in tests.
 	saveDialog func(ctx context.Context, name string) (string, error)
 	setBg      func(ctx context.Context, r, g, b uint8)
@@ -106,12 +111,17 @@ func decode(r *http.Request, limit int64, v any) error {
 // serve handles one /__af/__desktop/<action> request.
 func (d *desktop) serve(w http.ResponseWriter, r *http.Request, action string) {
 	ctx := d.context()
-	needsWindow := action == "save" || action == "background" || action == "close" || action == "open-url" || action == "update/apply"
+	needsWindow := action == "quit" || action == "save" || action == "background" || action == "close" || action == "open-url" || action == "update/apply"
 	if needsWindow && ctx == nil {
 		refuse(w, http.StatusServiceUnavailable, "the window is not ready")
 		return
 	}
 	switch {
+	case action == "quit" && r.Method == http.MethodPost:
+		reply(w, map[string]any{"ok": true})
+		go d.quit(ctx)
+	case action == "workspaces" || strings.HasPrefix(action, "workspaces/"):
+		d.workspaces.serve(w, r, strings.TrimPrefix(action, "workspaces"))
 	case action == "save" && r.Method == http.MethodPost:
 		var in struct {
 			Name          string `json:"name"`
@@ -202,9 +212,7 @@ func (d *desktop) serve(w http.ResponseWriter, r *http.Request, action string) {
 
 	case action == "update/apply" && r.Method == http.MethodPost:
 		quitFn := func() {
-			if d.close != nil {
-				d.close(ctx)
-			} else if d.quit != nil {
+			if d.quit != nil {
 				d.quit(ctx)
 			}
 		}

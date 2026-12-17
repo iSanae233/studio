@@ -66,6 +66,7 @@ function ConnectionMenu() {
   const ref = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
+  const desktop = useDesktopShell()
   const profiles = useConnections((s) => s.profiles)
   const active = useConnections((s) => s.active)
   const online = useSession((s) => s.online)
@@ -137,8 +138,8 @@ function ConnectionMenu() {
         <Dot tone={online ? 'success' : 'danger'} pulse={!online} />
         <span className="min-w-0 flex-1 truncate text-left text-sm text-muted">
           {online
-            ? active || client?.displayURL || t('shell.notConnected')
-            : t('shell.offlineName', { name: active || client?.displayURL || t('shell.notConnected') })}
+            ? active || client?.workspace || client?.displayURL || t('shell.notConnected')
+            : t('shell.offlineName', { name: active || client?.workspace || client?.displayURL || t('shell.notConnected') })}
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-faint" />
       </button>
@@ -190,7 +191,7 @@ function ConnectionMenu() {
               <Plus className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.useAnotherConnection')}</span>
             </button>
             <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); navigate('/settings') }}>
-              <Settings className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.connectionSettings')}</span>
+              <Settings className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t(desktop ? 'workspace.connections' : 'shell.connectionSettings')}</span>
             </button>
             <button
               type="button"
@@ -203,7 +204,7 @@ function ConnectionMenu() {
                 })
               }}
             >
-              <Lock className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t('shell.lockForgetToken')}</span>
+              <Lock className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">{t(client?.workspace ? 'workspace.leave' : 'shell.lockForgetToken')}</span>
             </button>
           </div>,
           document.body,

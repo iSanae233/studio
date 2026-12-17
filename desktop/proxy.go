@@ -146,7 +146,14 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "X-AF-Target header is required")
 		return
 	}
-	tg, err := parseTarget(raw[0])
+	var tg target
+	var err error
+	var token string
+	if name, ok := strings.CutPrefix(raw[0], "studio://"); ok {
+		tg, token, err = p.desktop.workspaces.resolve(name)
+	} else {
+		tg, err = parseTarget(raw[0])
+	}
 	if err != nil {
 		refuse(w, http.StatusBadRequest, err.Error())
 		return
@@ -173,6 +180,9 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	res, err := transport.RoundTrip(req)
 	if err != nil {
