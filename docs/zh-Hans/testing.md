@@ -35,9 +35,9 @@ expect_ops: [llm.chat]
 
 ## 编辑草稿
 
-接下来的练习使用[快速入门](quick-start.md)中的回显智能体，全程无需模型。如果想继续调试文本助手，可直接[查看追踪](#read-a-trace)。
+接下来的练习使用[快速入门](quick-start.md)中的个人助手，全程无需模型。如果想继续调试文本助手，可直接[查看追踪](#read-a-trace)。
 
-在**项目工作台 → 智能体**中打开 `echo` 的循环文件。在编辑器中用以下草稿替换初始循环，暂时不要保存。
+在**项目工作台 → 智能体**中打开 `assistant` 的循环文件。在编辑器中用以下草稿替换初始循环，暂时不要保存。
 
 ```ts
 // af-prelude-version: 2
@@ -73,9 +73,9 @@ expect:
 
 ## 在本地运行同一场景
 
-在 `sandclave init` 创建的项目中，打开模拟场景即可编辑 `scenarios/echo.yaml`。测试草稿使用当前编辑内容，应用并保存只更新智能体。检查消息和工具结果后，选择**保存场景**单独写入测试。在项目目录运行 `sandclave loop test scenarios/echo.yaml`。即使循环改为目录，也会使用智能体配置中的路径。
+在 `sandclave init` 创建的项目中，打开模拟场景即可编辑 `scenarios/assistant.yaml`。测试草稿使用当前编辑内容，应用并保存只更新智能体。检查消息和工具结果后，选择**保存场景**单独写入测试。在项目目录运行 `sandclave loop test scenarios/assistant.yaml`。即使循环改为目录，也会使用智能体配置中的路径。
 
-其他场景保存在 `scenarios/<agent>/<id>.yaml`。Studio 仅读取带标记的文件，拒绝覆盖已更改的版本。遇到冲突，请在重新加载前下载修改。连接不支持场景存储时，可**下载 YAML** 并运行 `sandclave loop test -config . -agent echo downloaded.yaml` 测试已保存的智能体。
+其他场景保存在 `scenarios/<agent>/<id>.yaml`。Studio 仅读取带标记的文件，拒绝覆盖已更改的版本。遇到冲突，请在重新加载前下载修改。连接不支持场景存储时，可**下载 YAML** 并运行 `sandclave loop test -config . -agent assistant downloaded.yaml` 测试已保存的智能体。
 
 在“回放和评估”中选择“导出到命令行”，输入相对于下载文件的循环路径。分享前检查捕获的数据、模拟工具和缺失的输入。按需恢复本地包引用。运行 `sandclave loop test scenario.yaml` 或 `sandclave loop test -json scenario.yaml`。
 

@@ -4,7 +4,7 @@
 
 ## 本地工作区
 
-在 Studio 桌面版中选择**在本机启动**，即可创建 `personal`。打开工作区时，Studio 会启动内置的运行时。在试验场中向 `echo` 发送 `hello`。初始工作区没有接入渠道，也不需要模型密钥。管理连接由桌面版维护，下方的 Webhook 和令牌步骤仅适用于独立服务器。
+在 Studio 桌面版中选择**在本机启动**，即可创建 `personal`。打开工作区时，Studio 会启动内置的运行时。在试验场中向 `assistant` 发送 `/help`。初始工作区没有接入渠道，也不需要模型密钥。管理连接由桌面版维护，下方的 Webhook 和令牌步骤仅适用于独立服务器。
 
 在**设置 → 本地工作区**中创建或切换工作区、打开目录、停止服务器或查看日志。每个目录都包含 `sandclave.yaml`、循环、场景和独立的 SQLite 数据库。若启动失败，修复该目录中的配置后再次选择**打开**。要重启正在运行的服务器，请使用**设置 → 连接**。启动 Studio 时会恢复上次使用的工作区。
 
@@ -12,7 +12,7 @@
 
 ### 在本地运行 Shell 命令
 
-打开智能体的**配置**，选择 Shell 方案 `studio`，在能力列表中启用 `shell.exec` 并保存。初始的 `echo` 没有 Shell 权限。将下面的代码放入循环的消息处理逻辑，在试验场中发送消息进行实测。
+新建工作区中的 `assistant` 已绑定 `studio` 方案并启用 `shell.exec`。选择支持工具调用的模型后，可在调试台要求助手运行 `uname -s`。自行编写循环时，可在消息处理函数中使用以下代码。
 
 ```ts
 const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
@@ -69,13 +69,14 @@ Windows 用户请改用 `go build -o sandclave.exe ./cmd/sandclave`。在 PowerS
 
 ### 验证安装
 
-保持示例运行，另开一个终端。就绪探针应返回 HTTP 200，Webhook 响应应包含 `echo: hello`。注意保留路径末尾的斜杠。
+就绪探针应返回 HTTP 200。如果需要本地 Webhook，在启动运行时之前设置随机的 `WEBHOOK_TOKEN`，并在另一个终端使用相同的令牌。发送 `/help` 即可查看助手功能。所有持有该令牌的人都能以同一身份使用助手及其工具，请妥善保管。
 
 ```bash
 curl -i http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/webhook/local/ \
+  -H "Authorization: Bearer $WEBHOOK_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"from":"alice","text":"hello"}'
+  -d '{"from":"alice","text":"/help"}'
 ```
 
 ## 连接和使用 Studio

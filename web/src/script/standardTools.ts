@@ -348,7 +348,7 @@ export function editRegistration(source: string, old: Registration | undefined, 
 
 export function mockToolRequest(id: ToolId, options: Options, args: unknown, mock: unknown): LoopTestRequest {
   const { name, invoke } = standardCatalog.tools[id]
-  const op = id === 'memory.write' ? 'store.put' : id.startsWith('memory.') ? 'store.query' : invoke.split('(')[0]
+  const op = id === 'http.get' ? 'http.request' : id === 'memory.write' ? 'store.put' : id.startsWith('memory.') ? 'store.query' : invoke.split('(')[0]
   const scenario = {
     messages: [{ text: 'Test standard tool' }],
     ...(id === 'files.delete' ? { tools: { [name]: mock } } : { ops: { [op]: JSON.stringify(mock) } }),

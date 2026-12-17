@@ -1,6 +1,6 @@
 # 快速入门
 
-在本地启动智能体，发送 `hello`，确认收到 `echo: hello`。接着把这次对话变成可以重复运行的测试。你需要 Studio 和运行时，无需模型密钥。
+无需模型密钥即可测试个人助手。接入支持工具调用的模型后，就能操作项目文件、运行沙箱命令、访问网页并保存偏好。
 
 ## 启动运行时
 
@@ -13,47 +13,45 @@
 ./sandclave run -config first-agent
 ```
 
-保持终端开启。初始化命令会创建名为 `echo` 的智能体，运行时启动后监听 `127.0.0.1:8080`。下次启动只需执行第二条命令。
+保持终端开启。初始化命令会创建名为 `assistant` 的智能体，运行时启动后监听 `127.0.0.1:8080`。下次启动只需执行第二条命令。
 
-> **已经连接？** 如果开发环境里有初始的 `echo` 智能体，可以直接[发送消息](#send-a-message)。如果已有可用的模型，也可以从[创建文本助手](build-an-assistant.md)开始。
+> **已经连接？** 如果开发环境里有初始的 `assistant` 智能体，可以直接[发送消息](#send-a-message)。如果已有可用的模型，也可以从[创建文本助手](build-an-assistant.md)开始。
 
 ## 连接 Studio
 
 1. 如果正在离线阅读，请选择**返回连接**。
 2. 将**实例 URL** 设为 `http://127.0.0.1:8080`，在**管理令牌**栏填入启动时打印的令牌。如果已配置操作员令牌或 `ADMIN_TOKEN`，请使用相应的令牌。
-3. 选择**连接**。进入**项目工作台 → 智能体**，确认列表中有 `echo`。如果连接失败，请[检查地址和令牌](getting-started.md#troubleshooting)。
+3. 选择**连接**。进入**项目工作台 → 智能体**，确认列表中有 `assistant`。如果连接失败，请[检查地址和令牌](getting-started.md#troubleshooting)。
 
 ## 发送消息
 
-进入**调试台**，选择 `echo`，发送 `hello`。你应该会收到 **echo: hello**。打开**追踪**查看这一轮的执行过程。窗口较窄时，先选择**检查**。
+在**调试台**选择 `assistant`，发送 `/help`，即可查看能力说明。这条命令在本地处理。要开始对话，先在**配置 → 模型**添加支持工具调用的模型，再到智能体的**配置**页选择该模型，应用并保存。
 
-下面是 `first-agent/loops/echo.ts` 中的循环。循环每执行一次，就处理一条消息。
+试试“请记住我喜欢简短的回复”，然后在新对话中问“我喜欢什么样的回复？”在追踪中查看 `memory_write` 和 `memory_recall` 调用。
+
+`loops.respond` 在令牌预算内自动带上当前会话最近的 12 轮对话，成功后保存本轮。模型可以按键保存长期事实，在同一记忆范围内按关键词检索。两层记忆都使用 SQLite，无需向量数据库或嵌入模型。
 
 ```ts
 // af-prelude-version: 2
-function loop(): void {
-  while (true) {
-    const msg = session.inbox();
-    session.send("echo: " + (msg.text || ""));
-  }
+import { loops } from "sandclave:loops/v1";
+
+const toolsForAssistant = tool.set([
+  "preset.coding", "files.meta", "http.get", "memory.write",
+  tool.builtin("memory.recall", { fixed: { store: "facts", k: 6 } }),
+]);
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text.trim() === "/help") return "I can remember preferences, edit files, run commands and fetch web pages.";
+    if (!agent.info().model) return "Choose a chat model for this agent to get started. Send /help to see what I can do.";
+    return loops.respond(msg, { history: 12, tools: toolsForAssistant, maxToolRounds: 6, maxToolCalls: 12 });
+  });
 }
 ```
 
-[`session.inbox()`](ops-reference.md#sessioninbox) 等待消息，[`session.send()`](ops-reference.md#sessionsend) 回复发送者，随后循环继续等待。期间无需调用模型，也无需启动 Shell。
-
 ## 测试回复
 
-进入**调试台 → 回放与评测**，用以下场景替换示例 YAML，选择**运行场景**。
-
-```yaml
-agent: echo
-messages:
-  - text: hello
-expect:
-  - "echo: hello"
-```
-
-确认断言通过。只把预期回复改成 `"hello"`，再运行一次。失败结果会显示前缀造成的差异。继续之前，记得恢复原来的预期值。
+在**项目工作台 → 智能体**打开 `assistant` 并选择**测试草稿**。内置场景先执行 `/help`，再模拟读取 README.md，最后追问项目名称。最后两条回复应包含 `Juniper`。这些步骤使用模拟模型和文件，不会修改实际项目。
 
 ## 下一步
 

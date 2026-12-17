@@ -35,9 +35,9 @@ Use `expect_ops_exact` to catch unexpected calls, including extra model passes. 
 
 ## Edit the draft
 
-The rest of this exercise uses the [Quick start](quick-start.md) echo agent. It runs entirely without a model. To keep working on your text assistant instead, [inspect its trace](#read-a-trace).
+The rest of this exercise uses the [Quick start](quick-start.md) assistant. It runs entirely without a model. To keep working on your text assistant instead, [inspect its trace](#read-a-trace).
 
-In **Projects → Agents**, open the loop file for `echo`. In the editor, replace the starter loop with this draft. Leave it unsaved.
+In **Projects → Agents**, open the loop file for `assistant`. In the editor, replace the starter loop with this draft. Leave it unsaved.
 
 ```ts
 // af-prelude-version: 2
@@ -73,9 +73,9 @@ Keep `loop:` and `loop_source:` out of draft scenarios. The editor supplies the 
 
 ## Run the same scenario locally
 
-In a project created by `sandclave init`, **Edit mock** opens the managed starter at `scenarios/echo.yaml`. **Test draft** uses your editor contents. **Apply & save** updates the agent. Review any captured messages or tool results before choosing **Save scenario** to write the test separately. Run `sandclave loop test scenarios/echo.yaml` from the project directory. The test follows the configured agent even if its loop becomes a directory.
+In a project created by `sandclave init`, **Edit mock** opens the managed starter at `scenarios/assistant.yaml`. **Test draft** uses your editor contents. **Apply & save** updates the agent. Review any captured messages or tool results before choosing **Save scenario** to write the test separately. Run `sandclave loop test scenarios/assistant.yaml` from the project directory. The test follows the configured agent even if its loop becomes a directory.
 
-Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads only marked files and refuses stale revisions. Download your edits before reloading a conflict. On connections without project scenario storage, use **Download YAML** and run `sandclave loop test -config . -agent echo downloaded.yaml` against the saved agent.
+Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads only marked files and refuses stale revisions. Download your edits before reloading a conflict. On connections without project scenario storage, use **Download YAML** and run `sandclave loop test -config . -agent assistant downloaded.yaml` against the saved agent.
 
 In **Replay & Eval**, choose **Export for CLI** and supply a loop path relative to the downloaded file. Check captured data, mocked tools, and missing inputs before sharing it. Restore local package references if needed. Run `sandclave loop test scenario.yaml` or `sandclave loop test -json scenario.yaml`.
 

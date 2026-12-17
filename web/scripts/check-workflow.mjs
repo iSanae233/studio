@@ -42,7 +42,7 @@ async function exercise(browser, layout, web) {
   const token = randomUUID()
   const api = host + ':' + await port()
   const cli = (...args) => spawnSync(bin, args, { cwd, encoding: 'utf8' })
-  const scenario = () => cli('loop', 'test', 'scenarios/echo.yaml')
+  const scenario = () => cli('loop', 'test', 'scenarios/assistant.yaml')
   const start = () => spawn(bin, ['run', '-config', cwd], {
     cwd, stdio: 'ignore', env: { ...process.env, ADMIN_TOKEN: token },
   })
@@ -52,14 +52,14 @@ async function exercise(browser, layout, web) {
   const visible = text => page.getByText(text, { exact: true }).first().waitFor()
   const open = async () => {
     await page.goto(web + '/#/projects')
-    await button('Edit loop for echo').click()
+    await button('Edit loop for assistant').click()
   }
   const replace = async text => {
     await page.locator('.cm-content:visible').last().click()
     await page.keyboard.press('Control+a')
     await page.keyboard.insertText(text)
   }
-  const testDraft = async expected => {
+  const testDraft = async (...expected) => {
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/studio/loop/test')),
       button('Test draft').click(),
@@ -67,7 +67,7 @@ async function exercise(browser, layout, web) {
     assert.equal(response.status(), 200)
     const { result } = await response.json()
     assert.equal(result.ok, true)
-    assert.deepEqual(result.sends, [expected])
+    assert.deepEqual(result.sends, expected)
     assert(result.assertions.length > 0)
     await visible('Passed')
   }
@@ -75,8 +75,8 @@ async function exercise(browser, layout, web) {
     if (migrate && label === 'Apply & save') {
       await button(label).click()
       await visible('Save a copy in the Studio workspace?')
-      await visible(join('loops', 'echo.ts'))
-      await visible(join('studio', 'loops', 'echo.ts'))
+      await visible(join('loops', 'assistant.ts'))
+      await visible(join('studio', 'loops', 'assistant.ts'))
       label = 'Save and switch'
     }
     const [response] = await Promise.all([
@@ -91,9 +91,9 @@ async function exercise(browser, layout, web) {
     const config = join(cwd, layout === 'dir' ? 'system.yaml' : 'sandclave.yaml')
     const yaml = readFileSync(config, 'utf8').replace('127.0.0.1:8080', api)
     writeFileSync(config, migrate ? yaml.replace('workspace: .', 'workspace: studio') : yaml)
-    const loop = join(cwd, 'loops/echo.ts')
+    const loop = join(cwd, 'loops/assistant.ts')
     const original = readFileSync(loop, 'utf8')
-    assert.match(scenario().stdout, /echo: hello/)
+    assert.match(scenario().stdout, /The project is Juniper/)
     runtime = start()
     await ready(runtime, 'http://' + api)
     await page.goto(web)
@@ -102,37 +102,38 @@ async function exercise(browser, layout, web) {
     await button('Connect').click()
     await page.waitForURL(/overview/)
     await open()
-    await testDraft('echo: hello')
-    await replace(original.replace('echo: ', 'v2: '))
+    const help = 'I can remember preferences, edit files, run commands and fetch web pages.'
+    await testDraft(help, 'The project is Juniper.', 'Juniper.')
+    await replace(original.replace(help, 'Updated help.'))
     await button('Edit mock').click()
-    await replace('messages: [{text: hello}]\nexpect: ["v2: hello"]\n')
-    await testDraft('v2: hello')
+    await replace('messages: [{text: /help}]\nexpect: ["Updated help."]\n')
+    await testDraft('Updated help.')
     assert.equal(readFileSync(loop, 'utf8'), original)
-    await save('Apply & save', '/agents/echo')
+    await save('Apply & save', '/agents/assistant')
     if (migrate) assert.equal(readFileSync(loop, 'utf8'), original)
-    assert.match(readFileSync(migrate ? join(cwd, 'studio/loops/echo.ts') : loop, 'utf8'), /v2: /)
+    assert.match(readFileSync(migrate ? join(cwd, 'studio/loops/assistant.ts') : loop, 'utf8'), /Updated help/)
     assert.equal(scenario().status, 1)
     await save('Save scenario', '/scenarios/starter')
-    assert.match(scenario().stdout, /v2: hello/)
+    assert.match(scenario().stdout, /Updated help/)
     await page.goto(web + '/#/overview')
     await stop(runtime)
     runtime = start()
     await ready(runtime, 'http://' + api)
     await page.reload()
     await open()
-    await testDraft('v2: hello')
+    await testDraft('Updated help.')
     await button('Run').click()
     const message = page.getByLabel('Message the agent')
-    await message.fill('hello')
+    await message.fill('/help')
     await message.press('Control+Enter')
-    await visible('v2: hello')
+    await visible('Updated help.')
     await button('Open in the Playground').click()
     await visible('Transcript unavailable')
     await page.setViewportSize({ width: 390, height: 844 })
     await button('Toggle navigation rail').click()
     await page.getByRole('link', { name: 'Projects', exact: true }).first().click()
-    await button('Edit loop for echo').click()
-    await testDraft('v2: hello')
+    await button('Edit loop for assistant').click()
+    await testDraft('Updated help.')
     const editor = await page.locator('.cm-content:visible').first().boundingBox()
     assert(editor && editor.width > 200 && editor.y < 844, 'narrow editor is obstructed')
     await page.goto(web + '/#/configuration/limits')

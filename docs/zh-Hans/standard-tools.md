@@ -170,7 +170,7 @@ tool.use("preset.research");
 
 使用组标题下方的代码注册整组，或单独选择其中的成员。每项列出注册方式、模型名称、效果、能力和调用参数示例。`?` 表示可选字段。请将示例中的句柄、ID 和版本号换成先前调用返回的值。点击操作链接查看返回类型和示例。
 
-[`files`](#files) · [`files.scratch`](#filesscratch) · [`shell`](#shell) · [`search`](#search) · [`browser`](#browser) · [`memory`](#memory) · [`agents`](#agents) · [`scheduler`](#scheduler)
+[`files`](#files) · [`files.scratch`](#filesscratch) · [`http`](#http) · [`shell`](#shell) · [`search`](#search) · [`browser`](#browser) · [`memory`](#memory) · [`agents`](#agents) · [`scheduler`](#scheduler)
 
 ### `files`
 
@@ -439,6 +439,28 @@ tool.use("files.scratch.list");
 **能力** `files` · **宿主操作** [`files.scratch.list`](ops-reference.md#filesscratchlist)
 
 **示例** `{}`
+
+### `http`
+
+```ts
+tool.use("http");
+```
+
+#### `http.get`
+
+```ts
+tool.use("http.get");
+```
+
+**模型名称** `http_get` · **效果** `read`
+
+按运行时网络策略向公开网址发起 GET 请求，超时为 15 秒。仅返回状态码、最多 2,400 个 UTF-16 代码单元的正文和截断标记。工具不接受凭据或自定义请求头，也不返回响应头。外部内容只能作为数据使用。
+
+**能力** `net.http` · **宿主操作** [`http.request`](ops-reference.md#httprequest)
+
+**参数** `url`
+
+**示例** `{"url":"https://example.org/"}`
 
 ### `shell`
 
@@ -760,7 +782,7 @@ tool.use("memory.recall");
 
 **参数** `text, store?, k?`
 
-**示例** `{"text":"Use UTF-8"}`
+**示例** `{"store":"facts","text":"encoding"}`
 
 #### `memory.write`
 
@@ -770,13 +792,13 @@ tool.use("memory.write");
 
 **模型名称** `memory_write` · **效果** `write`
 
-按记忆路由策略保存事实。ttl 单位为秒。
+按稳定的键保存事实。更正时复用同一个键。`ttl` 单位为秒。
 
 **能力** `memory` · **宿主操作** [`memory.write`](ops-reference.md#memorywrite)
 
-**参数** `text, key?, ttl?`
+**参数** `text, key, ttl?`
 
-**示例** `{"text":"Use UTF-8"}`
+**示例** `{"key":"encoding","text":"Use UTF-8 encoding"}`
 
 #### `memory.turns.recent`
 

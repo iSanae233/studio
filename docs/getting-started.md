@@ -4,7 +4,7 @@ If a runtime is already running, [connect Studio](#connecting--using-studio). Fo
 
 ## Local workspaces
 
-In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `hello` to `echo` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
+In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `/help` to `assistant` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
 
 Open **Settings → Local workspaces** to create or switch workspaces, show their folders, stop a server or open its logs. Each folder holds `sandclave.yaml`, loops, scenarios and a separate SQLite database. For startup failures, fix the configuration in that folder and choose **Open** again. Use **Settings → Connection** to restart a running server. Studio restores the last active workspace on launch.
 
@@ -12,7 +12,7 @@ Switching connections leaves local servers running. Closing Studio stops them by
 
 ### Run a shell command locally
 
-Open the agent’s **Config** tab. Choose **Shell profile → studio**, enable **shell.exec** under capabilities and save the agent. The starter `echo` has no shell access until you grant it. In a live loop, try this inside the message handler, then send a message in Playground.
+The starter `assistant` already has the `studio` shell profile and `shell.exec`. After selecting a tool-capable model, ask it to run `uname -s` in Playground. For a custom loop, try the following inside the message handler.
 
 ```ts
 const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
@@ -69,13 +69,14 @@ Check an existing deployment before starting it. Validation compiles the loops. 
 
 ### Verify the install
 
-With the starter running, open another terminal. The readiness probe should return HTTP 200. The webhook response should include `echo: hello`. Keep the trailing slash on the webhook path.
+Expect HTTP 200 from the readiness probe. To use the optional webhook, set a random `WEBHOOK_TOKEN` before starting the server and use the same secret in the second terminal. Send `/help` to see the assistant’s capabilities. Everyone with this token shares one principal and access to the assistant’s tools.
 
 ```bash
 curl -i http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/webhook/local/ \
+  -H "Authorization: Bearer $WEBHOOK_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"from":"alice","text":"hello"}'
+  -d '{"from":"alice","text":"/help"}'
 ```
 
 ## Connecting & using Studio

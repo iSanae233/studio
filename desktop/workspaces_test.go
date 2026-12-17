@@ -98,14 +98,14 @@ func TestPairedWorkspace(t *testing.T) {
 	if first != m.running["personal"] {
 		t.Fatal("duplicate server")
 	}
-	for _, path := range []string{"/admin/api/state", "/admin/api/studio/catalog", "/admin/api/studio/agents/echo", "/__desktop/workspaces"} {
+	for _, path := range []string{"/admin/api/state", "/admin/api/studio/catalog", "/admin/api/studio/agents/assistant", "/__desktop/workspaces"} {
 		res := call("GET", path, "")
 		if res.Code != 200 || strings.Contains(res.Body.String(), first.token) {
 			t.Fatalf("%s: %d", path, res.Code)
 		}
 	}
-	chat := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"paired","text":"hello"}`)
-	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: hello") {
+	chat := call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"paired","text":"hello"}`)
+	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "Choose a chat model") {
 		t.Fatalf("chat %d: %.400s", chat.Code, chat.Body.String())
 	}
 	// Run package resolution separately so the baseline probe needs no Nix.
@@ -113,15 +113,7 @@ func TestPairedWorkspace(t *testing.T) {
 	if os.Getenv("SANDCLAVE_TEST_SHELL") == "1" || testNix {
 		waitShell("ready")
 		change("stop", "personal")
-		cfg := filepath.Join(dir, "sandclave.yaml")
-		raw, err := os.ReadFile(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(cfg, append(raw, []byte("    shell: studio\n    capabilities: [shell.exec]\n")...), 0600); err != nil {
-			t.Fatal(err)
-		}
-		loop := filepath.Join(dir, "loops", "echo.ts")
+		loop := filepath.Join(dir, "loops", "assistant.ts")
 		original, err := os.ReadFile(loop)
 		if err != nil {
 			t.Fatal(err)
@@ -143,11 +135,11 @@ function loop(): void {
 		}
 		change("open", "personal")
 		waitShell("ready")
-		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello"}`)
+		res := call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"shell","text":"hello"}`)
 		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
 			t.Fatalf("shell chat %d: %.900s", res.Code, res.Body.String()[max(0, res.Body.Len()-900):])
 		}
-		trace := call("GET", "/admin/api/studio/trace/echo/shell", "")
+		trace := call("GET", "/admin/api/studio/trace/assistant/shell", "")
 		var snapshot struct {
 			Events []struct {
 				Kind, Op, Text, Capture string
@@ -180,19 +172,16 @@ function loop(): void {
 		if !input || !output {
 			t.Fatalf("missing shell trace details (input=%v, output=%v, events=%d)", input, output, len(snapshot.Events))
 		}
-		next := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next","trace_details":false}`)
+		next := call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"shell","text":"next","trace_details":false}`)
 		if next.Code != 200 || !strings.Contains(next.Body.String(), "ordinary") || strings.Contains(next.Body.String(), "echo ordinary") || !strings.Contains(next.Body.String(), `"capture":"off"`) {
 			t.Fatal("explicit opt-out did not suppress shell details")
 		}
-		again := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next"}`)
+		again := call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"shell","text":"next"}`)
 		if again.Code != 200 || !strings.Contains(again.Body.String(), "echo ordinary") {
 			t.Fatal("a one-turn override changed the workspace default")
 		}
 		change("stop", "personal")
 		if err := os.WriteFile(loop, original, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(cfg, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
 		change("open", "personal")
@@ -242,9 +231,9 @@ function loop(): void {
 	change("open", "personal")
 	waitShell("unavailable")
 	checkShellFailureLog(t, proxy)
-	chat = call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"offline","text":"still here"}`)
-	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: still here") {
-		t.Fatalf("missing sandbox broke echo, status %d", chat.Code)
+	chat = call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"offline","text":"still here"}`)
+	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "Choose a chat model") {
+		t.Fatalf("missing sandbox broke assistant setup, status %d", chat.Code)
 	}
 	// A closed parent control pipe must not leave the server behind.
 	m.mu.Lock()

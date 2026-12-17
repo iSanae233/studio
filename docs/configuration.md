@@ -9,14 +9,14 @@ Start with the setting you want to change. When a value surprises you, [inspect 
 
 ## Inspect effective settings
 
-Run these commands in the directory created by [Quick start](quick-start.md), with `sandclave` on your path. Replace `echo` with your agent’s name.
+Run these commands in the directory created by [Quick start](quick-start.md), with `sandclave` on your path. Replace `assistant` with your agent’s name.
 
 ```bash
-sandclave config explain -config . -agent echo
+sandclave config explain -config . -agent assistant
 sandclave config explain -config . -field runtime.sessions.idle_unload
 ```
 
-To compare environments, run `sandclave config diff -config . -against ../staging -agent echo`. Reports cover session and egress limits plus the agent’s model, history budget, capabilities, shell profile and persistent flag. A source of `resolved` means the decoded value cannot distinguish an omitted field from an explicit zero.
+To compare environments, run `sandclave config diff -config . -against ../staging -agent assistant`. Reports cover session and egress limits plus the agent’s model, history budget, capabilities, shell profile and persistent flag. A source of `resolved` means the decoded value cannot distinguish an omitted field from an explicit zero.
 
 In Studio, **Limits & Presets** shows host startup limits separately from saved YAML. Omitting `runtime.limits.ephemeral_per_tenant` selects 16 and omitting `runtime.sessions.idle_unload` selects 30 minutes. Explicit zero disables the corresponding cap or unload timer. Virtual cells have separate limits.
 
@@ -363,7 +363,7 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 
 **Where Apply & save writes files.** A directory config uses `profiles/<name>.yaml`, `loops/<name>.ts` and `prompts/<name>.md`. Studio asks before overwriting a profile without the `# managed by sandclave studio` marker.
 
-With a single `sandclave.yaml`, Studio updates `agents.<name>` and saves loops and prompts under `runtime.studio.workspace`. New desktop workspaces and `sandclave init` set it to `.`, so editing `echo` updates `loops/echo.ts` in place. If you omit this setting in a standalone config, Studio uses `studio/` beside the config file. When Studio asks to save a copy, the agent will use the new path after you confirm. Tests that specify `agent: echo` follow the agent. Tests that open the old file directly keep reading that file.
+With a single `sandclave.yaml`, Studio updates `agents.<name>` and saves loops and prompts under `runtime.studio.workspace`. New desktop workspaces and `sandclave init` set it to `.`, so editing `assistant` updates `loops/assistant.ts` in place. If you omit this setting in a standalone config, Studio uses `studio/` beside the config file. When Studio asks to save a copy, the agent will use the new path after you confirm. Tests that specify `agent: assistant` follow the agent. Tests that open the old file directly keep reading that file.
 
 **Running it.** The client is a separate Go module in its own repository:
 

@@ -9,14 +9,14 @@
 
 ## 查看生效配置
 
-在[快速入门](quick-start.md)创建的目录下运行以下命令，确保能从命令行找到 `sandclave`。将 `echo` 换成你的智能体名称。
+在[快速入门](quick-start.md)创建的目录下运行以下命令，确保能从命令行找到 `sandclave`。将 `assistant` 换成你的智能体名称。
 
 ```bash
-sandclave config explain -config . -agent echo
+sandclave config explain -config . -agent assistant
 sandclave config explain -config . -field runtime.sessions.idle_unload
 ```
 
-用 `sandclave config diff -config . -against ../staging -agent echo` 比较环境。报告涵盖会话和出站限制，以及智能体模型、历史预算、能力、Shell 方案和常驻标志。来源为 `resolved` 时，解码后的值无法区分字段缺省和显式的零值。
+用 `sandclave config diff -config . -against ../staging -agent assistant` 比较环境。报告涵盖会话和出站限制，以及智能体模型、历史预算、能力、Shell 方案和常驻标志。来源为 `resolved` 时，解码后的值无法区分字段缺省和显式的零值。
 
 Studio 的“限制和预设”分别显示主机启动时的限制和已保存的 YAML。省略 `runtime.limits.ephemeral_per_tenant` 时默认值为 16，省略 `runtime.sessions.idle_unload` 时默认为 30 分钟。显式零值会禁用相应的上限或空闲卸载。虚拟单元有独立限制。
 
@@ -320,7 +320,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 **应用并保存时，文件写到哪里？** 使用目录配置时，Studio 写入 `profiles/<name>.yaml`、`loops/<name>.ts` 和 `prompts/<name>.md`。覆盖没有 `# managed by sandclave studio` 标记的配置文件前，Studio 会要求确认。
 
-使用单个 `sandclave.yaml` 时，Studio 更新 `agents.<name>`，并把循环和提示词保存在 `runtime.studio.workspace` 指定的目录中。新建的桌面工作区和 `sandclave init` 都将该选项设为 `.`，因此编辑 `echo` 会直接更新 `loops/echo.ts`。独立运行的实例若未指定该选项，默认使用配置文件旁的 `studio/` 目录。如果 Studio 提示保存副本，确认后智能体将改用新路径。指定 `agent: echo` 的测试会跟随智能体切换，直接读取旧文件的测试仍会使用旧文件。
+使用单个 `sandclave.yaml` 时，Studio 更新 `agents.<name>`，并把循环和提示词保存在 `runtime.studio.workspace` 指定的目录中。新建的桌面工作区和 `sandclave init` 都将该选项设为 `.`，因此编辑 `assistant` 会直接更新 `loops/assistant.ts`。独立运行的实例若未指定该选项，默认使用配置文件旁的 `studio/` 目录。如果 Studio 提示保存副本，确认后智能体将改用新路径。指定 `agent: assistant` 的测试会跟随智能体切换，直接读取旧文件的测试仍会使用旧文件。
 
 **运行它。** 客户端是自己仓库里的独立 Go 模块：
 
