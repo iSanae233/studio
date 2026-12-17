@@ -74,9 +74,15 @@ Section "Sandclave Studio" SecMain
   SetShellVarContext current
   SetOutPath "$INSTDIR"
 
-  ; Close any running instance before replacing the binary.
-  nsExec::Exec 'taskkill /IM "${EXE_NAME}" /F'
-  Sleep 300
+  ; In-app updates already waited for the initiating process to shut down.
+  ; Never terminate another Studio session during a background update.
+  ${GetParameters} $0
+  ${GetOptions} $0 "/STUDIOUPDATE" $1
+  ${If} ${Errors}
+    ClearErrors
+    nsExec::Exec 'taskkill /IM "${EXE_NAME}" /F'
+    Sleep 300
+  ${EndIf}
 
   File "/oname=${EXE_NAME}" "${BINARY}"
   DetailPrint "Installing Microsandbox from GitHub..."

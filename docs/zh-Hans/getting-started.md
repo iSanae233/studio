@@ -23,7 +23,7 @@ session.send(check.stdout || check.stderr);
 
 Studio 内置 Alpine 文件系统。沙箱运行器单独安装。
 
-- **Windows 和 macOS** — Windows 安装程序和 macOS 的 `.pkg` 会为当前用户从 GitHub 下载 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和对应固件。若使用 `.dmg` 或便携版、下载失败或运行器版本更新，请选择**设置 → 本地工作区 → 安装 Microsandbox**。安装后重启正在运行的工作区。
+- **Windows 和 macOS** — Windows 安装程序和 macOS 的 `.pkg` 会为当前用户从 GitHub 下载 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和对应固件。若下载失败或运行器版本更新，请选择**设置 → 本地工作区 → 安装 Microsandbox**。安装后重启正在运行的工作区。
 - **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。
 
 | 桌面系统 | 运行器 | 主机要求 |

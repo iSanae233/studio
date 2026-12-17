@@ -23,7 +23,7 @@ Expect `Linux` and the start of the page. The command uses the `workspace` proje
 
 Studio includes the Alpine filesystem. The sandbox runner installs separately.
 
-- **Windows and macOS** — Windows setup and the macOS `.pkg` download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. For a `.dmg`, portable executable, missing download or new runner version, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
+- **Windows and macOS** — Windows setup and the macOS `.pkg` download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. For retries and runner upgrades, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
 - **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
 
 | Desktop | Runner | Host requirements |

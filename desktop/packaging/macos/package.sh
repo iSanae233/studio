@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Package Sandclave Studio as a signed (.app) bundle, compressed tarball (for
-# in-app auto-update), and drag-to-Applications .dmg on macOS.
+# Package the signed macOS app as a .pkg installer and a .tar.gz for in-app updates.
 #
 # Usage: package.sh <version> <arch> <binary> <outdir>
 set -euo pipefail
@@ -30,7 +29,7 @@ BUNDLE_VER="${PLAIN_VER%%[-+]*}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-STAGE="$WORK/dmg-root"
+STAGE="$WORK/pkg-root"
 APP="$STAGE/Sandclave Studio.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -108,7 +107,7 @@ mkdir -p "$OUTDIR"
 TAR_NAME="sandclave-studio-darwin-${ARCH}.tar.gz"
 tar -C "$STAGE" -czf "$OUTDIR/$TAR_NAME" "Sandclave Studio.app"
 
-# A drag install cannot run postinstall. Offer a native installer as well.
+# The installer runs the Microsandbox setup for the desktop user.
 PKG_NAME="sandclave-studio-${VERSION}-darwin-${ARCH}.pkg"
 mkdir -p "$WORK/scripts"
 install -m 0755 "$SCRIPT_DIR/postinstall" "$WORK/scripts/postinstall"
@@ -116,9 +115,4 @@ pkgbuild --root "$STAGE" --install-location /Applications \
   --identifier dev.sandclave.studio.pkg --version "$BUNDLE_VER" \
   --scripts "$WORK/scripts" "$OUTDIR/$PKG_NAME"
 
-ln -s /Applications "$STAGE/Applications"
-DMG_NAME="sandclave-studio-${VERSION}-darwin-${ARCH}.dmg"
-rm -f "$OUTDIR/$DMG_NAME"
-hdiutil create -volname "Sandclave Studio" -srcfolder "$STAGE" -ov -format UDZO "$OUTDIR/$DMG_NAME" >/dev/null
-
-echo "packaged $OUTDIR/$TAR_NAME and $OUTDIR/$DMG_NAME and $OUTDIR/$PKG_NAME"
+echo "packaged $OUTDIR/$PKG_NAME and $OUTDIR/$TAR_NAME"

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCompareVersions(t *testing.T) {
@@ -43,28 +44,28 @@ func TestCompareVersions(t *testing.T) {
 }
 
 func TestAssetNameAndSHA256Sums(t *testing.T) {
-	if got := assetNameFor("windows", "arm64"); got != "sandclave-studio-windows-arm64.exe" {
+	if got := assetNameFor("windows", "arm64", "v0.3.0"); got != "sandclave-studio-v0.3.0-windows-arm64-setup.exe" {
 		t.Fatalf("windows/arm64 asset = %q", got)
 	}
-	if got := assetNameFor("darwin", "arm64"); got != "sandclave-studio-darwin-arm64.tar.gz" {
+	if got := assetNameFor("darwin", "arm64", "v0.3.0"); got != "sandclave-studio-darwin-arm64.tar.gz" {
 		t.Fatalf("darwin/arm64 asset = %q", got)
 	}
-	if got := assetNameFor("darwin", "amd64"); got != "" {
+	if got := assetNameFor("darwin", "amd64", "v0.3.0"); got != "" {
 		t.Fatalf("unexpected darwin/amd64 asset = %q", got)
 	}
-	if got := assetNameFor("linux", "amd64"); got != "sandclave-studio-linux-amd64.tar.gz" {
+	if got := assetNameFor("linux", "amd64", "v0.3.0"); got != "sandclave-studio-linux-amd64.tar.gz" {
 		t.Fatalf("linux/amd64 asset = %q", got)
 	}
-	if got := assetNameFor("freebsd", "amd64"); got != "" {
+	if got := assetNameFor("freebsd", "amd64", "v0.3.0"); got != "" {
 		t.Fatalf("unexpected freebsd asset = %q", got)
 	}
 
 	sums := parseSHA256Sums(strings.Repeat("a", 64) + "  ./sandclave-studio-linux-amd64.tar.gz\n" +
-		strings.Repeat("b", 64) + " *sandclave-studio-windows-amd64.exe\n")
+		strings.Repeat("b", 64) + " *sandclave-studio-v0.3.0-windows-amd64-setup.exe\n")
 	if sums["sandclave-studio-linux-amd64.tar.gz"] != strings.Repeat("a", 64) {
 		t.Fatalf("linux sum = %+v", sums)
 	}
-	if sums["sandclave-studio-windows-amd64.exe"] != strings.Repeat("b", 64) {
+	if sums["sandclave-studio-v0.3.0-windows-amd64-setup.exe"] != strings.Repeat("b", 64) {
 		t.Fatalf("windows sum = %+v", sums)
 	}
 }
@@ -112,10 +113,10 @@ func TestUpdaterCheckAndApply(t *testing.T) {
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/sandclave/sandclave-studio/releases/latest":
+		case "/repos/sandclave/studio/releases/latest":
 			_ = json.NewEncoder(w).Encode(githubRelease{
 				TagName: "v0.2.0",
-				HTMLURL: "https://github.com/sandclave/sandclave-studio/releases/tag/v0.2.0",
+				HTMLURL: "https://github.com/sandclave/studio/releases/tag/v0.2.0",
 				Body:    "Release notes for v0.2.0",
 				Assets: []githubReleaseAsset{
 					{Name: "sandclave-studio-linux-amd64.tar.gz", BrowserDownloadURL: srvURL + "/dl/linux"},
@@ -185,16 +186,16 @@ func TestUpdaterRejectsChecksumMismatchAndTarTraversal(t *testing.T) {
 	var srvURL string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/sandclave/sandclave-studio/releases/latest":
+		case "/repos/sandclave/studio/releases/latest":
 			_ = json.NewEncoder(w).Encode(githubRelease{
 				TagName: "v0.3.0",
 				Assets: []githubReleaseAsset{
-					{Name: "sandclave-studio-windows-amd64.exe", BrowserDownloadURL: srvURL + "/dl/win"},
+					{Name: "sandclave-studio-v0.3.0-windows-amd64-setup.exe", BrowserDownloadURL: srvURL + "/dl/win"},
 					{Name: "SHA256SUMS.txt", BrowserDownloadURL: srvURL + "/dl/sums"},
 				},
 			})
 		case "/dl/sums":
-			_, _ = w.Write([]byte(strings.Repeat("0", 64) + "  sandclave-studio-windows-amd64.exe\n"))
+			_, _ = w.Write([]byte(strings.Repeat("0", 64) + "  sandclave-studio-v0.3.0-windows-amd64-setup.exe\n"))
 		case "/dl/win":
 			_, _ = w.Write(payload)
 		}
@@ -243,16 +244,16 @@ func TestUpdaterFallsBackToLatestReleasePageOnRateLimit(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/repos/sandclave/sandclave-studio/releases/latest":
+		case "/repos/sandclave/studio/releases/latest":
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
-		case "/sandclave/sandclave-studio/releases/latest":
-			http.Redirect(w, r, "/sandclave/sandclave-studio/releases/tag/v0.2.0", http.StatusFound)
-		case "/sandclave/sandclave-studio/releases/tag/v0.2.0":
+		case "/sandclave/studio/releases/latest":
+			http.Redirect(w, r, "/sandclave/studio/releases/tag/v0.2.0", http.StatusFound)
+		case "/sandclave/studio/releases/tag/v0.2.0":
 			t.Fatal("fallback must not download the full HTML release page")
-		case "/sandclave/sandclave-studio/releases/download/v0.2.0/SHA256SUMS.txt":
+		case "/sandclave/studio/releases/download/v0.2.0/SHA256SUMS.txt":
 			_, _ = w.Write([]byte(sumLine))
-		case "/sandclave/sandclave-studio/releases/download/v0.2.0/sandclave-studio-linux-amd64.tar.gz":
+		case "/sandclave/studio/releases/download/v0.2.0/sandclave-studio-linux-amd64.tar.gz":
 			if r.Method == http.MethodHead {
 				w.WriteHeader(http.StatusOK)
 				return
@@ -293,7 +294,7 @@ func TestUpdaterFallsBackToLatestReleasePageOnRateLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("check via web fallback: %v", err)
 	}
-	wantReleaseURL := srv.URL + "/sandclave/sandclave-studio/releases/tag/v0.2.0"
+	wantReleaseURL := srv.URL + "/sandclave/studio/releases/tag/v0.2.0"
 	if !st.UpdateAvailable || st.LatestVersion != "v0.2.0" || !st.CanSelfUpdate || st.ReleaseURL != wantReleaseURL {
 		t.Fatalf("unexpected fallback status: %+v", st)
 	}
@@ -308,5 +309,101 @@ func TestUpdaterFallsBackToLatestReleasePageOnRateLimit(t *testing.T) {
 	gotBytes, err := os.ReadFile(exe)
 	if err != nil || string(gotBytes) != "new-binary-from-web-fallback-v0.2.0" {
 		t.Fatalf("updated binary = %q (%v)", gotBytes, err)
+	}
+}
+
+func TestWindowsInstallerUpdate(t *testing.T) {
+	const tag = "v0.4.0-rc.1"
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			name := "sandclave-studio-" + tag + "-windows-" + arch + "-setup.exe"
+			payload := []byte("verified NSIS installer")
+			var base string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/sandclave/studio/releases/latest":
+					if arch == "arm64" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(githubRelease{TagName: tag, Assets: []githubReleaseAsset{
+						{Name: name, BrowserDownloadURL: base + "/download/" + name},
+						{Name: "SHA256SUMS.txt", BrowserDownloadURL: base + "/download/SHA256SUMS.txt"},
+					}})
+				case "/sandclave/studio/releases/latest":
+					http.Redirect(w, r, "/sandclave/studio/releases/tag/"+tag, http.StatusFound)
+				case "/download/SHA256SUMS.txt", "/sandclave/studio/releases/download/" + tag + "/SHA256SUMS.txt":
+					_, _ = w.Write([]byte(shaHex(payload) + "  " + name + "\n"))
+				case "/download/" + name, "/sandclave/studio/releases/download/" + tag + "/" + name:
+					_, _ = w.Write(payload)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			base = srv.URL
+			exe := filepath.Join(t.TempDir(), "sandclave-studio.exe")
+			if err := os.WriteFile(exe, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			u := &updater{repo: defaultUpdateRepo, apiBase: base, webBase: base, currentVersion: "v0.3.0", goos: "windows", goarch: arch,
+				exePath: exe, httpClient: srv.Client(), downloadClient: srv.Client()}
+			st, err := u.check(t.Context())
+			if err != nil || !st.UpdateAvailable || !st.CanSelfUpdate || st.AssetName != name || u.expectedSHA != shaHex(payload) {
+				t.Fatalf("unexpected installer selection: %+v %v", st, err)
+			}
+			var installer string
+			u.startSetup = func(path, current string) error {
+				if filepath.Base(path) != name || current != exe {
+					t.Fatalf("incorrect setup paths: %q %q", path, current)
+				}
+				installer = path
+				return nil
+			}
+			quit := make(chan struct{})
+			if err := u.apply(t.Context(), func() { close(quit) }); err != nil {
+				t.Fatal(err)
+			}
+			if installer == "" {
+				t.Fatal("no installer handed off")
+			}
+			defer os.RemoveAll(filepath.Dir(installer))
+			select {
+			case <-quit:
+			case <-time.After(3 * time.Second):
+				t.Fatal("Studio did not request shutdown")
+			}
+			if got, err := os.ReadFile(installer); err != nil || !bytes.Equal(got, payload) {
+				t.Fatal("installer removed before handoff", err)
+			}
+			if got, err := os.ReadFile(exe); err != nil || string(got) != "original" {
+				t.Fatal("installer overwrote the running executable", err)
+			}
+		})
+	}
+}
+
+func TestWindowsInstallerFailures(t *testing.T) {
+	for _, tag := range []string{"", "v1.2.3-../../unsafe", "v1.2.3+unsafe:tag"} {
+		if name := assetNameFor("windows", "amd64", tag); name != "" {
+			t.Fatal(name)
+		}
+	}
+	payload := []byte("installer")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+	defer srv.Close()
+	u := &updater{goos: "windows", downloadClient: srv.Client(), downloadURL: srv.URL,
+		st: updateStatus{UpdateAvailable: true, CanSelfUpdate: true, AssetName: assetNameFor("windows", "amd64", "v1.2.3")}}
+	var staged string
+	u.startSetup = func(path, _ string) error { staged = path; return os.ErrPermission }
+	if err := u.apply(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "missing Windows installer checksum") || staged != "" {
+		t.Fatal("unchecked installer accepted", err)
+	}
+	u.expectedSHA = shaHex(payload)
+	if err := u.apply(t.Context(), nil); err != os.ErrPermission || staged == "" || u.status().Applying {
+		t.Fatal("helper startup failure did not reset update state", err)
+	}
+	if _, err := os.Stat(staged); !os.IsNotExist(err) {
+		t.Fatal("stale installer", err)
 	}
 }

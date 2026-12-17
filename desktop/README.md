@@ -31,9 +31,10 @@ directory manages the native window, the private proxy and optional local runtim
     never shows mismatched edges;
   - `close`: the app's own close button (see the next point);
   - `update/status`, `update/check`, `update/apply`, `open-url`: self-updater
-    against GitHub Releases (`SHA256SUMS.txt` verification, atomic replacement
-    on Windows/macOS `.app`/writable Linux installs, and release-page fallback
-    for `.deb` system installs).
+    against GitHub Releases. Windows verifies the versioned setup EXE against
+    `SHA256SUMS.txt`, closes Studio, runs the per-user installer and reopens
+    the app. macOS and writable Linux installs use the update archives.
+    System-wide `.deb` installs link to the release page.
   - `secrets/status`, `secrets/get`, `secrets/set`, `secrets/delete`: OS
     keychain storage (`windows-credman` via Win32 `advapi32.dll`,
     `macos-keychain` via `/usr/bin/security`, `linux-secret-service` via
@@ -72,7 +73,7 @@ From this directory, set `SANDCLAVE_DIR` to the Runtime checkout if it is outsid
 
 Bundled builds need `curl` and, for Windows or macOS targets, `tar`. [bundle-sandbox.mjs](../web/scripts/bundle-sandbox.mjs) verifies the Alpine root filesystem and caches inputs under `~/.cache/sandclave-studio`. No registry pull is needed when launching the sandbox.
 
-Windows setup and the macOS `.pkg` invoke `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. On portable builds, unattended macOS installs and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
+Windows setup and the macOS `.pkg` invoke `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. For unattended macOS installs, retries and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
 
 The Linux `.deb` depends on `runsc`. Use APT with a repository providing [gVisor](https://gvisor.dev/docs/user_guide/install/). The portable tarball also uses `/usr/bin/runsc`. Studio leaves APT sources and system packages under administrator control.
 
@@ -86,6 +87,8 @@ On a supported machine with public HTTPS, run `SANDCLAVE_TEST_SHELL=1 make test-
     make test-bundled # private connection, echo, restart, stop, recovery
 
 The build uses plain Go and the `bundled` tag. An unpaired Go development build remains a remote client. The bundle script checks the runtime declarations against the editor and builds for the selected OS and architecture. Updates replace the app and runtime together. Existing workspaces live outside the application.
+
+Windows releases publish only the AMD64 and ARM64 setup EXEs. The standalone executables from `make windows` are local build inputs. Users on older versions that look for standalone EXEs need to run the matching installer once.
 
 For tag releases, set the repository variable `SANDCLAVE_RUNTIME_REF` to the full 40-character commit SHA of a compatible published runtime. Manual releases accept `runtime_ref` as an override. CI refuses an unpinned release.
 
@@ -115,7 +118,7 @@ For tag releases, set the repository variable `SANDCLAVE_RUNTIME_REF` to the ful
 2. **Packaging & signing.** Cross-platform packaging scripts live under
    `desktop/packaging/{windows,macos,linux}` and are wired into
    `.github/workflows/release.yml` (Windows NSIS installer with WebView2
-   bootstrapper check, macOS `.app` / `.pkg` / `.dmg` / `.tar.gz`, Linux `.deb` +
+   bootstrapper check, macOS `.pkg` installer and `.tar.gz` update archive, Linux `.deb` +
    user-local `.tar.gz`, plus `SHA256SUMS.txt` used by the built-in updater).
    Windows Authenticode signing and Apple Developer signing / notarisation are
    not configured yet (macOS builds use ad-hoc `codesign`).

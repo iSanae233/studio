@@ -18,7 +18,7 @@ function statusOf(over: Partial<UpdateStatus> = {}): UpdateStatus {
     latest_version: 'v0.1.0',
     update_available: false,
     is_dev: false,
-    repo: 'sandclave/sandclave-studio',
+    repo: 'sandclave/studio',
     platform: 'linux',
     arch: 'amd64',
     can_self_update: true,

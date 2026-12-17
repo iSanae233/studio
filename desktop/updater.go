@@ -1,9 +1,8 @@
 package main
 
 // In-app self-updater for Sandclave Studio desktop: checks GitHub Releases for
-// the configured repository, verifies SHA-256 digests against SHA256SUMS.txt
-// when present, atomically replaces the running executable (or macOS .app
-// bundle), and spawns the updated binary after the old process exits.
+// the configured repository. Windows runs the verified per-user installer.
+// Linux and macOS replace the executable or .app from the update archive.
 
 import (
 	"archive/tar"
@@ -22,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	goruntime "runtime"
 	"strconv"
 	"strings"
@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	defaultUpdateRepo = "sandclave/sandclave-studio"
+	defaultUpdateRepo = "sandclave/studio"
 	defaultGitHubAPI  = "https://api.github.com"
 	defaultGitHubWeb  = "https://github.com"
 	maxUpdateBytes    = 256 << 20 // 256 MiB asset cap
@@ -83,6 +83,7 @@ type updater struct {
 	exePath        string
 	httpClient     *http.Client
 	downloadClient *http.Client
+	startSetup     func(installer, exePath string) error
 	relaunch       func(exePath, appPath, goos string) error
 
 	// Latest check state.
@@ -118,6 +119,7 @@ func newUpdater(currentVersion string) *updater {
 		exePath:        exe,
 		httpClient:     &http.Client{Timeout: 20 * time.Second},
 		downloadClient: &http.Client{Timeout: 5 * time.Minute},
+		startSetup:     startWindowsSetup,
 		relaunch:       defaultRelaunch,
 	}
 	u.st = u.baseStatus()
@@ -138,7 +140,7 @@ func (u *updater) baseStatus() updateStatus {
 }
 
 func (u *updater) canUpdateTarget() (bool, string) {
-	if assetNameFor(u.goos, u.goarch) == "" {
+	if !supportedUpdateTarget(u.goos, u.goarch) {
 		return false, "unsupported_platform"
 	}
 	if u.exePath == "" {
@@ -224,12 +226,14 @@ func (u *updater) check(ctx context.Context) (updateStatus, error) {
 		return u.status(), decodeErr
 	}
 
-	wantAsset := assetNameFor(goos, goarch)
+	wantAsset := assetNameFor(goos, goarch, rel.TagName)
 	var downloadURL, sumsURL string
 	for _, a := range rel.Assets {
 		switch a.Name {
 		case wantAsset:
-			downloadURL = a.BrowserDownloadURL
+			if wantAsset != "" {
+				downloadURL = a.BrowserDownloadURL
+			}
 		case "SHA256SUMS.txt":
 			sumsURL = a.BrowserDownloadURL
 		}
@@ -335,10 +339,10 @@ func (u *updater) checkReleasePage(ctx context.Context, repo, webBase, goos, goa
 
 	escapedTag := url.PathEscape(tag)
 	releaseURL := strings.TrimRight(webBase, "/") + "/" + repo + "/releases/tag/" + escapedTag
-	wantAsset := assetNameFor(goos, goarch)
+	wantAsset := assetNameFor(goos, goarch, tag)
 	var downloadURL, expectedSHA string
 	if wantAsset != "" {
-		candidateDL := strings.TrimRight(webBase, "/") + "/" + repo + "/releases/download/" + escapedTag + "/" + wantAsset
+		candidateDL := strings.TrimRight(webBase, "/") + "/" + repo + "/releases/download/" + escapedTag + "/" + url.PathEscape(wantAsset)
 		exists, err := u.headAssetExists(ctx, baseClient, candidateDL, cur)
 		if err != nil {
 			return base, err
@@ -461,9 +465,7 @@ func (u *updater) setResult(st updateStatus, downloadURL, expectedSHA string) {
 	u.expectedSHA = expectedSHA
 }
 
-// apply downloads the checked release asset, verifies SHA-256 (when available),
-// atomically swaps the running binary or .app bundle, and launches the updated
-// copy before calling quit.
+// apply stages the selected update before requesting a graceful shutdown.
 func (u *updater) apply(ctx context.Context, quit func()) error {
 	u.mu.Lock()
 	if u.st.Applying {
@@ -500,7 +502,15 @@ func (u *updater) apply(ctx context.Context, quit func()) error {
 	if err != nil {
 		return fail(err)
 	}
-	defer os.RemoveAll(tmpDir)
+	setupStarted := false
+	defer func() {
+		if !setupStarted {
+			os.RemoveAll(tmpDir)
+		}
+	}()
+	if goos == "windows" && wantSHA == "" {
+		return fail(errors.New("missing Windows installer checksum in SHA256SUMS.txt"))
+	}
 
 	dlFile := filepath.Join(tmpDir, assetName)
 	gotSHA, err := downloadToFile(ctx, u.downloadClient, u.currentVersion, dlURL, dlFile, maxUpdateBytes)
@@ -514,9 +524,11 @@ func (u *updater) apply(ctx context.Context, quit func()) error {
 	appPath := appBundleRoot(exePath)
 	switch {
 	case goos == "windows":
-		if err := swapExecutableFile(dlFile, exePath); err != nil {
+		// The helper owns the temporary directory until setup exits.
+		if err := u.startSetup(dlFile, exePath); err != nil {
 			return fail(err)
 		}
+		setupStarted = true
 	case goos == "darwin" && appPath != "":
 		if err := installMacAppArchive(dlFile, appPath); err != nil {
 			return fail(err)
@@ -532,7 +544,7 @@ func (u *updater) apply(ctx context.Context, quit func()) error {
 		// Brief delay lets the HTTP handler send its {"ok":true} JSON response
 		// before the process exits.
 		time.Sleep(150 * time.Millisecond)
-		if relaunch != nil {
+		if goos != "windows" && relaunch != nil {
 			_ = relaunch(exePath, appPath, goos)
 		}
 		if quit != nil {
@@ -576,9 +588,7 @@ func downloadToFile(ctx context.Context, client *http.Client, currentVersion, ur
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// swapExecutableFile replaces exePath with newFile atomically enough for a
-// running Windows binary (Windows allows renaming a running .exe away, then
-// putting the replacement in its path).
+// swapExecutableFile installs the binary extracted from a portable archive.
 func swapExecutableFile(newFile, exePath string) error {
 	dir := filepath.Dir(exePath)
 	staged, err := os.CreateTemp(dir, ".sandclave-studio-new-*")
@@ -820,16 +830,41 @@ func extractTarGzSafe(archivePath, dest string) error {
 	return nil
 }
 
+// Start the helper before quitting so failure to start it leaves Studio open.
+// Pass paths as data. NSIS uses the existing per-user installation directory.
+func startWindowsSetup(installer, exePath string) error {
+	const script = `
+$ErrorActionPreference = 'Stop'
+$setup = $env:STUDIO_SETUP_PATH
+$exe = $env:STUDIO_EXE_PATH
+$parent = Get-Process -Id $env:STUDIO_PARENT_PID -ErrorAction SilentlyContinue
+try {
+    if ($parent -and -not $parent.WaitForExit(120000)) { exit 1 }
+    $result = Start-Process -FilePath $setup -ArgumentList '/S','/STUDIOUPDATE' -PassThru -Wait
+    if ($result.ExitCode -eq 0) {
+        $dir = (Get-ItemProperty -LiteralPath 'HKCU:\Software\SandclaveStudio' -Name InstallDir).InstallDir
+        $exe = Join-Path $dir 'sandclave-studio.exe'
+    }
+} finally {
+    Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Split-Path -Parent $setup) -ErrorAction SilentlyContinue
+    if (!$parent -or $parent.HasExited) { Start-Process -FilePath $exe }
+}`
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	cmd.Env = append(os.Environ(), "STUDIO_SETUP_PATH="+installer, "STUDIO_EXE_PATH="+exePath, "STUDIO_PARENT_PID="+strconv.Itoa(os.Getpid()))
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = cmd.Process.Release()
+	return nil
+}
+
 // defaultRelaunch waits for the current PID to exit (avoiding SingleInstanceLock
 // collisions) and starts the newly installed executable or .app bundle.
 func defaultRelaunch(exePath, appPath, goos string) error {
 	pid := strconv.Itoa(os.Getpid())
 	switch goos {
-	case "windows":
-		escExe := strings.ReplaceAll(exePath, "'", "''")
-		ps := fmt.Sprintf("Wait-Process -Id %s -Timeout 10 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 150; Start-Process -FilePath '%s'", pid, escExe)
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps)
-		return cmd.Start()
 	case "darwin":
 		target := exePath
 		sh := `i=0; while kill -0 "$1" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i+1)); done; exec "$2" >/dev/null 2>&1 &`
@@ -897,23 +932,30 @@ func canWriteDir(dir string) bool {
 	return true
 }
 
-func assetNameFor(goos, goarch string) string {
-	if goarch != "amd64" && goarch != "arm64" {
+func supportedUpdateTarget(goos, goarch string) bool {
+	switch goos {
+	case "linux", "windows":
+		return goarch == "amd64" || goarch == "arm64"
+	case "darwin":
+		return goarch == "arm64"
+	}
+	return false
+}
+
+// Only a safe filename component may be interpolated from a remote tag.
+var installerTag = regexp.MustCompile(`^v[0-9][0-9A-Za-z.+-]*$`)
+
+func assetNameFor(goos, goarch, tag string) string {
+	if !supportedUpdateTarget(goos, goarch) {
 		return ""
 	}
-	switch goos {
-	case "windows":
-		return "sandclave-studio-windows-" + goarch + ".exe"
-	case "darwin":
-		if goarch != "arm64" {
+	if goos == "windows" {
+		if !installerTag.MatchString(tag) || !isSemver(tag) {
 			return ""
 		}
-		return "sandclave-studio-darwin-arm64.tar.gz"
-	case "linux":
-		return "sandclave-studio-linux-" + goarch + ".tar.gz"
-	default:
-		return ""
+		return "sandclave-studio-" + tag + "-windows-" + goarch + "-setup.exe"
 	}
+	return "sandclave-studio-" + goos + "-" + goarch + ".tar.gz"
 }
 
 func parseSHA256Sums(text string) map[string]string {

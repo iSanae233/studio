@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   windows:
-    name: windows (amd64 + arm64 + nsis)
+    name: windows installers (amd64 + arm64)
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -70,6 +70,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ inputs.version }}"
+          if ($env:GITHUB_REF_TYPE -eq "tag") { $ver = $env:GITHUB_REF_NAME }
           if (-not $ver) { $ver = $env:GITHUB_REF_NAME }
           if (-not $ver) { $ver = "dev" }
           $outDir = Join-Path (Get-Location) "release-out"
@@ -79,7 +80,7 @@ jobs:
           $env:GOOS = "windows"
           foreach ($arch in @("amd64", "arm64")) {
             $env:GOARCH = $arch
-            $bin = Join-Path $outDir "sandclave-studio-windows-$arch.exe"
+            $bin = Join-Path $env:RUNNER_TEMP "sandclave-studio-$arch.exe"
             node web/scripts/bundle-runtime.mjs runtime
             if ($LASTEXITCODE -ne 0) { throw "Runtime build failed" }
             Push-Location desktop
@@ -98,7 +99,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-artifacts
-          path: release-out/*
+          path: release-out/*-setup.exe
+          if-no-files-found: error
 
   macos:
     name: macos (arm64)
@@ -132,7 +134,7 @@ jobs:
           cd web && npm ci && npm run build
           cd ..
           node web/scripts/desktop-assets.mjs sync
-      - name: Build desktop binary & package (.app/.pkg/.dmg/.tar.gz)
+      - name: Build macOS installer and update archive (.pkg/.tar.gz)
         run: |
           VER="${{ inputs.version }}"
           VER="${VER:-$GITHUB_REF_NAME}"
