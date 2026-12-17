@@ -210,7 +210,7 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
     }
   }, [client])
 
-  const send = (text: string, actAs = '', attachments?: MediaPart[], traceDetails = false): boolean => {
+  const send = (text: string, actAs = '', attachments?: MediaPart[], traceDetails?: boolean): boolean => {
     const { agent: a, thread: th } = session.current
     const atts = attachments && attachments.length > 0 ? attachments : undefined
     if (inFlight.current || a === '' || (text.trim() === '' && !atts)) return false
@@ -382,7 +382,7 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
           thread: th,
           text,
           ...(atts ? { attachments: atts } : {}),
-          ...(traceDetails ? { trace_details: true } : {}),
+          ...(traceDetails === undefined ? {} : { trace_details: traceDetails }),
           ...(acting ? { act_as_user: acting } : {}),
         },
         onEvent,

@@ -1,8 +1,10 @@
-import { Copy } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Braces, Copy } from 'lucide-react'
 import { Button, Chip, IconButton, Modal, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { copyText } from '@/lib/format'
-import { formatTraceDuration, traceFailed, traceObject, traceRaw, type AggregatedTraceItem } from '@/lib/trace'
+import { formatTraceDuration, traceFailed, traceRaw, type AggregatedTraceItem } from '@/lib/trace'
+import { traceDetails, traceExcerpt, type TraceBlock } from '@/lib/traceDetails'
 import { toast } from '@/state/ui'
 
 async function copy(text: string) {
@@ -10,88 +12,84 @@ async function copy(text: string) {
   else toast(t('common.copyFailed'), 'danger')
 }
 
-function Block({ title, text, error }: { title: string; text?: string; error?: boolean }) {
-  if (!text) return null
+function Block({ title, text, error }: TraceBlock) {
+  const [expanded, setExpanded] = useState(false)
+  const excerpt = traceExcerpt(text)
   return (
     <section>
-      <div className="mb-1 flex items-center justify-between gap-2 text-sm font-semibold">
-        {title}
+      <div className="mb-1 flex items-center gap-2 text-sm font-semibold">
+        <span className="mr-auto">{title}</span>
+        {excerpt !== text && (
+          <Button size="sm" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {t(expanded ? 'playground.collapseOutput' : 'playground.expandOutput')}
+          </Button>
+        )}
         <IconButton icon={Copy} label={t('playground.copyBlock', { name: title })} onClick={() => void copy(text)} />
       </div>
-      <pre className={cx('max-h-64 overflow-auto whitespace-pre-wrap rounded-ctl border border-line bg-bg p-3 font-mono text-xs leading-relaxed [overflow-wrap:anywhere]', error && 'text-danger')}>{text}</pre>
+      <pre className={cx('max-h-64 overflow-auto whitespace-pre-wrap rounded-ctl border border-line bg-bg p-3 font-mono text-sm leading-relaxed [overflow-wrap:anywhere]', error && 'text-danger')}>
+        {expanded ? text : excerpt}
+      </pre>
     </section>
   )
 }
 
-function pretty(text?: string) {
-  if (!text || !/^\s*[\[{]/.test(text)) return text
-  try { return JSON.stringify(JSON.parse(text), null, 2) }
-  catch { return text }
+type Props = { onClose: () => void; captureAction?: ReactNode }
+
+export function TraceInspector({ item, ...props }: Props & { item?: AggregatedTraceItem }) {
+  return item ? <Operation key={item.key} item={item} {...props} /> : null
 }
 
-export function TraceInspector({ item, onClose }: { item?: AggregatedTraceItem; onClose: () => void }) {
-  if (!item) return null
+function Operation({ item, onClose, captureAction }: Props & { item: AggregatedTraceItem }) {
+  const [raw, setRaw] = useState(false)
   const ev = item.event
-  const raw = traceRaw(item)
-  const input = item.startEvent?.text
-  const shell = ev.op?.startsWith('shell.')
-  const request = shell ? traceObject(input) : undefined
-  const result = shell ? traceObject(item.endEvent?.text) : undefined
-  const { cmd, ...options } = request ?? {}
-  const { stdout, stderr, ...metadata } = result ?? {}
-  const hasStreams = typeof stdout === 'string' || typeof stderr === 'string'
+  const details = traceDetails(item)
   const duration = formatTraceDuration(item.durationMs ?? ev.duration_ms)
-  const capture = item.startEvent?.capture ?? ev.capture
-  const noPayload = !input && !item.endEvent?.text
+  const failed = traceFailed(ev)
   return (
-    <Modal open onClose={onClose} title={ev.op || ev.kind} width={716}
-      subtitle={t('playground.eventTitle', { seq: ev.seq }) + ' · ' + ev.agent}
+    <Modal open onClose={onClose} title={ev.op || ev.kind} width={660}
+      subtitle={[ev.agent, duration].filter(Boolean).join(' · ')}
       footer={<>
-        <Button icon={Copy} onClick={() => void copy(raw)}>{t('playground.copyJson')}</Button>
+        <Button size="sm" variant="ghost" className="mr-auto" icon={Braces} aria-pressed={raw} onClick={() => setRaw(!raw)}>
+          {t(raw ? 'playground.backToDetails' : 'playground.rawJson')}
+        </Button>
+        {raw && <Button icon={Copy} onClick={() => void copy(traceRaw(item))}>{t('playground.copyJson')}</Button>}
         <Button variant="primary" onClick={onClose}>{t('common.done')}</Button>
       </>}
     >
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {item.isOp && <Chip tone={item.running ? 'accent' : traceFailed(ev) ? 'danger' : item.endEvent ? 'success' : 'neutral'}>
-            {item.running ? t('playground.statusRunning') : !item.endEvent ? t('playground.incomplete')
-              : traceFailed(ev) ? t('playground.opFailed') : t('playground.opComplete')}
-          </Chip>}
-          {duration && <Chip>{duration}</Chip>}
-          {ev.exit_code !== undefined && <Chip tone={ev.exit_code !== 0 ? 'danger' : 'neutral'}>{t('playground.exitCode', { code: ev.exit_code })}</Chip>}
-          {ev.timed_out && <Chip tone="danger">{t('playground.opTimeout')}</Chip>}
-          {(ev.truncated || item.startEvent?.truncated) && <Chip tone="warning">{t('playground.opTruncated')}</Chip>}
-          {ev.http_status !== undefined && <Chip>HTTP {ev.http_status}</Chip>}
-          {ev.job_state && <Chip>{ev.job_state}</Chip>}
-          {[...new Set([ev.tool, ev.model, ev.target])].map(x => x && <Chip key={x}>{x}</Chip>)}
-          {!!ev.messages && <Chip>{t('playground.messageCount', { n: ev.messages })}</Chip>}
-          {!!ev.tool_calls && <Chip>{t('playground.toolCalls', { n: ev.tool_calls })}</Chip>}
-          {!!(ev.tokens_in || ev.tokens_out) && <Chip>{t('playground.costTokens', { in: ev.tokens_in || 0, out: ev.tokens_out || 0 })}</Chip>}
-        </div>
-        {ev.err && <Block title={t('playground.opError')} text={ev.err} error />}
-        {typeof cmd === 'string' ? <>
-          <Block title={t('playground.opCommand')} text={cmd} />
-          {Object.keys(options).length > 0 && <Block title={t('playground.opOptions')} text={JSON.stringify(options, null, 2)} />}
-        </> : <Block title={t('playground.opInput')} text={pretty(input)} />}
-        {hasStreams ? <>
-          {stdout === '' && stderr === '' && <p className="text-sm text-muted">{t('playground.noShellOutput')}</p>}
-          <Block title="stdout" text={typeof stdout === 'string' ? stdout : undefined} />
-          <Block title="stderr" text={typeof stderr === 'string' ? stderr : undefined} error />
-          <details><summary className="cursor-pointer text-sm text-muted">{t('playground.resultMeta')}</summary>
-            <Block title={t('playground.opOutput')} text={JSON.stringify(metadata, null, 2)} />
-          </details>
-        </> : <Block title={t('playground.opOutput')} text={pretty(item.isOp ? item.endEvent?.text : ev.text)} />}
-        {item.isOp && noPayload && !item.running && (
-          <p className="rounded-ctl bg-surface2 p-3 text-sm text-muted">
-            {capture === 'protected' ? t('playground.protectedPayload')
-              : capture === 'details' || capture === 'payloads' ? t('playground.summaryOnly') : t('playground.captureHint')}
-          </p>
-        )}
-        <details open={!item.isOp && !ev.text && !ev.err}>
-          <summary className="cursor-pointer text-sm text-muted">{t('playground.rawJson')}</summary>
-          <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{raw}</pre>
-        </details>
-      </div>
+      {raw ? <pre className="whitespace-pre-wrap font-mono text-xs [overflow-wrap:anywhere]">{traceRaw(item)}</pre> :
+        <div className="flex min-w-0 flex-col gap-3">
+          {item.isOp && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip tone={item.running ? 'accent' : !item.endEvent ? 'neutral' : failed ? 'danger' : 'success'}>
+                {item.running ? t('playground.statusRunning') : !item.endEvent ? t('playground.incomplete')
+                  : failed ? t('playground.opFailed') : t('playground.opComplete')}
+              </Chip>
+              {ev.exit_code !== undefined && <Chip tone={ev.exit_code !== 0 ? 'danger' : 'neutral'}>{t('playground.exitCode', { code: ev.exit_code })}</Chip>}
+              {ev.http_status !== undefined && <Chip tone={ev.http_status >= 400 ? 'danger' : 'neutral'}>HTTP {ev.http_status}</Chip>}
+              {ev.timed_out && <Chip tone="danger">{t('playground.opTimeout')}</Chip>}
+              {ev.job_state && <Chip>{ev.job_state}</Chip>}
+              {details.truncated && <Chip tone="warning">{t('playground.opTruncated')}</Chip>}
+            </div>
+          )}
+          {details.hint && <p className="text-sm leading-relaxed">{details.hint}</p>}
+          {details.facts.length > 0 && (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-5 gap-y-1.5 text-sm">
+              {details.facts.map(([label, value]) => (
+                <div className="contents" key={label}>
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="line-clamp-3 font-mono [overflow-wrap:anywhere]" title={value}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {details.blocks.map(block => <Block key={block.title} {...block} />)}
+          {details.notice && (
+            <div className="flex flex-wrap items-center gap-2 rounded-ctl bg-surface2 p-3 text-sm text-muted">
+              <p className="min-w-44 flex-1">{details.notice}</p>
+              {details.off && (captureAction || <p className="w-full">{t('playground.captureHint')}</p>)}
+            </div>
+          )}
+        </div>}
     </Modal>
   )
 }

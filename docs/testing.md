@@ -109,9 +109,13 @@ If you want `/help` live on your local starter, review the pending files before 
 
 Open an operation in **Playground → Trace** or **Event Center**. For `shell.run`, check the exit code and timeout first. The host can return `ok: true` when a command exits with code 1. The **Errors only** filter includes these commands and HTTP responses with status 400 or higher.
 
-To inspect a command in the bundled desktop workspace, select **Capture next turn** in **Playground → Trace**, confirm, then send one message. Open the shell row to copy the command, check packages and options, and read stdout and stderr separately. Model calls show the requested tools and finish reason when available. HTTP inputs omit headers, query strings and request bodies.
+Bundled desktop workspaces record operation details automatically for Playground, channel and background activity. Open a shell row to copy the command, check packages, and read stdout and stderr. Model calls show the tools and stop reason when available. This mode omits chat messages, model prompts, HTTP headers and request bodies.
 
-The option resets after sending. Details stay in the session’s trace buffer until evicted or cleared. Anyone who can read that trace may see sensitive data, even with masking. Review it before sharing. An earlier trace cannot recover an unrecorded command.
+In **Playground → Trace**, click **Operation details on** to disable capture for the open thread. **Capture details** lets you resume for one message or for this thread. Leaving the thread restores the workspace default. To start with capture off throughout the workspace, set `runtime.studio.local_trace_details` to `false` and restart. Standalone servers default to metadata only.
+
+Long output previews show the beginning and end. Expand a stream to see all recorded text. A **Truncated** badge means the runtime discarded some data. **Raw JSON** reveals the original event pair.
+
+Details stay in the session’s trace buffer until evicted or cleared. Anyone who can read that trace may see sensitive data, even with masking. Review it before sharing. An earlier trace cannot recover an unrecorded command.
 
 1. In **Flow**, identify the branch that ran. In **Trace**, find the first failed operation or safety decision. Check its duration and errors before investigating later events.
 2. Scrub through captured events to inspect their order. Moving the cursor does not reissue requests. Payload capture is optional, so a blank message in the trace alone cannot tell you what the model saw.

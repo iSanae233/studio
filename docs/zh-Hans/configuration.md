@@ -112,7 +112,8 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `studio.workspace` | string | <config dir>/studio | 单文件部署把 Studio 的循环和提示词写在这里。目录部署则写自己的 `loops/`、`prompts/` 和 `profiles/` |
 | `studio.trace_events` | int | 2000 | 每个会话为追踪时间线保留的事件数（有界环形缓冲，最旧的先丢） |
 | `studio.trace_sessions` | int | 200 | 保留多少个会话的追踪环；超过就淘汰最久未活动的 |
-| `studio.trace_payloads` | bool | false | 记录各会话的消息、回复、操作输入和结果，可能暴露敏感信息。[本地单轮调试](testing.md#read-a-trace)无需开启。默认保留退出码、超时状态、HTTP 状态码、耗时和 Token 数量 |
+| `studio.local_trace_details` | bool | true | 仅适用于桌面版内置工作区。设为 `false` 后默认只记录元数据，仍可在调试台手动记录详情。独立服务器忽略此设置。 |
+| `studio.trace_payloads` | bool | false | 记录各会话的消息、回复、操作输入和结果，可能暴露敏感信息。[本地调试](testing.md#read-a-trace)无需开启。默认保留退出码、超时状态、HTTP 状态码、耗时和 Token 数量 |
 | `studio.chat_timeout` | duration | 120s | 调试台一轮最多等多久，超时则带着部分回复和 `timed_out` 返回 |
 | `identity.enabled` | bool | false | 为每个入站生成稳定的用户 UUID；把 `from` 改写为 `user:<uuid>`，`session.push_user` 也随之可用。开启会重新划定现有状态的范围 —— 见表格下方的说明 |
 | `identity.persistence` | string | <persistence dir>/identity.db | 身份注册表的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |

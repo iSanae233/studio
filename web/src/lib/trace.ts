@@ -164,6 +164,8 @@ export function tracePreview(item: AggregatedTraceItem): string {
   if (ev.job_state) parts.push(ev.job_state)
   if (typeof primary === 'string') {
     parts.push(input?.method ? String(input.method) + ' ' + primary : primary)
+  } else if (ev.op?.startsWith('shell.') && ev.exit_code === 127 && !ev.timed_out) {
+    parts.push(t('playground.notFoundShort'))
   } else if (ev.op === 'llm.chat' && ev.capture === 'details') {
     const names = traceObject(item.endEvent?.text)?.requested_tools
     if (Array.isArray(names) && names.length) parts.push(names.filter(n => typeof n === 'string').join(', '))
@@ -171,6 +173,10 @@ export function tracePreview(item: AggregatedTraceItem): string {
     parts.push(ev.target)
   } else if (text && ev.op === 'tools.run') {
     parts.push(text.slice(0, 200))
+  }
+  if (ev.op?.startsWith('shell.') && ev.exit_code && !ev.err) {
+    const stderr = traceObject(item.endEvent?.text)?.stderr
+    if (typeof stderr === 'string' && stderr.trim()) parts.push(stderr.trim().split('\n')[0])
   }
   return parts.join(' · ').slice(0, 300).replace(/\s+/g, ' ')
 }

@@ -62,15 +62,16 @@ func TestPairedWorkspace(t *testing.T) {
 		deadline := time.Now().Add(150 * time.Second)
 		for {
 			var state struct {
-				Shell        string `json:"studio_shell"`
-				TraceDetails bool   `json:"studio_trace_details"`
+				Shell          string `json:"studio_shell"`
+				TraceDetails   bool   `json:"studio_trace_details"`
+				DefaultDetails bool   `json:"studio_trace_details_default"`
 			}
 			res := call("GET", "/admin/api/state", "")
 			if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil {
 				t.Fatal(err)
 			}
-			if !state.TraceDetails {
-				t.Fatal("paired workspace did not advertise one-turn trace capture")
+			if !state.TraceDetails || !state.DefaultDetails {
+				t.Fatal("paired workspace did not advertise default operation details")
 			}
 			if strings.HasSuffix(state.Shell, ":"+want) {
 				return
@@ -142,7 +143,7 @@ function loop(): void {
 		}
 		change("open", "personal")
 		waitShell("ready")
-		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello","trace_details":true}`)
+		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello"}`)
 		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
 			t.Fatalf("shell chat %d: %.900s", res.Code, res.Body.String()[max(0, res.Body.Len()-900):])
 		}
@@ -158,6 +159,9 @@ function loop(): void {
 		}
 		var input, output bool
 		for _, ev := range snapshot.Events {
+			if (ev.Kind == "turn.start" || ev.Kind == "reply" || ev.Op == "session.send") && ev.Text != "" {
+				t.Fatal("operation details captured message or reply text")
+			}
 			if ev.Op != "shell.run" || ev.Capture != "details" {
 				continue
 			}
@@ -176,9 +180,13 @@ function loop(): void {
 		if !input || !output {
 			t.Fatalf("missing shell trace details (input=%v, output=%v, events=%d)", input, output, len(snapshot.Events))
 		}
-		next := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next"}`)
+		next := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next","trace_details":false}`)
 		if next.Code != 200 || !strings.Contains(next.Body.String(), "ordinary") || strings.Contains(next.Body.String(), "echo ordinary") || !strings.Contains(next.Body.String(), `"capture":"off"`) {
-			t.Fatal("the next message did not revert to metadata-only tracing")
+			t.Fatal("explicit opt-out did not suppress shell details")
+		}
+		again := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next"}`)
+		if again.Code != 200 || !strings.Contains(again.Body.String(), "echo ordinary") {
+			t.Fatal("a one-turn override changed the workspace default")
 		}
 		change("stop", "personal")
 		if err := os.WriteFile(loop, original, 0600); err != nil {

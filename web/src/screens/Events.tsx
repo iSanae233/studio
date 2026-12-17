@@ -24,7 +24,7 @@ import { localDateTime } from '@/lib/format'
 import { TraceInspector } from '@/components/TraceInspector'
 import { aggregateTraceEvents, formatTraceDuration, traceFailed, tracePreview } from '@/lib/trace'
 import { useDebounced, useScreenActions } from '@/lib/hooks'
-import { useClient } from '@/state/session'
+import { useClient, useSession } from '@/state/session'
 import { eventTurnId, filterTraceForTurn } from './events/model'
 
 const OUTCOME_TONE: Record<StudioEventOutcome, Tone> = {
@@ -86,6 +86,7 @@ export default function Events() {
   const [traceNonce, setTraceNonce] = useState(0)
 
   const navigate = useNavigate()
+  const localCapture = useSession(s => s.runtime?.studio_trace_details === true)
   const mounted = useRef(true)
   const reqAbort = useRef<AbortController | null>(null)
   const traceGen = useRef(0)
@@ -176,6 +177,8 @@ export default function Events() {
   const selectedHasTrace = selected?.has_trace ?? false
   const [openKey, setOpenKey] = useState<string | null>(null)
   const aggregatedTrace = useMemo(() => aggregateTraceEvents(trace), [trace])
+  const inspected = aggregatedTrace.find(item => item.key === openKey)
+  const thread = inspected?.event.thread
 
   useEffect(() => {
     const gen = ++traceGen.current
@@ -475,7 +478,13 @@ export default function Events() {
           </div>
         </div>
       )}
-      <TraceInspector item={aggregatedTrace.find(item => item.key === openKey)} onClose={() => setOpenKey(null)} />
+      <TraceInspector item={inspected} onClose={() => setOpenKey(null)}
+        captureAction={localCapture && inspected && thread && selected?.channel === 'studio' ? (
+          <Button size="sm" onClick={() => navigate('/playground?' + new URLSearchParams({
+            agent: inspected.event.agent, thread,
+          }))}>{t('events.emptyPlayground')}</Button>
+        ) : undefined}
+      />
     </Page>
   )
 }

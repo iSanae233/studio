@@ -112,7 +112,8 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `studio.workspace` | string | <config dir>/studio | Where a single-file deployment writes studio loops and prompts. A directory deployment writes its own `loops/`, `prompts/` and `profiles/` instead |
 | `studio.trace_events` | int | 2000 | Events retained per session for the trace timeline (bounded ring, oldest dropped) |
 | `studio.trace_sessions` | int | 200 | Session trace rings retained; the least recently active is evicted beyond this |
-| `studio.trace_payloads` | bool | false | Record messages, replies, operation inputs and results across sessions. Can expose secrets. Leave off for [one-turn local debugging](testing.md#read-a-trace). Exit codes, timeouts, HTTP status, latency and token counts remain available by default |
+| `studio.local_trace_details` | bool | true | Default operation details for bundled desktop workspaces only. Set to `false` for metadata only unless a Playground message requests details. Standalone servers ignore this setting. |
+| `studio.trace_payloads` | bool | false | Record messages, replies, operation inputs and results across sessions. Can expose secrets. Leave off for [local debugging](testing.md#read-a-trace). Exit codes, timeouts, HTTP status, latency and token counts remain available by default |
 | `studio.chat_timeout` | duration | 120s | How long one playground turn may wait before it returns with partial replies and `timed_out` |
 | `identity.enabled` | bool | false | Mint a stable user UUID per inbound; rewrites `from` to `user:<uuid>`, enabling `session.push_user`. Turning it on re-scopes existing state — see the note below the table |
 | `identity.persistence` | string | <persistence dir>/identity.db | SQLite path or PostgreSQL DSN for the identity registry (defaults to `runtime.persistence`) |

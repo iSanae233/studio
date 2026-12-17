@@ -1,6 +1,6 @@
 // Right pane: the live execution trace of the open thread, with interactive
 // step-by-step time-travel scrubbing across recorded events.
-import { memo, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, memo, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, FlaskConical, Pause, Pin, Play, RotateCw, SkipForward } from 'lucide-react'
 import type { TraceEvent } from '@/api/types'
 import { Dot, IconButton, Panel, Segmented, Select, cx } from '@/components/ui'
@@ -69,6 +69,7 @@ export function TracePane({
   loopSource,
   onPinRun,
   onExportScenario,
+  captureAction,
 }: {
   /** null while nothing has been traced or loaded for this thread yet. */
   events: TraceEvent[] | null
@@ -83,6 +84,7 @@ export function TracePane({
   loopSource?: LoopFlowSource
   onPinRun?: () => void
   onExportScenario?: () => void
+  captureAction?: ReactNode
 }) {
   const [openKey, setOpenKey] = useState<string | null>(null)
   useEffect(() => setOpenKey(null), [scope])
@@ -255,7 +257,7 @@ export function TracePane({
           })}
         </div>
       )}
-      <TraceInspector item={aggregated?.find(item => item.key === openKey)} onClose={() => setOpenKey(null)} />
+      <TraceInspector captureAction={captureAction} item={aggregated?.find(item => item.key === openKey)} onClose={() => setOpenKey(null)} />
     </>
   )
 

@@ -828,6 +828,7 @@ export interface StateStorage {
 
 export interface State {
   studio_trace_details?: boolean
+  studio_trace_details_default?: boolean
   studio_shell?: string
   studio_shell_issue?: string
   ok: boolean
