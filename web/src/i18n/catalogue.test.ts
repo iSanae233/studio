@@ -130,6 +130,10 @@ describe('messages', () => {
   it('detects the language from the browser', () => {
     expect(detectLang(['fr-FR', 'zh-HK', 'en'])).toBe('zh-Hans')
     expect(detectLang(['zh-CN'])).toBe('zh-Hans')
+    expect(detectLang(['zh-SG'])).toBe('zh-Hans')
+    expect(detectLang(['zh-Hans', 'en-US'])).toBe('zh-Hans')
+    expect(detectLang(['zh_CN.UTF-8', 'en-US'])).toBe('zh-Hans')
+    expect(detectLang(['en-US', 'zh-CN'])).toBe('en')
     expect(detectLang(['zh'])).toBe('zh-Hans')
     expect(detectLang(['zh-Hant-CN'])).toBe('zh-Hans')
     expect(detectLang(['zh-Hans-HK'])).toBe('zh-Hans')

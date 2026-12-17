@@ -85,7 +85,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := fs.Stat(assets, "index.html"); err != nil {
+	index, err := fs.ReadFile(assets, "index.html")
+	if err != nil {
 		log.Fatal("the web app is not embedded: run `make web` before building")
 	}
 
@@ -121,8 +122,9 @@ func main() {
 			return options.Normal
 		}(),
 		AssetServer: &assetserver.Options{
-			Assets:  assets,
-			Handler: proxy,
+			Assets:     assets,
+			Handler:    proxy,
+			Middleware: localeMiddleware(index, systemLocale()),
 		},
 		// The light theme's page background, for the first paint. The web app
 		// sends its own background whenever the theme changes, so a resize

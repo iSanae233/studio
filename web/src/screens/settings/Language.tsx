@@ -1,29 +1,30 @@
-// Language: the two languages Studio speaks, each written in its own script
+// Language: automatic detection or a language written in its own script
 // so it can be found whatever language Studio is in now. The choice applies
 // in place and is saved in this browser.
 import { Check } from 'lucide-react'
 import { Section, cx } from '@/components/ui'
-import { LANGS, t, useI18n, useLang } from '@/i18n'
+import { LANGS, t, useI18n } from '@/i18n'
 import { useDesktopShell } from '@/lib/desktop'
 
 export function LanguageSection() {
   const desktop = useDesktopShell()
-  const lang = useLang()
+  const preference = useI18n((s) => s.preference)
   const setLang = useI18n((s) => s.setLang)
+  const choices = [{ id: 'auto' as const, name: t('settings.languageAuto') }, ...LANGS]
   return (
     <Section title={t('common.language')}>
       <div className="flex flex-col gap-2">
         <p className="text-xs leading-snug text-muted">{t(desktop ? 'settings.languageHintDesktop' : 'settings.languageHintWeb')}</p>
         <div role="radiogroup" aria-label={t('common.language')} className="flex flex-wrap gap-2">
-          {LANGS.map((l) => {
-            const active = l.id === lang
+          {choices.map((l) => {
+            const active = l.id === preference
             return (
               <button
                 key={l.id}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                lang={l.id}
+                lang={l.id === 'auto' ? undefined : l.id}
                 onClick={() => setLang(l.id)}
                 className={cx(
                   'inline-flex h-[1.875rem] items-center gap-1.5 rounded-ctl border px-3 text-base transition-colors duration-100',

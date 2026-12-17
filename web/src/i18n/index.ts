@@ -17,6 +17,7 @@ import { create } from 'zustand'
 import { formatMessage, type Params } from './format'
 
 export type Lang = 'en' | 'zh-Hans'
+type LanguagePreference = Lang | 'auto'
 
 /** The languages in toggle order, with the label each shows for itself. */
 export const LANGS: { id: Lang; label: string; name: string }[] = [
@@ -60,13 +61,14 @@ function isLang(v: unknown): v is Lang {
  * Any Chinese tag maps to Simplified Chinese.
  */
 export function matchLang(tag: string): Lang | null {
-  const parts = tag.toLowerCase().replace(/_/g, '-').split('-')
-  if (parts[0] === 'en') return 'en'
-  if (parts[0] !== 'zh') return null
+  // Linux can report a POSIX locale such as zh_CN.UTF-8.
+  const language = tag.trim().toLowerCase().split(/[-_.@]/, 1)[0]
+  if (language === 'en') return 'en'
+  if (language !== 'zh') return null
   return 'zh-Hans'
 }
 
-/** The first of the browser's preferred languages Studio speaks, else English. */
+/** The first supported language in preference order, else English. */
 export function detectLang(preferred: readonly string[]): Lang {
   for (const tag of preferred) {
     const lang = matchLang(tag)
@@ -75,16 +77,26 @@ export function detectLang(preferred: readonly string[]): Lang {
   return 'en'
 }
 
-function initialLang(): Lang {
+function automaticLang(): Lang {
+  // Desktop supplies the OS display language before the webview starts.
+  // A webview's own preferred language can be different (often English).
+  const system = typeof document !== 'undefined'
+    ? document.querySelector<HTMLMetaElement>('meta[name="studio-system-locale"]')?.content
+    : undefined
+  const browser = typeof navigator === 'undefined' ? [] : [navigator.language, ...(navigator.languages ?? [])]
+  const preferred = [system, ...browser].filter((tag): tag is string => !!tag)
+  return detectLang(preferred.length ? preferred : [Intl.DateTimeFormat().resolvedOptions().locale])
+}
+
+function initialPreference(): LanguagePreference {
   try {
     const saved = localStorage.getItem(KEY)
     if (saved === 'zh-Hant') return 'zh-Hans'
     if (isLang(saved)) return saved
   } catch {
-    /* storage is unavailable: follow the browser */
+    /* storage is unavailable: use automatic detection */
   }
-  if (typeof navigator === 'undefined') return 'en'
-  return detectLang(navigator.languages?.length ? navigator.languages : [navigator.language ?? 'en'])
+  return 'auto'
 }
 
 function apply(lang: Lang) {
@@ -92,24 +104,38 @@ function apply(lang: Lang) {
 }
 
 interface I18nState {
+  preference: LanguagePreference
   lang: Lang
-  setLang: (lang: Lang) => void
+  setLang: (preference: LanguagePreference) => void
 }
 
+const initial = initialPreference()
 export const useI18n = create<I18nState>((set) => ({
-  lang: initialLang(),
-  setLang: (lang) => {
+  preference: initial,
+  lang: initial === 'auto' ? automaticLang() : initial,
+  setLang: (preference) => {
     try {
-      localStorage.setItem(KEY, lang)
+      if (preference === 'auto') localStorage.removeItem(KEY)
+      else localStorage.setItem(KEY, preference)
     } catch {
       /* not persisted: the choice lasts for this tab */
     }
+    const lang = preference === 'auto' ? automaticLang() : preference
     apply(lang)
-    set({ lang })
+    set({ preference, lang })
   },
 }))
 
 apply(useI18n.getState().lang)
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('languagechange', () => {
+    if (useI18n.getState().preference !== 'auto') return
+    const lang = automaticLang()
+    apply(lang)
+    useI18n.setState({ lang })
+  })
+}
 
 /** The current language, re-rendering the caller when it changes. */
 export function useLang(): Lang {

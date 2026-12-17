@@ -13,6 +13,17 @@ The web app bundles these files (`web/src/i18n`), and the desktop app shows
 the web app; a test fails when the two languages do not hold the same keys
 and the same parameters.
 
+## Language selection
+
+Studio defaults to **Automatic**. The desktop app reads the OS display
+language at launch. The web app follows the browser’s language preferences.
+If the desktop language is unavailable or unsupported, Studio checks the
+webview’s preferences. All Chinese locales use Simplified Chinese, including
+`zh-CN`, `zh-SG` and `zh-Hans`. English is the fallback.
+
+Selecting **English** or **简体中文** in **Settings → Language** saves an
+override on that device or browser. Select **Automatic** to clear it.
+
 ## Reading a message
 
     import { t } from '@/i18n'
