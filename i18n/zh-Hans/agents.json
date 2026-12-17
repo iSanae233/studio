@@ -1,4 +1,7 @@
 {
+  "agents.recommended": "推荐",
+  "agents.template.personal-assistant-v1.title": "个人助手",
+  "agents.template.personal-assistant-v1.description": "记住最近的对话和已保存的事实，编辑项目文件，在沙箱中运行命令并获取网页内容。",
   "agents.searchTemplates": "搜索模板或权限",
   "agents.template.standard-researcher-v1.title": "研究助手",
   "agents.template.standard-researcher-v1.description": "搜索网页，根据搜索摘要回答并附上来源链接。需要搜索服务。",

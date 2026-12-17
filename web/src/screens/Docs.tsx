@@ -11,7 +11,8 @@ import { useScreenActions } from '@/lib/hooks'
 import { copyText } from '@/lib/format'
 import { toast } from '@/state/ui'
 import { useSession } from '@/state/session'
-import { newAgentPath, supportsTextDraft } from './NewAgentDialog'
+import { newAgentPath } from './NewAgentDialog'
+import { preferredTemplate } from './projects/templates'
 import { MOD } from '@/nav'
 import { t, useLang } from '@/i18n'
 import { AssetViewer } from './docs/AssetViewer'
@@ -67,7 +68,7 @@ function PagerLink({ page, dir }: { page: DocPage; dir: 'prev' | 'next' }) {
 }
 
 function Viewer({ pages }: { pages: DocPage[] }) {
-  const canStart = useSession((s) => !!s.client && supportsTextDraft(s.catalog))
+  const starter = useSession((s) => s.client && preferredTemplate(s.catalog))
   const params = useParams()
   const [search, setSearch] = useSearchParams()
   const navigate = useNavigate()
@@ -334,8 +335,8 @@ function Viewer({ pages }: { pages: DocPage[] }) {
                     />
                   ) : (
                     <>
-                      {canStart && page.slug === 'built-in-loops' && (
-                        <Button className="mb-3" variant="primary" icon={ArrowRight} onClick={() => navigate(newAgentPath('standard-chat-v1'))}>
+                      {starter && page.slug === 'built-in-loops' && (
+                        <Button className="mb-3" variant="primary" icon={ArrowRight} onClick={() => navigate(newAgentPath(starter.name))}>
                           {t('overview.startDraft')}
                         </Button>
                       )}

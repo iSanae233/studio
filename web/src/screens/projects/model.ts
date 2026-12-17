@@ -1,4 +1,5 @@
 import { parse } from 'yaml'
+import { PERSONAL_ASSISTANT, starterShell } from './templates'
 import type { AgentDetail, Catalog, Template, LoopTestResult, Mtime } from '@/api/types'
 import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
@@ -219,6 +220,7 @@ export function newAgentDraft(catalog: Catalog, template: Template | null, proje
   const form = initialForm(template?.name ?? '', null, template, catalog)
   form.project = project
   form.spawn = spawn
+  if (template?.name === PERSONAL_ASSISTANT) form.shell = starterShell(catalog) ?? ''
   return {
     name: NEW_DRAFT, spawn: false, detail: null, form, loop: lf(template?.loop),
     loopFiles: null, loopEntry: 'loop.ts', instructions: lf(template?.instructions),

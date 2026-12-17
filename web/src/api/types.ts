@@ -31,6 +31,7 @@ export interface Template {
   memory?: string
   memory_inline?: Record<string, unknown> | null
   instructions?: string
+  scenario?: string
   extras?: Record<string, unknown>
   settings?: TemplateSetting[]
   loop: string
@@ -700,6 +701,8 @@ export interface MemoryList {
   providers: string[] | null
   backends: MemoryBackend[] | null
   profiles: MemoryProfile[] | null
+  /** Read-only template supplied by the runtime, separate from editable profiles. */
+  builtin_profile?: MemoryProfile
   /** Agents on the built-in conversational profile. */
   builtin_agents: string[] | null
   models: string[] | null

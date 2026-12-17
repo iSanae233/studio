@@ -104,6 +104,23 @@ func TestPairedWorkspace(t *testing.T) {
 			t.Fatalf("%s: %d", path, res.Code)
 		}
 	}
+	var memory struct {
+		Profiles []struct {
+			Name   string
+			Live   bool
+			Agents []string
+			Stores []struct{ Name string }
+		}
+	}
+	memoryResponse := call("GET", "/admin/api/studio/memory", "")
+	if memoryResponse.Code != 200 || json.Unmarshal(memoryResponse.Body.Bytes(), &memory) != nil || len(memory.Profiles) != 1 {
+		t.Fatal("expected one editable memory profile")
+	}
+	profile := memory.Profiles[0]
+	if profile.Name != "default" || !profile.Live || len(profile.Agents) != 1 || profile.Agents[0] != "assistant" ||
+		len(profile.Stores) != 2 || profile.Stores[0].Name != "dialogue" || profile.Stores[1].Name != "facts" {
+		t.Fatal("desktop assistant needs both stores on its live default profile")
+	}
 	chat := call("POST", "/admin/api/studio/chat", `{"agent":"assistant","thread":"paired","text":"hello"}`)
 	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "Choose a chat model") {
 		t.Fatalf("chat %d: %.400s", chat.Code, chat.Body.String())

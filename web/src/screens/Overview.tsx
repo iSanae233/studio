@@ -13,7 +13,8 @@ import { t, useLang } from '@/i18n'
 import { useCatalog, useClient, useSession } from '@/state/session'
 import { toastError, useUI } from '@/state/ui'
 import { defaultChatStarter } from '@/script/starters'
-import { newAgentPath, supportsTextDraft } from './NewAgentDialog'
+import { newAgentPath, templateDescription } from './NewAgentDialog'
+import { PERSONAL_ASSISTANT, preferredTemplate } from './projects/templates'
 import { RuntimeMetrics } from './overview/RuntimeMetrics'
 
 const COUNTERS = [
@@ -49,7 +50,8 @@ function channelSummary(chs: StateChannel[]): string {
 
 export default function Overview() {
   const client = useClient()
-  const hasChat = supportsTextDraft(useCatalog())
+  const starter = preferredTemplate(useCatalog())
+  const personal = starter?.name === PERSONAL_ASSISTANT
   const [details, setDetails] = useStored<boolean>('sandclave-studio:overview.details', false)
   const navigate = useNavigate()
   const { data, error, loading, reload } = useAsync<OverviewData>(
@@ -193,11 +195,11 @@ export default function Overview() {
               <div className="flex items-start gap-4">
                 <span className="hidden rounded-xl bg-tone-accent p-3 text-accent sm:block"><MessageSquare className="size-6" /></span>
                 <div className="min-w-0 flex-1">
-                  <h2 className="text-xl font-semibold tracking-tight">{t(hasChat ? 'overview.startTitle' : 'overview.chooseTitle')}</h2>
-                  <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">{t(hasChat ? 'overview.startHint' : 'overview.chooseHint')}</p>
+                  <h2 className="text-xl font-semibold tracking-tight">{t(personal ? 'overview.personalTitle' : starter ? 'overview.startTitle' : 'overview.chooseTitle')}</h2>
+                  <p className="mt-1 max-w-xl text-sm leading-relaxed text-muted">{personal && templateDescription(starter) + ' '}{t(starter ? 'overview.startHint' : 'overview.chooseHint')}</p>
                   <div className="mt-4 flex flex-wrap items-center gap-3">
-                    <Button variant="primary" icon={ArrowRight} onClick={() => hasChat ? navigate(newAgentPath('standard-chat-v1')) : useUI.getState().setNewAgent(true)}>
-                      {t(hasChat ? 'overview.startDraft' : 'overview.templates')}
+                    <Button variant="primary" icon={ArrowRight} onClick={() => starter ? navigate(newAgentPath(starter.name)) : useUI.getState().setNewAgent(true)}>
+                      {t(starter ? 'overview.startDraft' : 'overview.templates')}
                     </Button>
                     <Button icon={BookOpen} onClick={() => navigate('/docs/built-in-loops')}>{t('overview.guide')}</Button>
                   </div>
@@ -211,7 +213,7 @@ export default function Overview() {
               </div>
             </section>
 
-            <Section title={t('overview.agents')} action={hasChat &&
+            <Section title={t('overview.agents')} action={starter &&
               <Button size="sm" onClick={() => useUI.getState().setNewAgent(true)}>{t('overview.templates')}</Button>
             }>
               {!agents.length && <p className="text-sm text-muted">{t('overview.agentsEmpty')}</p>}

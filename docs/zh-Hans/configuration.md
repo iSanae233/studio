@@ -301,7 +301,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 **Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪、流程拓扑图与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave/studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
 
 - **概览**可[新建文本助手草稿](built-in-loops.md)或打开已有智能体。展开**运行时详情**可查看会话、渠道、存储、实例与计数器。
-- **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
+- **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`personal-assistant-v1`、`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
 - 新建或打开静态智能体时，**循环**页会同时显示**组合**面板和可编辑的 TypeScript。可以添加命令和工具、直接编辑代码或**测试草稿**。在**配置**中设置名称、模型、能力、技能和预算，在**指令**中编辑提示词，在 **YAML** 中直接编辑定义。派生方案默认打开**配置**。点击**文件**管理文件和共享包，在**结果面板**中查看诊断与测试记录。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
 - **调试台** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
@@ -335,7 +335,7 @@ make desktop
 | Studio 路由 | 作用 |
 | --- | --- |
 | `POST /admin/api/runtime/restart` | 仅限提供 `can_restart` 的宿主实例。确认后发送 `{"confirm":true}`。202 表示已接受，需检查同一实例的新启动时间。 |
-| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本、`standard_tools_digest`、`standard_loops_digest` 和模板（`standard-chat-v1`、`standard-file-reader-v1` 及群聊机器人模板）。 |
+| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本、`standard_tools_digest`、`standard_loops_digest` 和模板（`personal-assistant-v1`、`standard-chat-v1`、`standard-file-reader-v1` 及群聊机器人模板）。 |
 | `GET /admin/api/studio/agents` · `/{name}` | 智能体列表；单个智能体连同其 YAML、循环、指令和持久化文件元数据。 |
 | `POST /admin/api/studio/agents/validate` | 对提交的定义和循环做无副作用校验。 |
 | `PUT /admin/api/studio/agents/{name}` | 若返回 `files.revision`，持久化时回传 `expect_revision`。配置、循环或提示词文件冲突会返回 409。 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |

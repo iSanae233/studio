@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { parse, stringify } from 'yaml'
 
 const bin = process.env.SANDCLAVE_BIN
 assert(bin, 'Set SANDCLAVE_BIN to the absolute path of a compatible Runtime binary')
@@ -90,7 +91,13 @@ async function exercise(browser, layout, web) {
     assert.equal(cli('init', '-layout', migrate ? 'file' : layout, cwd).status, 0)
     const config = join(cwd, layout === 'dir' ? 'system.yaml' : 'sandclave.yaml')
     const yaml = readFileSync(config, 'utf8').replace('127.0.0.1:8080', api)
-    writeFileSync(config, migrate ? yaml.replace('workspace: .', 'workspace: studio') : yaml)
+    if (migrate) {
+      const legacy = parse(yaml)
+      legacy.runtime.studio.workspace = 'studio'
+      delete legacy.profiles.memory
+      legacy.agents.assistant.memory = 'conversational'
+      writeFileSync(config, stringify(legacy))
+    } else writeFileSync(config, yaml)
     const loop = join(cwd, 'loops/assistant.ts')
     const original = readFileSync(loop, 'utf8')
     assert.match(scenario().stdout, /The project is Juniper/)
@@ -101,6 +108,24 @@ async function exercise(browser, layout, web) {
     await page.getByPlaceholder('ADMIN_TOKEN or an operator token').fill(token)
     await button('Connect').click()
     await page.waitForURL(/overview/)
+    await page.goto(web + '/#/configuration/memory')
+    await visible('dialogue')
+    await visible('facts')
+    if (migrate) {
+      await visible('conversational')
+      assert.equal(await button('Edit conversational').count(), 0)
+      await button('Create default profile').click()
+      const modal = page.getByRole('dialog')
+      assert.equal(await modal.getByPlaceholder('group_chat').inputValue(), 'default')
+      assert.deepEqual(await modal.getByLabel('Store name', { exact: true }).evaluateAll(inputs => inputs.map(i => i.value)), ['dialogue', 'facts'])
+      await modal.getByRole('button', { name: 'Save', exact: true }).click()
+      await button('Edit default').waitFor()
+      const updated = parse(readFileSync(config, 'utf8'))
+      assert.equal(updated.agents.assistant.memory, 'conversational')
+      assert.equal(updated.profiles.memory.default.stores.facts.retention, 'forever')
+    } else {
+      await button('Edit default').waitFor()
+    }
     await open()
     const help = 'I can remember preferences, edit files, run commands and fetch web pages.'
     await testDraft(help, 'The project is Juniper.', 'Juniper.')
@@ -177,6 +202,26 @@ async function exercise(browser, layout, web) {
     }
     if (layout === 'dir') {
       await page.setViewportSize({ width: 1366, height: 768 })
+      await page.goto(web + '/#/overview')
+      await button('Browse templates').click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByText('Recommended', { exact: true }).waitFor()
+      await dialog.getByText('Personal assistant', { exact: true }).waitFor()
+      await dialog.getByText('Text assistant', { exact: true }).waitFor()
+      await dialog.getByText('Blank agent', { exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await button('Start a draft').click()
+      await page.waitForURL(/new-agent\?template=personal-assistant-v1/)
+      await visible('personal-assistant-v1')
+      await page.getByRole('tab', { name: 'Config', exact: true }).click()
+      await visible('dialogue')
+      await visible('facts')
+      assert.equal(await page.getByRole('combobox', { name: 'Memory profile', exact: true }).innerText(), 'default')
+      await page.getByRole('tab', { name: 'Loop', exact: true }).click()
+      await testDraft(help, 'The project is Juniper.', 'Juniper.')
+      await page.goto(web + '/#/new-agent?template=standard-chat-v1')
+      await visible('standard-chat-v1')
+      assert.match(await page.locator('.cm-content:visible').first().innerText(), /loops\.chat\(\)/)
       await page.goto(web + '/#/new-agent?template=standard-researcher-v1')
       const behavior = page.getByRole('combobox', { name: 'Behavior', exact: true })
       assert.equal(await behavior.inputValue(), 'researcher')

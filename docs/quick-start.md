@@ -29,7 +29,7 @@ In **Playground**, select `assistant` and send `/help`. The command runs locally
 
 Try “Remember that I prefer short replies.” In a new thread ask “How do I like my replies?” Inspect the trace for `memory_write` and `memory_recall`.
 
-`loops.respond` includes up to 12 recent turns from this conversation within the token budget and saves successful exchanges. The model can also save long-term facts by key and search them by keyword within the same memory scope. Both layers use SQLite without embeddings.
+`loops.respond` includes up to 12 recent turns from this conversation within the token budget and saves successful exchanges. The model can also save long-term facts by key and search them by keyword within the same memory scope. Both layers use SQLite without embeddings. Inspect the editable `default` profile in [Configuration → Memory](memory.md#starter-profile).
 
 ```ts
 // af-prelude-version: 2

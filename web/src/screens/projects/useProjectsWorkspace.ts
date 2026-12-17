@@ -69,14 +69,15 @@ export function useProjectsWorkspace({
       const d = drafts[agentDraftKey(agent, false)]
       const src = d ? (d.loopFiles?.[d.loopEntry] ?? d.loop) : ''
       const starter = d?.detail?.scenarios?.find(s => s.id === 'starter')
-      const seeded = defaultScenarioForSource(src)
+      const scenarioYaml = catalog.templates?.find(t => t.scenario && lf(t.loop).trim() === src.trim())?.scenario
+      const seeded = scenarioYaml ? { id: 'starter', yaml: lf(scenarioYaml) } : defaultScenarioForSource(src)
       const scenario = starter && (!d?.dirty || seeded.id === 'sample' || seeded.id === 'echo')
         ? { ...starter, name: starter.path.split('/').pop()! }
         : { id: seeded.id, name: `${seeded.id}.yaml`, yaml: seeded.yaml, generated: true }
       cache.set(agent, scenario)
       return scenario
     }
-  }, [drafts])
+  }, [drafts, catalog.templates])
 
   const getScenarios = useCallback(
     (agent: string): ScenarioDraft[] => {

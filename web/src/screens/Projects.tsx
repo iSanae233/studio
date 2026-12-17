@@ -22,6 +22,7 @@ import { useCatalog, useClient, useSession } from '@/state/session'
 import { confirm, toast, toastError, useUI } from '@/state/ui'
 import { deleteSandclave } from './agentActions'
 import { visibleTemplates } from './NewAgentDialog'
+import { preferredTemplate } from './projects/templates'
 import { AgentEditor } from './projects/AgentEditor'
 import { ConfigTab } from './builder/ConfigTab'
 import { DocsPane } from './builder/DocsPane'
@@ -338,9 +339,10 @@ export default function Projects() {
       setComposeUndo(null)
       setComposeSelection(null)
       const id = searchParams.get('template')
-      const seed = visibleTemplates(catalog.templates).find(tpl => tpl.name === id) ?? null
-      setNotice(id && !seed ? { tone: 'warning', text: t('builder.missingTemplate', { name: id }) } : null)
-      open({ ...newAgentDraft(catalog, seed, searchParams.get('project') ?? '', wantSpawn), runKey: key })
+      const seed = id ? visibleTemplates(catalog.templates).find(tpl => tpl.name === id)
+        : !wantSpawn ? preferredTemplate(catalog) : undefined
+      setNotice(id && id !== 'blank' && !seed ? { tone: 'warning', text: t('builder.missingTemplate', { name: id }) } : null)
+      open({ ...newAgentDraft(catalog, seed ?? null, searchParams.get('project') ?? '', wantSpawn), runKey: key })
     } else if (routeAgent) {
       const saved = drafts[agentDraftKey(routeAgent, wantSpawn)]
       if (saved) open(saved)
@@ -1477,19 +1479,19 @@ export default function Projects() {
         </div>
       )
     }
-    const isMulti = !!draft.loopFiles && Object.keys(draft.loopFiles).length > 0
-    const value = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
-    const isEntry = !isMulti || activeTab.file === draft.loopEntry
+    const files = Object.keys(draft.loopFiles ?? {}).sort()
+    const hasBundle = files.length > 0
+    const value = hasBundle ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
+    const isEntry = !hasBundle || activeTab.file === draft.loopEntry
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line bg-surface/20 px-3 py-1 text-xs">
           <div className="flex min-w-0 items-center gap-2">
-            {isMulti ? (
-              <select aria-label={t('projects.compose.sourceFile')} className="max-w-44 truncate rounded border border-line bg-bg p-1 font-mono text-text"
-                value={activeTab.file} onChange={e => void handleSelectTab({ ...activeTab, file: e.target.value })}>
-                {Object.keys(composeFiles).sort().map(file => <option key={file}>{file}</option>)}
-              </select>
-            ) : <span className="truncate font-mono text-muted">{activeTab.file}</span>}
+            {files.length > 1 ? (
+              <Select aria-label={t('projects.compose.sourceFile')} title={activeTab.file}
+                className="w-44 max-w-[40vw]" mono options={files} value={activeTab.file}
+                onChange={file => void handleSelectTab({ ...activeTab, file })} />
+            ) : <span title={activeTab.file} className="truncate font-mono text-muted">{activeTab.file}</span>}
             {isEntry && (
               <Chip tone="accent">
                 <Star className="mr-1 inline size-3 fill-current" />
@@ -1506,7 +1508,7 @@ export default function Projects() {
             )}
           </div>
           <div className="flex max-w-full items-center gap-1 overflow-x-auto">
-            {isMulti && !isEntry && (
+            {hasBundle && !isEntry && (
               <CopyButton
                 text={relativeImportSnippet(draft.loopEntry || 'loop.ts', activeTab.file)}
                 what={t('builder.importSnippet')}

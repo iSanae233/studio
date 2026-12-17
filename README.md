@@ -60,7 +60,9 @@ For a standalone project, run `./sandclave loop test first-agent/scenarios/assis
 
 ## Choose and test a behavior
 
-Open **Projects → New agent** and search by task or capability. A matching Runtime offers **13 behaviors**. On a standard draft you can also use **Compose → Behavior** beside the TypeScript editor.
+On the bundled runtime, **Overview → Start a draft** opens a **Personal assistant** with the same loop and mock scenario as `sandclave init`. Existing agents keep their own code. Choose **Test draft** to try the assistant without a model key.
+
+For other starting points, open **Projects → New agent** and search by task or capability. A matching Runtime offers **13 behaviors**. On a standard draft you can also use **Compose → Behavior** beside the TypeScript editor.
 
 | You want to… | Choose |
 | --- | --- |
@@ -74,7 +76,7 @@ Try **Reviewer**. Set **Revision passes** to `2`, choose **Review changes → Up
 
 ## Add a command to a text assistant
 
-To build the example in the screenshot, choose **Overview → Start a draft**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.
+To build the example in the screenshot, choose **Projects → New agent → Text assistant**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.
 
 1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
 2. Choose **Review changes → Update draft**. In **Loop**, find the new `loops.onText` handler. It returns the fixed reply for `/help` and calls `loops.turn` for other text.

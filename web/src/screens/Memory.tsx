@@ -18,7 +18,7 @@ import { confirm, info, toast } from '@/state/ui'
 import { LiveChip, useMounted } from './safety/parts'
 import { BackendEditor } from './memory/BackendEditor'
 import { ProfileEditor } from './memory/ProfileEditor'
-import { backendInUse, backendTarget, backendUsedBy, profileInUse, profileUsedBy, storeSummary } from './memory/helpers'
+import { backendInUse, backendTarget, backendUsedBy, defaultProfileSeed, profileInUse, profileUsedBy, storeSummary } from './memory/helpers'
 
 type Editor = { kind: 'profile'; existing: MemoryProfile | null } | { kind: 'backend'; existing: MemoryBackend | null }
 
@@ -62,7 +62,9 @@ export default function Memory() {
   useScreenActions({ refresh })
 
   const backends = list?.backends ?? []
-  const profiles = list?.profiles ?? []
+  const named = list?.profiles ?? []
+  const builtinProfile = list?.builtin_profile
+  const profiles = builtinProfile && (!named.length || profileInUse(builtinProfile)) ? [...named, builtinProfile] : named
   const builtin = list?.builtin_agents ?? []
   const editable = list?.editable ?? false
   const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
@@ -188,10 +190,10 @@ export default function Memory() {
           <Section
             flush
             title={t('memory.profiles')}
-            subtitle={builtin.length > 0 ? t('memory.profilesSubtitleBuiltin', { agents: builtin.join(', ') }) : t('memory.profilesSubtitle')}
+            subtitle={!builtinProfile && builtin.length > 0 ? t('memory.profilesSubtitleBuiltin', { agents: builtin.join(', ') }) : t('memory.profilesSubtitle')}
             action={
               <Button size="sm" icon={Plus} disabled={!editable} onClick={() => open({ kind: 'profile', existing: null })}>
-                {t('memory.newProfile')}
+                {t(list && defaultProfileSeed(list) ? 'memory.createDefault' : 'memory.newProfile')}
               </Button>
             }
           >
@@ -204,17 +206,19 @@ export default function Memory() {
                     <span className="truncate font-mono text-base font-semibold">{p.name}</span>
                     <Chip tone="accent">{t('memory.storeCount', { n: (p.stores ?? []).length })}</Chip>
                     {p.recall && <Chip>{p.recall}</Chip>}
-                    <LiveChip live={p.live} />
+                    {p === builtinProfile ? <Chip>{t('memory.builtinChip')}</Chip> : <LiveChip live={p.live} />}
                     <div className="flex-1" />
-                    <IconButton icon={Pencil} label={t('memory.editWhat', { name: p.name })} onClick={() => open({ kind: 'profile', existing: p })} />
-                    <IconButton
-                      icon={Trash2}
-                      tone="danger"
-                      label={inUse ? t('memory.cannotDelete', { name: p.name, usedBy: profileUsedBy(p) }) : t('memory.deleteWhat', { name: p.name })}
-                      disabled={inUse || deleting !== ''}
-                      loading={deleting === 'profile:' + p.name}
-                      onClick={() => void remove('profile', p.name)}
-                    />
+                    {p !== builtinProfile && <>
+                      <IconButton icon={Pencil} label={t('memory.editWhat', { name: p.name })} onClick={() => open({ kind: 'profile', existing: p })} />
+                      <IconButton
+                        icon={Trash2}
+                        tone="danger"
+                        label={inUse ? t('memory.cannotDelete', { name: p.name, usedBy: profileUsedBy(p) }) : t('memory.deleteWhat', { name: p.name })}
+                        disabled={inUse || deleting !== ''}
+                        loading={deleting === 'profile:' + p.name}
+                        onClick={() => void remove('profile', p.name)}
+                      />
+                    </>}
                   </div>
                   <div className="mt-1.5 flex flex-col gap-1">
                     {(p.stores ?? []).map((s) => (
@@ -291,7 +295,7 @@ export default function Memory() {
                       </Row>
                     ) : null}
                     <Row label={t('memory.row.usedBy')}>
-                      {b.implicit && builtin.length > 0 ? t('memory.builtinProfileUsedBy', { agents: builtin.join(', ') }) : backendUsedBy(b, builtin)}
+                      {backendUsedBy(b, builtin)}
                     </Row>
                   </div>
                 </div>

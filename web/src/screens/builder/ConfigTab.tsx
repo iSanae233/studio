@@ -326,7 +326,7 @@ export function ConfigTab({
             error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
             hint={t('builder.memoryHint')}
           >
-            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
+            <Select aria-label={t('builder.memoryProfile')} value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
           </Field>
           <AgentMemory key={form.memory} form={form} onNavigate={onNavigate} />
         </div>

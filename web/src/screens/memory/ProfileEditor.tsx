@@ -10,7 +10,7 @@ import { useAsync } from '@/lib/hooks'
 import { isPathVisible } from '@/nav'
 import { useSession } from '@/state/session'
 import { EditorFooter, EditorNotice, useEditorActions } from '../safety/parts'
-import { STORE_SCOPES, buildProfileDraft, profileForm, storeRow, type ProfileForm, type StoreRow } from './helpers'
+import { STORE_SCOPES, buildProfileDraft, defaultProfileSeed, profileForm, storeRow, type ProfileForm, type StoreRow } from './helpers'
 
 export function ProfileEditor({
   client,
@@ -33,7 +33,11 @@ export function ProfileEditor({
   const sharing = useSession(s => isPathVisible('/shared-memory', s.runtime))
   const pools = useAsync(signal => client.pools(signal), [client], { enabled: sharing })
   const backends = (list.backends ?? []).map((b) => b.name)
-  const [form, setForm] = useState<ProfileForm>(() => profileForm(existing, backends))
+  const [form, setForm] = useState<ProfileForm>(() => {
+    const seed = !existing && defaultProfileSeed(list)
+    if (seed) return { ...profileForm(seed, backends), name: 'default' }
+    return profileForm(existing, backends)
+  })
   const set = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => setForm((f) => ({ ...f, [key]: value }))
   const setStore = (i: number, patch: Partial<StoreRow>) =>
     setForm((f) => ({ ...f, stores: f.stores.map((s, at) => (at === i ? { ...s, ...patch } : s)) }))
