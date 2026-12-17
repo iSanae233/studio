@@ -1,20 +1,28 @@
 # 配置
 
-在这里查找 YAML 配置项、默认值和部署设置。需要一份可运行的配置时，请从[快速入门](quick-start.md)开始。
+先找到要修改的设置。如果实际值和预期不同，编辑文件前请先[查看生效配置](#inspect-effective-settings)。
 
-## 查看生效设置
+- **回复行为** — [智能体](#agents)选择循环、[模型](#models--named-llm-providers)和[方案](#profiles--reusable-configs)。
+- **连接** — [渠道](#gateway--one-shared-http-listener)接收消息。[管理 API](#admin-api) 和 [Studio](#studio--agent-builder-playground-and-trace) 控制管理权限与追踪。
+- **存储和执行** — 选择[记忆后端](#memorybackends--backend-instances)、[Shell 方案](#shell-profile)和[沙箱](#runtimesandbox--how-shell-jobs-run)。
+- **部署** — 从[单文件](#file-skeleton)或[目录](#config-directories--config-dir)开始。扩容前检查[拓扑](#topology)。
 
-运行 `sandclave config explain -config .` 查看会话数与出站请求限制。添加 `-agent helper` 可查看模型、历史记录预算、权限、Shell 配置和持久化标志。使用 `-field runtime.sessions.idle_unload` 选择单个设置。运行 `sandclave config diff -config . -against ../staging -agent helper` 对比两个配置。报告仅包含上述字段。来源为 `resolved` 表示解析后无法区分省略字段与显式零值。
+## 查看生效配置
+
+在[快速入门](quick-start.md)创建的目录下运行以下命令，确保能从命令行找到 `sandclave`。将 `echo` 换成你的智能体名称。
+
+```bash
+sandclave config explain -config . -agent echo
+sandclave config explain -config . -field runtime.sessions.idle_unload
+```
+
+用 `sandclave config diff -config . -against ../staging -agent echo` 比较环境。报告涵盖会话和出站限制，以及智能体模型、历史预算、能力、Shell 方案和常驻标志。来源为 `resolved` 时，解码后的值无法区分字段缺省和显式的零值。
 
 Studio 的“限制和预设”分别显示主机启动时的限制和已保存的 YAML。省略 `runtime.limits.ephemeral_per_tenant` 时默认值为 16，省略 `runtime.sessions.idle_unload` 时默认为 30 分钟。显式零值会禁用相应的上限或空闲卸载。虚拟单元有独立限制。
 
 ## 配置指南
 
 在 `sandclave.yaml` 或[配置目录](#config-directories--config-dir)中定义智能体和连接。省略 `agents` 可以启动空实例。渠道或触发器引用的智能体必须存在。
-
-- [智能体](#agents)选择循环、模型、能力和配置方案。
-- [模型](#models--named-llm-providers)连接提供商。[网关渠道](#gateway--one-shared-http-listener)接收消息。
-- [管理 API](#admin-api) 和 [Studio](#studio--agent-builder-playground-and-trace) 设置控制管理访问和追踪记录。
 
 ### 密钥：环境变量引用、凭据存储与如实降级
 
@@ -100,12 +108,12 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `limits.sessions_per_tenant` | int | 0 | 在 supervisor 的派生边界（路由首触和 `agent.spawn`）限制每个租户的活跃会话数。0 表示不限 |
 | `limits.ephemeral_per_tenant` | int | 16 | 限制每个用户的并发单轮会话数（OpenAI 渠道的默认会话类型）。与 `sessions_per_tenant` 分开，所以无状态流量挤不掉对话名额。它需要有用户才能计数，因此没有用户的请求（`auth: key` 或 `none` 的 `openai` 渠道）不受它限制。0 表示不限 |
 | `limits.egress_per_minute` | int | 0 | 限制每个租户每分钟的 `http.request` 和邮件操作次数（固定窗口）。0 表示不限。租户之间的操作池公平性始终开启，不可配置 |
-| `studio.enabled` | bool | true | 提供 `/admin/api/studio/*`（构建器、演练场、追踪）。没有管理令牌时该 API 无实际作用；`false` 返回 503 |
+| `studio.enabled` | bool | true | 提供 `/admin/api/studio/*`（构建器、调试台、追踪）。没有管理令牌时该 API 无实际作用；`false` 返回 503 |
 | `studio.workspace` | string | <config dir>/studio | 单文件部署把 Studio 的循环和提示词写在这里。目录部署则写自己的 `loops/`、`prompts/` 和 `profiles/` |
 | `studio.trace_events` | int | 2000 | 每个会话为追踪时间线保留的事件数（有界环形缓冲，最旧的先丢） |
 | `studio.trace_sessions` | int | 200 | 保留多少个会话的追踪环；超过就淘汰最久未活动的 |
 | `studio.trace_payloads` | bool | false | 在追踪事件里带上消息、回复和结果文本。元数据（操作、模型、耗时、Token、错误）始终保留 |
-| `studio.chat_timeout` | duration | 120s | 演练场一轮最多等多久，超时则带着部分回复和 `timed_out` 返回 |
+| `studio.chat_timeout` | duration | 120s | 调试台一轮最多等多久，超时则带着部分回复和 `timed_out` 返回 |
 | `identity.enabled` | bool | false | 为每个入站生成稳定的用户 UUID；把 `from` 改写为 `user:<uuid>`，`session.push_user` 也随之可用。开启会重新划定现有状态的范围 —— 见表格下方的说明 |
 | `identity.persistence` | string | <persistence dir>/identity.db | 身份注册表的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |
 | `identity.require_registration` | bool | true | 让未关联的账号留在共享 service 层（没有个人范围，没有配额身份），直到它关联到用户资料。`false` 则在首次接触时自动认领一个资料 |
@@ -287,14 +295,14 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 这张表里的其他一切（用户、邀请、配额、租户、用量、Worker、事件、日志和原始配置）在 Sandclave Studio 里都有对应页面，或者可以用 `curl` 脚本化。
 
-### Studio —— 智能体构建器、演练场与追踪
+### Studio —— 智能体构建器、调试台与追踪
 
 **Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪、流程拓扑图与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave/studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
 
 - **概览**可[新建文本助手草稿](built-in-loops.md)或打开已有智能体。展开**运行时详情**可查看会话、渠道、存储、实例与计数器。
 - **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
 - 新建或打开静态智能体时，**循环**页会同时显示**组合**面板和可编辑的 TypeScript。可以添加命令和工具、直接编辑代码或**测试草稿**。在**配置**中设置名称、模型、能力、技能和预算，在**指令**中编辑提示词，在 **YAML** 中直接编辑定义。派生方案默认打开**配置**。点击**文件**管理文件和共享包，在**结果面板**中查看诊断与测试记录。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
-- **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
+- **调试台** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety`、`safety.classifiers` 与 `safety.script_filters`）、**凭据**（全局与按用户）、**限额与预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始 YAML**（`/admin/api/config*`）。
 - **配置中心 → 用户身份**用于设置个人资料和注册策略。点击**检查 YAML 更改**，确认并保存，再重启运行时。只启用个人资料不会开放公开用户 API。
@@ -329,7 +337,7 @@ make desktop
 | `POST /admin/api/studio/agents/validate` | 对提交的定义和循环做无副作用校验。 |
 | `PUT /admin/api/studio/agents/{name}` | 若返回 `files.revision`，持久化时回传 `expect_revision`。配置、循环或提示词文件冲突会返回 409。 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |
 | `DELETE /admin/api/studio/agents/{name}` | 停止它的会话、移除它，并只移除 Studio 管理的文件。`force` 可越过活跃会话和手写方案。 |
-| `POST /admin/api/studio/chat` | 演练场的一轮。流式 SSE（`trace`、`reply`，然后 `done` 或 `error`），或 `stream: false` 时返回 JSON。一轮以 `done` 结束（完成、超时或被安全拦截）；投递不出去的消息或中途失败的循环以 `error` 结束，此时 `stream: false` 返回 `ok: false` 连同追踪。根本起不了一轮的请求（未知智能体、不是资料的 `act_as_user`）在任何流开始前就以 4xx 拒绝。 |
+| `POST /admin/api/studio/chat` | 调试台的一轮。流式 SSE（`trace`、`reply`，然后 `done` 或 `error`），或 `stream: false` 时返回 JSON。一轮以 `done` 结束（完成、超时或被安全拦截）；投递不出去的消息或中途失败的循环以 `error` 结束，此时 `stream: false` 返回 `ok: false` 连同追踪。根本起不了一轮的请求（未知智能体、不是资料的 `act_as_user`）在任何流开始前就以 4xx 拒绝。 |
 | `GET /admin/api/studio/threads` · `POST /threads/{thread}/stop` | 已观察的对话串，以及对某个活跃会话的停止请求。 |
 | `GET /admin/api/studio/trace/{agent}/{thread}` · `/trace/stream` · `/session-trace` | 缓冲的追踪（`?stream=true`）、跨会话实时 SSE 流与持久化会话追踪查询。 |
 | `GET/POST /admin/api/studio/channels` · `PUT/DELETE /{index}` | 持久化的渠道集；校验草稿、创建、替换或移除。实时模式热重载；HTTP 路由在重启后生效。 |
@@ -347,7 +355,7 @@ make desktop
 | `POST /admin/api/studio/loop/test` | 使用模拟操作运行确定性的 `sandclave loop test` 场景测试（同时驱动**回放与评估**和零写入**测试草稿**，优先级为请求 > YAML > 已保存 > 默认）。 |
 | `GET /admin/api/studio/approvals` · `POST /admin/api/studio/approvals/{id}/decision` | 查看待审批工具调用并提交允许/拒绝决定。 |
 
-**限制。** 在区域集群中，`replyrelay` 会把演练场回复与实时追踪都转发回已连接的节点，即使会话归另一个实例所有。Studio 不存聊天历史 —— 智能体的记忆才是事实来源 —— 追踪环在内存里，重启即重置。
+**限制。** 在区域集群中，`replyrelay` 会把调试台回复与实时追踪都转发回已连接的节点，即使会话归另一个实例所有。Studio 不存聊天历史 —— 智能体的记忆才是事实来源 —— 追踪环在内存里，重启即重置。
 
 ### 日志
 

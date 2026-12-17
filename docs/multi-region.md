@@ -1,28 +1,23 @@
 # Multi-region deployment
 
-Sandclave has no global tier. A multi-region deployment is one independent
-`regional` cell per region, and the application in front decides which cell a
-user belongs to. The cells share nothing at runtime: no cross-region database,
-no read replicas, no cross-region session placement, no Qdrant sync.
+Use a separate [regional deployment](architecture.md#regional--several-instances-in-one-region) in each region. Route a user to the same region on every request. Sandclave keeps sessions, databases and vector indexes local to each region. Your application owns cross-region routing and any shared billing or chat entry point.
 
-That is deliberate. Each region is its own failure domain, the hot path never
-pays a cross-region round trip, data residency is a property of the cell rather
-than a policy layered on top, and there is no "global" write that can be
-half-applied. The cost is that anything genuinely global — routing a person to
-their region, a shared chat bot, billing — belongs to the front door.
+1. [Configure one cell](#the-cell) and verify its shared storage and secrets.
+2. [Assign each user a region](#pinning-users-to-a-region) before enabling [shared chat ingress](#a-shared-chat-front-door).
+3. Plan [user moves](#moving-a-user-between-regions) and [disaster recovery](#disaster-recovery) separately. A healthy neighboring cell has no automatic copy of the original session.
 
 ## The cell
 
 One cell per region:
 
-```
+```yaml
 runtime:
   topology: regional
   region: eu-west
   zone: eu-west-1a
   persistence: postgres://sandclave:${PG_PASSWORD}@db.eu-west.internal:5432/sandclave?sslmode=require
   admin:
-    operators: { alice: ${ALICE_ADMIN_TOKEN} }
+    operators: { alice: "${ALICE_ADMIN_TOKEN}" }
   shutdown_grace: 5s
 media: { backend: s3, s3: { bucket: sandclave-eu-media, region: eu-west-1 } }
 files: { backend: s3, s3: { bucket: sandclave-eu-files, region: eu-west-1 } }

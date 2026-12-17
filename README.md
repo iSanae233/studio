@@ -96,8 +96,9 @@ When Studio proposes a new source location, review both paths before saving. If 
 
 | Task | Where to go |
 | --- | --- |
-| Split a loop into files or add history, routing and timers | **Projects → Files** and **Compose** · [Built-in loops](docs/built-in-loops.md) · [TypeScript guide](docs/loops.md) |
-| Choose a TypeScript loop or combine helpers in a handler | **Documentation → Agent development** · [Standard loops](docs/standard-loops.md) · [Composable helpers](docs/composable-helpers.md) |
+| Add a command or give a model a file reader | [Use Compose](docs/built-in-loops.md) or [write the loop in TypeScript](docs/loops.md) |
+| Change how one message is handled | [Choose a standard loop](docs/standard-loops.md) · [Combine helpers in a handler](docs/composable-helpers.md) |
+| Control delivery, streaming or restart behavior | [Loop recipes](docs/loop-recipes.md) · [Session lifecycle](docs/session-lifecycle.md) |
 | Add a tool and review the capabilities it needs | **Loop → Standard tools** · [Tools and presets](docs/standard-tools.md) |
 | Follow a live message through model and tool calls | **Playground → Trace** · [Read a trace](docs/testing.md#read-a-trace) |
 | Turn a conversation into a repeatable check | **Replay & Eval** and **Compare** · [Scenarios and assertions](docs/testing.md) |
@@ -138,7 +139,7 @@ Place compatible checkouts in sibling directories named `studio` and `sandclave`
 make test-runtime SANDCLAVE_DIR=../sandclave
 ```
 
-This builds both projects, checks the scenario operations and loop descriptor, runs starter and recipe scenarios, then [drives a browser against a temporary Runtime](web/scripts/check-workflow.mjs). It covers both configuration layouts, source migration, separate saves, restart and live chat.
+This builds both projects, checks the scenario operations and loop descriptor, runs the mock scenarios from both editions of the loop guides, starters and recipes, then [drives a browser against a temporary Runtime](web/scripts/check-workflow.mjs). It covers both configuration layouts, source migration, separate saves, restart and live chat.
 
 Studio checks library digests before enabling guided edits. If a loop or tool action is unavailable, check the connected Runtime version. When changing the shared contracts, run `make docs-sync SANDCLAVE_DIR=../sandclave`, review the generated changes and repeat the paired test. The [sync script](web/scripts/docs-sync.mjs) imports the Runtime's declarations, catalogs, scenario operations and user API schema.
 

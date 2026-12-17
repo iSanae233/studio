@@ -1,6 +1,6 @@
 # 安装与连接
 
-这些指南可以离线阅读。要对话、编辑智能体或运行场景，请先让 Studio 连接到 Sandclave 运行时。如果你已经有可执行文件，可以直接阅读[快速入门](quick-start.md)。
+已有运行中的实例时，直接[连接 Studio](#connecting--using-studio)。首次在本机安装时，先按下文构建可执行文件，再[启动示例智能体](quick-start.md#start-the-runtime)。准备期间可以离线阅读文档。
 
 ## 安装指南
 
@@ -18,7 +18,7 @@ go build -o sandclave ./cmd/sandclave
 
 Windows 用户请改用 `go build -o sandclave.exe ./cmd/sandclave`。在 PowerShell 中，把指南里的 `./sandclave` 换成 `.\sandclave.exe`。
 
-### 从模板开始
+### 检查本地项目
 
 在可执行文件所在目录[初始化并启动示例](quick-start.md#start-the-runtime)。默认生成一份 `sandclave.yaml` 和一个循环。如果希望使用拆分的[配置目录](configuration.md#config-directories--config-dir)，请把第一条命令换成 `./sandclave init -layout dir first-agent`。
 
@@ -52,7 +52,7 @@ curl http://127.0.0.1:8080/webhook/local/ \
 
 所有传输方式都需要令牌。共享部署请使用具备相应权限的具名操作员。入门示例只应监听回环地址。远程访问请使用受保护的 HTTPS 端点和预先配置的凭据。访问控制详见[管理 API 设置](configuration.md#admin-api)。
 
-网页版通过 Studio 本地代理连接时无需配置跨域。浏览器直连时，需将 Studio 的确切来源加入 `runtime.admin.cors_origins`。网页版将记住的令牌保存在浏览器本地存储中，受支持的桌面客户端则使用系统钥匙串。共用电脑上请勿记住令牌。
+网页版通过 Studio 本地代理连接时无需配置跨域。浏览器直连时，需将 Studio 的确切来源加入 `runtime.admin.cors_origins`。网页版将记住的令牌保存在浏览器本地存储中，桌面客户端优先使用系统钥匙串，不可用时可能回退到本地存储。共用电脑上请勿记住令牌。
 
 ### 排查连接问题
 

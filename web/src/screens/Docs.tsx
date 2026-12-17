@@ -31,6 +31,21 @@ const movedSections: Record<string, string> = {
   stack: 'architecture',
 }
 
+// Older Studio builds linked directly into the two long loop manuals.
+function movedLoopSection(slug: string | undefined, anchor: string) {
+  if (!anchor || (slug !== 'loops' && slug !== 'loops-reference')) return
+  const id = anchor.replace(/^\d+-/, '')
+  if (id === 'composing-loops-with-sandclaveloopsv1') return ['loops', 'adapt-the-same-loop']
+  if (id === 'conversational-agent-with-memory') return ['memory', 'remember-a-conversation']
+  if (id === 'api-reference' || id === 'built-in-script-api-reference') return ['ops-reference']
+  if (id === 'patterns' || id === 'practical-examples') return ['loop-recipes']
+  if (id === 'resilience') return ['loop-recipes', 'handle-failures']
+  if (id === 'testing-and-debugging') return ['testing']
+  for (const page of ['session-lifecycle', 'loop-recipes']) {
+    if (docOutline(readDoc(page, 'en') ?? '').some(h => h.id === id)) return [page, id]
+  }
+}
+
 function PagerLink({ page, dir }: { page: DocPage; dir: 'prev' | 'next' }) {
   const next = dir === 'next'
   return (
@@ -329,7 +344,13 @@ function Viewer({ pages }: { pages: DocPage[] }) {
                         <p className="text-sm text-muted">{t('docs.unreadable')}</p>
                       ) : (
                         <div ref={articleBodyRef}>
-                          <Markdown source={source} headingIds={headingIds} onNavigate={(slug, a) => navigate(docPath(slug, a))} onAsset={openAsset} />
+                          <Markdown
+                            source={source}
+                            headingIds={headingIds}
+                            onNavigate={(slug, a) => navigate(docPath(slug, a))}
+                            onSection={id => pickHeading(outline.findIndex(h => h.id === id))}
+                            onAsset={openAsset}
+                          />
                         </div>
                       )}
                       {(prev || next) && (
@@ -360,11 +381,15 @@ export default function Docs() {
   const { slug } = useParams()
   const [search] = useSearchParams()
   // Preserve old bookmarks when a section becomes a separate guide.
-  const moved = slug === 'getting-started' && movedSections[search.get('h') ?? '']
-  if (typeof moved === 'string') {
+  const anchor = search.get('h') ?? ''
+  const moved = slug === 'getting-started' && Object.hasOwn(movedSections, anchor)
+    ? [movedSections[anchor]]
+    : movedLoopSection(slug, anchor)
+  if (moved) {
     const next = new URLSearchParams(search)
-    next.delete('h')
-    return <Navigate replace to={{ pathname: docPath(moved), search: next.toString() }} />
+    if (moved[1]) next.set('h', moved[1])
+    else next.delete('h')
+    return <Navigate replace to={{ pathname: docPath(moved[0]), search: next.toString() }} />
   }
   const pages = docPages()
   if (pages.length === 0) {

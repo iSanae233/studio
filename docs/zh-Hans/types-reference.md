@@ -1,9 +1,15 @@
 # 类型
 
-查找 Prelude v2 接口或类型别名，查看字段和 TypeScript 示例。通过条目中的链接可跳转到使用该类型的[操作](ops-reference.md)。
+从手头的值出发。每个条目都列出字段、示例和相关操作。可以直接搜索类型的英文名称。
 
-- [Prelude 声明](../ts/af.d.ts)包含 [`Message`](#message)、[`ShellJobOpts`](#shelljobopts) 和 [`ExecResult`](#execresult)。
-- [标准工具](../ts/standard_tools.d.ts)和[标准循环](../ts/standard_loops.d.ts)各有独立声明。`LoopOptions` 和 `TurnResult` 的用法见[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)。
+| 正在处理的内容 | 对应类型 |
+| --- | --- |
+| 收到的消息或模型提示词 | [`Message`](#message) · [`ChatMessage`](#chatmessage) |
+| 工具和问答结果 | [`ToolSpec`](#toolspec) · [`LoopOptions`](loops-reference.md#chat-and-turn-options) · [`TurnResult`](loops-reference.md#turn-failures) |
+| 已保存的对话或文件 | [`TurnRecord`](#turnrecord) · [`FileEntry`](#fileentry) |
+| 执行命令 | [`ShellJobOpts`](#shelljobopts) · [`ExecResult`](#execresult) · [`SandboxJob`](#sandboxjob) |
+
+可以直接打开 [Prelude](../ts/af.d.ts)、[工具](../ts/standard_tools.d.ts)或[循环](../ts/standard_loops.d.ts)的类型声明。调用签名和所需能力见[操作](ops-reference.md)。
 
 ## 共享基础类型
 

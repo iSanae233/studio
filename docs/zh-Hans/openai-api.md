@@ -1,12 +1,14 @@
 # OpenAI 兼容 API
 
-Sandclave 可以把一个智能体暴露成 OpenAI **chat completions** 端点。任何会说 Chat Completions API 的客户端 —— 智能体框架、编程助手、聊天前端，或者直接调 SDK 的代码 —— 只需要一个 base URL 和一个 API 密钥。不用装转换层，也不用另开端口：这个渠道和其他所有渠道一样挂在同一个 `gateway.listen` 上。
+将兼容 Chat Completions 的客户端连接到 Sandclave 智能体。客户端使用网关的 `/v1` 地址和 API 密钥，在 `model` 字段填入**智能体名称**。上游模型由智能体选择。
 
-这个端点是一个**渠道**，不是代理。它负责认证、解析、关联回复、说 SSE。它不判断语义：路由处理器挑会话，智能体的循环决定这个请求是什么。用内置路由加上透传循环（`llm.forward()`）时，每个请求都得到自己的一轮会话，并原样转发给智能体的模型，所以一个本身就是智能体的客户端 —— 有自己的系统提示词、自己的工具、自己的对话 —— 拿到的就恰好是一个模型。
+- 要沿用客户端的消息和工具，使用[透传循环](#the-pass-through-loop)。默认路由为每次请求创建独立会话。
+- 要改写提示词或在 Sandclave 内处理工具，可以[编写自己的循环](#writing-your-own-loop)。添加历史记录前先检查[会话路由](#sessions)。
+- 请求失败时，对照[请求字段](#requests)、[错误响应](#responses-and-errors)和[兼容性限制](#compatibility)排查。
 
 ## 快速开始
 
-当智能体的循环用 `llm.forward()` 转发请求时，它就以自己的模型身份作答（见[透传循环](#the-pass-through-loop)）。渠道不会替你挑循环：列在 `agents` 下的智能体跑的就是它自己 `loop:` 指定的循环。
+将[转发示例](#the-pass-through-loop)保存为 `loops/openai_passthrough.ts`。配置名为 `default` 的上游模型，并为运行时和客户端提供 `COMPAT_API_KEY`。渠道密钥应与模型服务商的凭据分开。该渠道与其他渠道共用 `gateway.listen`。
 
 ```yaml
 agents:
@@ -16,7 +18,7 @@ agents:
     capabilities: [llm.chat]      # llm.forward 和 openai.request 受它控制
 
 gateway:
-  listen: ":8080"
+  listen: "127.0.0.1:8080"
   channels:
     - name: api
       type: openai
@@ -25,7 +27,7 @@ gateway:
       keys: ["${COMPAT_API_KEY}"]
 ```
 
-把客户端指向 `http://<host>:8080/v1` 并带上密钥，模型名用 `coder`：
+把客户端指向 `http://127.0.0.1:8080/v1` 并带上密钥，模型名用 `coder`：
 
 ```bash
 curl -X POST http://127.0.0.1:8080/v1/chat/completions \
@@ -33,6 +35,8 @@ curl -X POST http://127.0.0.1:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"coder","messages":[{"role":"user","content":"Hello"}]}'
 ```
+
+如果 Node.js 客户端已安装 OpenAI 包，请在智能体虚拟机之外运行以下代码。
 
 ```ts
 import OpenAI from "openai";

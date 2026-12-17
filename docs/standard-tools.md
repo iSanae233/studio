@@ -1,23 +1,27 @@
 # Standard tools
 
-Register standard tools at the top level with `tool.use`, or use `tool.set` to register a batch and keep its names. Your loop chooses which tools to offer on each model turn. Direct host calls require the relevant capability even when no tool is registered.
+Give the model a tool in two steps. Register the handler once at the top of the file. Pass its name to the loop or helper that can use it. The host checks the agent’s permissions when the tool runs.
 
 ## Start with one tool
 
-Enable `tools` and `files` for the agent. If you restrict `skills`, include `files_read`. Use a Prelude v2 runtime that includes standard tools. This example reads the first 20 lines of a known file on each message without calling a model.
+This assistant can read up to 2,048 bytes from a file in `app`. The model decides whether to use the tool. Run the [file reader scenario](built-in-loops.md#read-a-file-with-a-built-in-tool) to see the question, tool request, result and reply in order.
 
 ```ts
 // af-prelude-version: 2
-tool.use("files.read", { fixed: { workspace: "app" } });
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
 
 function loop() {
-  while (true) {
-    session.inbox();
-    const result = tools.run("files_read", { path: "README.md", limit: 20 });
-    session.send(json.encode(result));
-  }
+  loops.chat({ tools: reader, maxToolCalls: 1 });
 }
 ```
+
+For live use, grant `llm.chat`, `tools` and `files`, allow access to the project and include `files_read` if you restrict `skills`. If your code always reads a known file, call [`files.read`](ops-reference.md#filesread) with the `files` capability directly.
+
+## Names and definitions
 
 The same tool appears in several forms. Use the form expected at each step.
 
@@ -28,7 +32,7 @@ The same tool appears in several forms. Use the form expected at each step.
 | Select by name | `"files_read"` | Model name for `skills`, `tools.run` or the loop’s `tools` array |
 | Select by spec | `tools.list()` | Visible `ToolSpec[]`. Filter by `spec.function.name` inside the loop. |
 
-Use the [built-in tool loop](built-in-loops.md#read-a-file-with-a-built-in-tool) to handle model calls and results automatically. For [per-message selection](composable-helpers.md#filter-tools-per-message), pass names, specs or both. If you call `llm.chat` directly, supply tool schemas and [dispatch the returned calls](loops-reference.md#multi-round-tool-loop) yourself.
+Use the [built-in tool loop](built-in-loops.md#read-a-file-with-a-built-in-tool) to handle model calls and results automatically. For [per-message selection](composable-helpers.md#filter-tools-per-message), pass names, specs or both. If you call `llm.chat` directly, supply tool schemas and [dispatch the returned calls](loop-recipes.md#multi-round-tool-loop) yourself.
 
 Choose [a preset](#presets) for a task or [a group](#groups) for one API family. Each example below is an alternative. Avoid registering the same name twice.
 

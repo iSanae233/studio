@@ -1,10 +1,38 @@
 # Memory
 
-Memory is what an agent keeps between turns: the recent conversation, facts it
-was told, documents it can search. This page explains how it fits together, how
-to set it up in a config file or in Studio, and how a loop uses it.
+For a follow-up like “Make it shorter”, give the model the previous answer. Use [`assistant`](standard-loops.md#loopsassistant) to do that automatically. For a job ID or a counter that only your code reads, use [session state](session-lifecycle.md#sessionstate).
 
-There are three layers:
+## Remember a conversation
+
+Save this as `loops/chat.ts`. The assistant includes up to six recent turns within the token budget and saves each successful exchange.
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.assistant({ history: 6 });
+}
+```
+
+Add the following agent to your configuration. Select a chat model for live use. If you list capabilities explicitly, include `llm.chat` and `memory`.
+
+```yaml
+agents:
+  assistant:
+    loop: ./loops/chat.ts
+    memory: conversational        # the built-in profile
+```
+
+In the same Playground thread, send `Call this project Juniper` and then `What did I name it?`. Check that the second request includes the earlier turn. A new session starts with separate history. To save only certain answers, use [`context` and `remember`](composable-helpers.md#loopscontext).
+
+## Choose where data lives
+
+`conversational` stores the conversation in a `dialogue` table (30 days, the
+latest 1000 records) and facts in a searchable `facts` table (kept forever), on
+a backend called `main_db`. When the config declares no backends, `main_db` is
+the runtime store itself (`runtime.persistence`), so a minimal deployment needs
+no second database.
 
 | Layer | Lives in | What it is |
 | --- | --- | --- |
@@ -14,38 +42,6 @@ There are three layers:
 
 Several agents can share one profile. Each still gets its own tables (see
 [Isolation](#isolation)), so sharing a profile shares the shape, not the data.
-
-## The two-minute version
-
-A config with no memory section at all already works:
-
-```yaml
-agents:
-  assistant:
-    loop: ./loops/chat.ts
-    memory: conversational        # the built-in profile
-```
-
-`conversational` stores the conversation in a `dialogue` table (30 days, the
-latest 1000 records) and facts in a searchable `facts` table (kept forever), on
-a backend called `main_db`. When the config declares no backends, `main_db` is
-the runtime store itself (`runtime.persistence`), so a minimal deployment needs
-no second database.
-
-In a loop:
-
-```ts
-memory.turns.save({
-  id: msg.id,
-  messages: [
-    { role: "user", content: msg.text },
-    { role: "assistant", content: reply.text },
-  ],
-});
-const history = memory.turns.messages({ limit: 20 }); // chronological ChatMessage[] from dialogue
-```
-
-The agent needs the `memory` capability, which is on by default.
 
 ## Backends
 
@@ -229,7 +225,7 @@ search on `facts`. Time bounds are RFC3339 strings.
 
 ### Raw tables
 
-`store.put`, `store.get`, `store.query`, `store.delete`, and `store.scopes` (maintenance-only) work on a store by name with no routing or embedding. They are covered in [Script loops](loops.md#raw-stores).
+`store.put`, `store.get`, `store.query`, `store.delete`, and `store.scopes` (maintenance-only) work on a store by name with no routing or embedding. They are covered in [Script loops](session-lifecycle.md#raw-stores).
 
 ## Isolation
 

@@ -39,6 +39,8 @@
   "docs.page.architecture": "Architecture",
   "docs.page.multiRegion": "Multi-region",
   "docs.page.loops": "Write a loop",
+  "docs.page.loopRecipes": "Loop recipes",
+  "docs.page.lifecycle": "Session lifecycle",
   "docs.page.standardLoops": "Standard loops",
   "docs.page.composableHelpers": "Composable helpers",
   "docs.page.standardTools": "Standard tools",

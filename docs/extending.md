@@ -1,7 +1,15 @@
-# Extending Sandclave without rebuilding Go
+# Extensions
 
-Sandclave has four extension planes. The first three are configuration or TypeScript/JS;
-only the last one changes the binary.
+Start with the integration you already have. For an existing Sandclave operation, check the [standard tools catalog](standard-tools.md) before writing a handler.
+
+| What you have | Where to start |
+| --- | --- |
+| An HTTP endpoint | [Describe its parameters and credentials](#1-declarative-http-tools) |
+| A service that speaks MCP | [Connect an MCP server](#2-mcp-servers) |
+| Code shared by several loops | [Create a script package](#3-script-packages) |
+| A new host capability or driver | [Check the Go integration points](#4-what-still-needs-go) |
+
+Before enabling an extension, check [tenant permissions](#5-tenant-controls) and [test the behavior](#6-test-before-deploying).
 
 ## 1. Declarative HTTP tools
 
@@ -107,7 +115,7 @@ QuickJS-NG VM state and capability set. `package:<name>` is also accepted
 directly as an agent's `loop:` reference. Editing a package or any file in a
 multi-file bundle restarts the sessions that use it.
 
-The runtime also ships two built-in embedded packages: `sandclave:loops/v1` (ES-imported via `import { loops } from "sandclave:loops/v1"`, see [Script loops](loops.md#14-composing-loops-with-sandclaveloopsv1)) and `standard_tools` (loaded by `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)`, or `// af-import: standard_tools`, see [Standard tools](standard-tools.md)).
+The runtime also ships two built-in embedded packages: `sandclave:loops/v1` (ES-imported via `import { loops } from "sandclave:loops/v1"`, see [Script loops](standard-loops.md)) and `standard_tools` (loaded by `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)`, or `// af-import: standard_tools`, see [Standard tools](standard-tools.md)).
 
 ## 4. What still needs Go
 

@@ -20,6 +20,10 @@ describe('bundled documentation navigation', () => {
       ['loops.onText', 'standard-loops', 'loopsontext'],
       ['loops.turn', 'composable-helpers', 'loopsturn'],
       ['loops.workflow()', 'composable-helpers', 'loopsworkflow'],
+      ['respond', 'composable-helpers', 'loopsrespond'],
+      ['loops.turn(msg.text, { tools: tools.list(), maxToolCalls: 2 })', 'composable-helpers', 'loopsturn'],
+      ['tools.list()', 'ops-reference', 'toolslist'],
+      ['session.state.get("lastJob");', 'ops-reference', 'sessionstateget'],
       ['Quick start', 'quick-start', ''],
     ]) {
       expect(searchDocs(query, 1)).toMatchObject([{ page: { slug }, anchor }])
@@ -59,6 +63,20 @@ describe('Agent development loop guides', () => {
   })
 
   for (const lang of ['en', 'zh-Hans'] as const) {
+    it(`links each everyday loop with its single-message helper in both directions in ${lang}`, () => {
+      const tutorial = readDoc('loops', lang)!
+      const loops = readDoc('standard-loops', lang)!
+      const helpers = readDoc('composable-helpers', lang)!
+      for (const [loop, helper] of [['chat', 'turn'], ['assistant', 'respond'], ['agent', 'execute']]) {
+        const entry = `standard-loops.md#loops${loop}`
+        const step = `composable-helpers.md#loops${helper}`
+        expect(tutorial).toContain(entry)
+        expect(tutorial).toContain(step)
+        expect(loops).toContain(step)
+        expect(helpers).toContain(entry)
+      }
+    })
+
     it(`documents, demonstrates and indexes each Runtime method in ${lang}`, () => {
       useI18n.getState().setLang(lang)
       // The Workflow preset uses onText to receive messages and workflow for a single input.

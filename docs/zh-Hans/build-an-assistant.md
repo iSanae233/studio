@@ -1,8 +1,6 @@
 # 创建文本助手
 
-> **已打开 Studio？** [试用内置循环](built-in-loops.md)，无需编写代码或提供模型密钥，即可测试文本助手并添加命令。
-
-为新智能体选择模型，先用模拟响应测试循环，再发送真实请求。请使用允许你创建智能体的开发环境。保留[快速入门](quick-start.md)中的智能体，方便对照。
+为文本助手连接模型，在调试台验证一次真实回复。请使用允许你创建智能体的开发实例。如果已有[测试过的草稿](built-in-loops.md)，直接在该草稿中选择模型即可。
 
 ## 选择模型
 
@@ -20,22 +18,11 @@
 2. 打开**配置**，使用尚未占用的名称，例如 `editor-demo`。选择对话模型，确认智能体具备 `llm.chat` 能力。
 3. 选择**测试草稿**。确认结果标有**模拟执行**并检查断言。这一步直接运行草稿，无需应用。模拟测试通过表示循环能正确处理预设响应，提供商凭据仍需实时测试。
 
-这个模板使用内置的[标准循环包](loops-reference.md#standard-loops-sandclaveloopsv1)处理对话。
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop(): void {
-  loops.chat();
-}
-```
-
-每条消息都会发起一次新的模型请求。即使界面显示了之前的对话，模型也可能只收到最新一条消息。要支持“再短一点”这样的追问，需要显式[加入之前的对话](loops.md#72-conversational-agent-with-memory)。
+文本助手只把当前问题和指令发给模型。要支持追问，请选择[记忆助手](standard-loops.md#loopsassistant)并配置[记忆](memory.md)。
 
 ## 先添加一条无需模型的命令
 
-如果想先写代码，可在内置对话中选择**用代码自定义回复**，按照[内置循环指南](built-in-loops.md)测试 `/ping`。以下步骤介绍如何通过界面生成同样的处理函数。
+如果草稿已经支持 `/help`，可以直接[测试两个分支](testing.md#test-both-paths-of-a-text-assistant)。否则，在组合面板添加命令，或者参考 [TypeScript 示例](loops.md#answer-one-command-yourself)。
 
 1. 回到**循环**，在**组合**中选择**添加命令**，保留 `/help`，回复填入 `Send a sentence to rewrite.`。
 2. 选择**预览修改 → 更新草稿**。选择**测试草稿**，查看 `/help` 的回复。切回初始场景再测一次，确认普通消息仍能交给模型。
@@ -43,14 +30,27 @@ function loop(): void {
 
 打开**循环**，在**组合**旁可查看生成的 `loops.onText`。命令分支直接返回文本，其他消息交给 `loops.turn`。处理函数返回后由运行时发送回复，无需再调用 `session.send`。
 
-## 逐步自定义
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
 
-- 在**组合**中添加[标准工具](standard-tools.md)。检查所需的能力和技能。选择**仅更新代码**可保留当前授权配置。
-- 点击**文件**打开其他文件。点击**组合**可收起或显示引导面板，不必离开编辑器。若有多个模型调用，按文件和行号**选择要配置的调用**。标为**由代码设置**的字段保留原表达式，其他可识别的字面量仍可编辑。
-- 周期任务可在标准草稿中选择[定时智能体或监控助手](built-in-loops.md)。需要控制发送时机时，请参考[自定义收件循环](loops.md#14-composing-loops-with-sandclaveloopsv1)。如果组合操作不可用，请检查 Studio 与运行时的标准库版本是否匹配。
+function loop() {
+  loops.onText(msg => {
+    if (msg.text === "/help") return "Send a sentence to rewrite.";
+    return loops.turn(msg.text);
+  });
+}
+```
 
 ## 发送真实请求
 
 在本地运行时，**应用**会更新正在运行的定义，**应用并保存**还会写入部署配置。操作前请确认目标和保存方式。
 
-在**演练场**选择 `editor-demo`，发送“请用五个字以内概括这句话：夜间构建已顺利完成。”在**追踪**中查找 `llm.chat`。若执行失败，先检查模型名称、能力和提供商测试结果。
+在**调试台**选择 `editor-demo`，发送“请用五个字以内概括这句话：夜间构建已顺利完成。”在**追踪**中查找 `llm.chat`。若执行失败，先检查模型名称、能力和提供商测试结果。
+
+
+## 逐步自定义
+
+- 在**组合**中添加[标准工具](standard-tools.md)。检查所需的能力和技能。选择**仅更新代码**可保留当前授权配置。
+- 点击**文件**打开其他文件。点击**组合**可收起或显示引导面板，不必离开编辑器。若有多个模型调用，按文件和行号**选择要配置的调用**。标为**由代码设置**的字段保留原表达式，其他可识别的字面量仍可编辑。
+- 周期任务可在标准草稿中选择[定时智能体或监控助手](built-in-loops.md)。需要控制发送时机时，请参考[自定义收件循环](loop-recipes.md#read-the-inbox-yourself)。如果组合操作不可用，请检查 Studio 与运行时的标准库版本是否匹配。

@@ -2,6 +2,8 @@
 
 Imagine an assistant that checks a project's README. Two people can ask it questions at the same time. They use one agent definition, but each conversation has its own place to wait for messages and keep track of work.
 
+To follow along, open the [file reader example](loops.md#let-one-branch-read-a-file). Watch what changes between `/help` and `/docs What is the release name in README.md?`.
+
 ## Follow a message
 
 1. A **channel** receives the message. Playground is a convenient way to send one during development. For external clients, a webhook or the [OpenAI-compatible API](openai-api.md) can serve as the channel.
@@ -18,13 +20,13 @@ A conversation can outlive its JavaScript VM. An idle session may unload, and a 
 | What the assistant needs | Where to keep it |
 | --- | --- |
 | The current line of text | A local variable for this turn |
-| The ID of a pending check | [Session state](loops.md#sessionstate) for this conversation |
+| The ID of a pending check | [Session state](session-lifecycle.md#sessionstate) for this conversation |
 | A searchable preference | A [memory profile](memory.md#profiles) with the appropriate user scope |
-| A structured record by key | A scoped [store](loops.md#raw-stores) |
-| The README and its revisions | [Project files](loops.md#files) |
+| A structured record by key | A scoped [store](session-lifecycle.md#raw-stores) |
+| The README and its revisions | [Project files](session-lifecycle.md#files) |
 
 Check the [storage backend](memory.md#backends) before relying on data after a restart. A volatile store loses its contents when the process exits.
 
 ## Choose the smallest permission
 
-To inspect a known README, the loop can call [`files.read`](ops-reference.md#filesread) directly with the `files` capability. To let a model choose when to read, register the [standard tool](standard-tools.md#filesread) and check the tool policy and skills. Neither approach requires a shell. Review [capabilities](loops.md#5-capabilities) before adding new operations.
+To inspect a known README, the loop can call [`files.read`](ops-reference.md#filesread) directly with the `files` capability. To let a model choose when to read, register the [standard tool](standard-tools.md#filesread) and check the tool policy and skills. Neither approach requires a shell. Review [capabilities](session-lifecycle.md#capabilities) before adding new operations.

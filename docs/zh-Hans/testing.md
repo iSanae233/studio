@@ -1,6 +1,6 @@
 # 测试与调试
 
-给[入门智能体](quick-start.md)添加 `/help` 命令。在修改运行中的智能体之前先验证两个分支，再用追踪诊断真实对话。
+先用**测试草稿**检查未保存的回复。通过后，在[追踪](#read-a-trace)中验证实际运行结果。要比较两个版本，请先[选择运行方式](#choose-the-right-run)。
 
 ## 测试文本助手的两个分支
 
@@ -18,7 +18,7 @@ expect:
 expect_ops: [llm.chat]
 ```
 
-选择**测试草稿**。第一条回复来自命令，第二条来自模拟模型。修改源码后请重新测试。以下练习使用独立的 `echo` 智能体，演示如何自行处理收件与发送。
+选择**测试草稿**。第一条回复来自命令，第二条来自模拟模型。修改源码后请重新测试。
 
 ## 测试行为预设
 
@@ -35,27 +35,23 @@ expect_ops: [llm.chat]
 
 ## 编辑草稿
 
+接下来的练习使用[快速入门](quick-start.md)中的回显智能体，全程无需模型。如果想继续调试文本助手，可直接[查看追踪](#read-a-trace)。
+
 在**项目工作台 → 智能体**中打开 `echo` 的循环文件。在编辑器中用以下草稿替换初始循环，暂时不要保存。
 
 ```ts
 // af-prelude-version: 2
-function loop(): void {
-  while (true) {
-    const msg = session.inbox();
-    if (msg.type !== "user" || !msg.text) {
-      session.skip("expected_user_text");
-      continue;
-    }
-    if (msg.text === "/help") {
-      session.send("Send text to echo it.");
-      continue;
-    }
-    session.send("echo: " + msg.text);
-  }
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text === "/help") return "Send text to echo it.";
+    return "echo: " + msg.text;
+  });
 }
 ```
 
-第二个 `continue` 让循环回复帮助信息后直接回到收件箱。少了这一行，本轮还会继续执行回显分支。
+`onText` 负责发送返回的字符串。提前返回让 `/help` 跳过回显分支。把两条消息放在一起测试，就能发现漏发或重复发送的问题。
 
 ## 验证两轮对话
 
@@ -83,7 +79,18 @@ expect:
 
 在“回放和评估”中选择“导出到命令行”，输入相对于下载文件的循环路径。分享前检查捕获的数据、模拟工具和缺失的输入。按需恢复本地包引用。运行 `sandclave loop test scenario.yaml` 或 `sandclave loop test -json scenario.yaml`。
 
-每个文件只包含一份 YAML 文档。未知字段、未捕获的错误和单条消息超时都会使测试失败。`expect: []` 要求没有回复，省略则允许任何回复。用 `expect_contains` 顺序匹配子串，用 `expect_ops` 检查有序子序列，用 `expect_ops_exact` 匹配所有已记录的操作。用 `forbid_ops: [llm.chat]` 验证本地命令未调用模型。用 `expect_error` 要求未捕获的错误包含指定文本。通过回复检查发送操作。模拟场景无法验证实际的提供商访问权限、授权或沙箱可用性。
+## 选择断言
+
+| 检查内容 | YAML 字段 |
+| --- | --- |
+| 按顺序精确匹配回复 | `expect`，应保持沉默时用 `expect: []` |
+| 按顺序匹配片段 | `expect_contains` |
+| 关键操作的先后顺序 | `expect_ops` |
+| 全部操作及顺序 | `expect_ops_exact` |
+| 本地回复不调用模型 | `forbid_ops: [llm.chat]` |
+| 未捕获的错误包含指定文本 | `expect_error` |
+
+每个场景使用一个 YAML 文档。通过回复检查消息投递。省略 `expect` 会允许任意回复。未知字段、意外异常和单条消息超时会导致测试失败。真实凭据、权限和工作节点可用性需要单独验证。
 
 ## 选择运行方式
 
@@ -92,11 +99,11 @@ expect:
 | 要验证的问题 | 在哪里查看 |
 | --- | --- |
 | 未保存的修改能否处理这个输入？ | 在**项目工作台 → 测试草稿**中使用上面的场景 |
-| 已保存的循环是否仍符合预期？ | 在**演练场 → 回放与评测**中选择目标智能体。YAML 里显式指定的 `agent:` 优先。 |
-| 提供商或工具是否真的响应了？ | 在**演练场 → 对话**中发送消息并查看真实轮次的**追踪** |
+| 已保存的循环是否仍符合预期？ | 在**调试台 → 回放与评测**中选择目标智能体。YAML 里显式指定的 `agent:` 优先。 |
+| 提供商或工具是否真的响应了？ | 在**调试台 → 对话**中发送消息并查看真实轮次的**追踪** |
 | 两次运行有什么差别？ | 运行两个场景或固定实时对话后，打开**对比** |
 
-如果要在本地示例中启用 `/help`，请先检查待保存的文件，再选择**全部保存**。否则只丢弃本次练习的修改。热重载会让当前轮次用旧循环执行完毕，再在[安全挂起点](loops.md#park-points-and-restarts)重启循环。新建对话可以单独验证修改。
+如果要在本地示例中启用 `/help`，请先检查待保存的文件，再选择**全部保存**。否则只丢弃本次练习的修改。热重载会让当前轮次用旧循环执行完毕，再在[安全挂起点](session-lifecycle.md#park-points-and-restarts)重启循环。新建对话可以单独验证修改。
 
 ## 阅读追踪
 

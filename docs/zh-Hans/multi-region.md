@@ -1,21 +1,23 @@
 # 多区域部署
 
-Sandclave 没有全局层。多区域部署就是每个区域一套独立的 `regional` 单元，由前面的应用决定用户落到哪个单元。各单元运行时互不共享：没有跨区域数据库，没有只读副本，没有跨区域会话调度，也没有 Qdrant 同步。
+在每个区域分别建立一个[区域部署](architecture.md#regional--several-instances-in-one-region)。同一用户的每次请求都要路由到同一区域。Sandclave 的会话、数据库和向量索引都留在各自区域。跨区域路由、统一计费和共享聊天入口由应用负责。
 
-这是刻意设计的。每个区域就是自己的故障域，热路径永远不付出跨区域往返的代价；数据驻留是单元本身的性质，而不是压在上面的一层策略；也不存在只写了一半的「全局」写入。代价是：真正全局的东西——把用户路由到所属区域、共享聊天机器人、计费——都得由入口服务负责。
+1. [配置一个区域单元](#the-cell)，确认共享存储和密钥可用。
+2. [为每个用户分配区域](#pinning-users-to-a-region)，再启用[共享聊天入口](#a-shared-chat-front-door)。
+3. 分别规划[用户迁移](#moving-a-user-between-regions)和[灾难恢复](#disaster-recovery)。其他区域即使运行正常，也不会自动拥有原会话的副本。
 
 ## 单元
 
 每个区域一个单元：
 
-```
+```yaml
 runtime:
   topology: regional
   region: eu-west
   zone: eu-west-1a
   persistence: postgres://sandclave:${PG_PASSWORD}@db.eu-west.internal:5432/sandclave?sslmode=require
   admin:
-    operators: { alice: ${ALICE_ADMIN_TOKEN} }
+    operators: { alice: "${ALICE_ADMIN_TOKEN}" }
   shutdown_grace: 5s
 media: { backend: s3, s3: { bucket: sandclave-eu-media, region: eu-west-1 } }
 files: { backend: s3, s3: { bucket: sandclave-eu-files, region: eu-west-1 } }
@@ -37,7 +39,7 @@ memory:
 - 之后的每个请求——`/v1/users/me`、渠道流量、Studio 管理调用——都发往同一个单元；
 - 把注册、邀请、凭据设置以及密码／身份变更都路由到归属单元，绝不发给负载均衡器背后的随机某个单元。
 
-`GET /v1/users/config` 会返回 `"region"`，`/admin/api/state` 会返回 `topology`、`region`、`zone`、`storage`、`config_epoch_differs`、可选的 `cell` 以及每个活跃实例，入口服务（以及操作员）因此能分辨响应来自哪个单元。在单个 `regional` 单元内部，`replyrelay` 与共享的 `chat_requests` 表（`chatreq`）会把跨实例的同步 HTTP、OpenAI 与 Studio 演练场回复中继回持有客户端连接的入口实例。如果负载均衡器把同一用户的请求分散到多个单元，它的资料、记忆和文件就会被拆开；在边缘固定路由，别靠运气。
+`GET /v1/users/config` 会返回 `"region"`，`/admin/api/state` 会返回 `topology`、`region`、`zone`、`storage`、`config_epoch_differs`、可选的 `cell` 以及每个活跃实例，入口服务（以及操作员）因此能分辨响应来自哪个单元。在单个 `regional` 单元内部，`replyrelay` 与共享的 `chat_requests` 表（`chatreq`）会把跨实例的同步 HTTP、OpenAI 与 Studio 调试台回复中继回持有客户端连接的入口实例。如果负载均衡器把同一用户的请求分散到多个单元，它的资料、记忆和文件就会被拆开；在边缘固定路由，别靠运气。
 
 ## 共享聊天入口
 

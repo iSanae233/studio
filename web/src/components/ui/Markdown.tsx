@@ -123,6 +123,7 @@ export function Markdown({
   source,
   compact,
   onNavigate,
+  onSection,
   onAsset,
   headingIds,
   className,
@@ -132,6 +133,8 @@ export function Markdown({
   compact?: boolean
   /** Called for links to another bundled guide (slug, optional #anchor). */
   onNavigate?: (slug: string, anchor?: string) => void
+  /** Let a guide viewer keep its section picker and URL in sync with local links. */
+  onSection?: (anchor: string) => void
   /** Ids for the headings in order, for a translated guide (docHeadingIDs). */
   headingIds?: string[]
   /** Called for links to a bundled contract file (openapi/users.yaml, ...). */
@@ -174,6 +177,10 @@ export function Markdown({
             targetId = decodeURIComponent(targetId)
           } catch {
             /* malformed escape: match raw fragment */
+          }
+          if (onSection) {
+            onSection(targetId)
+            return
           }
           root.current?.querySelector(`[id="${CSS.escape(targetId)}"]`)?.scrollIntoView({
             behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',

@@ -1,20 +1,21 @@
 # 记忆
 
-记忆是智能体在轮次之间保留的东西：最近的对话、被告知的事实、可供检索的文档。本页说明它是怎么搭起来的、如何在配置文件中或 Studio 里设置，以及循环怎么使用它。
+用户说“再短一点”时，模型需要看到上一条回答。用 [`assistant`](standard-loops.md#loopsassistant) 就能自动带上历史。如果只是代码要读取任务 ID 或计数器，使用[会话状态](session-lifecycle.md#sessionstate)即可。
 
-一共三层：
+## 记住一段对话
 
-| 层 | 位置 | 是什么 |
-| --- | --- | --- |
-| **后端** | `memory.backends.<name>` | 一个数据库：SQLite 文件、PostgreSQL 或 Redis 服务器、Qdrant 集群，或进程内存。 |
-| **方案** | `profiles.memory.<name>` | 一组具名的逻辑 **存储区**，每个都是某个后端上的一张表，外加 `memory.recall` 如何在其中检索。 |
-| **智能体** | `agents.<name>.memory` | 智能体用哪个方案：方案名、内置的 `conversational`，或内联方案。 |
+保存为 `loops/chat.ts`。助手会在令牌预算内带上最近六轮对话，并保存每次成功的问答。
 
-多个智能体可以共用一个方案。每个智能体仍然有自己的表（见[隔离](#isolation)），所以共用方案共用的是形状，不是数据。
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
 
-## 两分钟版
+function loop() {
+  loops.assistant({ history: 6 });
+}
+```
 
-完全没有 memory 段的配置本来就能用：
+在配置里添加以下智能体，实际运行时选择聊天模型。如果显式列出能力，请包含 `llm.chat` 和 `memory`。
 
 ```yaml
 agents:
@@ -23,22 +24,19 @@ agents:
     memory: conversational        # 内置方案
 ```
 
+在调试台的同一对话中，先发 `Call this project Juniper`，再发 `What did I name it?`。确认第二次请求包含上一轮对话。新会话的历史记录彼此独立。如果只想保存部分回答，可以用 [`context` 和 `remember`](composable-helpers.md#loopscontext)。
+
+## 选择存储位置
+
 `conversational` 把对话存在 `dialogue` 表（30 天，最近 1000 条记录），把事实存在可检索的 `facts` 表（永久保留），后端叫 `main_db`。配置里没声明任何后端时，`main_db` 就是运行时存储本身（`runtime.persistence`），所以最小部署不需要第二个数据库。
 
-在循环里：
+| 层 | 位置 | 是什么 |
+| --- | --- | --- |
+| **后端** | `memory.backends.<name>` | 一个数据库：SQLite 文件、PostgreSQL 或 Redis 服务器、Qdrant 集群，或进程内存。 |
+| **方案** | `profiles.memory.<name>` | 一组具名的逻辑 **存储区**，每个都是某个后端上的一张表，外加 `memory.recall` 如何在其中检索。 |
+| **智能体** | `agents.<name>.memory` | 智能体用哪个方案：方案名、内置的 `conversational`，或内联方案。 |
 
-```ts
-memory.turns.save({
-  id: msg.id,
-  messages: [
-    { role: "user", content: msg.text },
-    { role: "assistant", content: reply.text },
-  ],
-});
-const history = memory.turns.messages({ limit: 20 }); // 来自 dialogue 的按时间正序 ChatMessage[]
-```
-
-智能体需要 `memory` 能力，它在默认集合里。
+多个智能体可以共用一个方案。每个智能体仍然有自己的表（见[隔离](#isolation)），所以共用方案共用的是形状，不是数据。
 
 ## 后端
 
@@ -199,13 +197,13 @@ memory.recall({ text: msg.text, k: 5 }, { rerank_model: "rerank" }); // 语义�
 
 ### 原始表
 
-`store.put`、`store.get`、`store.query`、`store.delete` 与 `store.scopes`（仅维护态）按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](loops.md#raw-stores)。
+`store.put`、`store.get`、`store.query`、`store.delete` 与 `store.scopes`（仅维护态）按名字直接操作存储区，不经过路由也不做嵌入。详见[脚本循环](session-lifecycle.md#raw-stores)。
 
 ## 隔离
 
 - **按智能体。** 每个智能体绑定自己的物理表（`<agent>.<table>`），所以共用同一方案的两个智能体永远读不到对方的行。
 - **按用户。** 在同一智能体内，数据行默认按用户保留：一个人的轮次不会出现在另一个人的召回里。`scope: agent` 会关掉某个存储区的这一行为，用于所有人都该看到的知识。
-- **有意共享。** `pool: <name>` 把存储区绑定到 **管理 → 共享记忆** 页面创建的池。选择智能体、用户范围和只读或读写权限。个人权限优先于群组默认值。在**项目 → 配置 → 记忆**中查看该智能体所选方案的存储、保留期限和权限。
+- **有意共享。** `pool: <name>` 把存储区绑定到 **管理 → 共享记忆** 页面创建的池。选择智能体、用户范围和只读或读写权限。个人权限优先于群组默认值。在**项目工作台 → 配置 → 记忆**中查看该智能体所选方案的存储、保留期限和权限。
 
 ## 保留期、窗口与上限
 

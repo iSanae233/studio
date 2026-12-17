@@ -1,9 +1,15 @@
 # Types
 
-Look up a Prelude v2 interface or type alias to see its fields and a TypeScript example. Follow the links back to the [operations](ops-reference.md) that use it.
+Start with the value you have. Each entry lists its fields, an example and the operations that use it. Search for a type by name, including in the Chinese edition.
 
-- [Prelude declarations](ts/af.d.ts) include [`Message`](#message), [`ShellJobOpts`](#shelljobopts) and [`ExecResult`](#execresult).
-- [Standard tools](ts/standard_tools.d.ts) and [standard loops](ts/standard_loops.d.ts) have separate declarations. See the [loop API](loops-reference.md#standard-loops-sandclaveloopsv1) for `LoopOptions` and `TurnResult`.
+| When you’re working with… | Look up |
+| --- | --- |
+| Incoming text or a model prompt | [`Message`](#message) · [`ChatMessage`](#chatmessage) |
+| Tools and turn results | [`ToolSpec`](#toolspec) · [`LoopOptions`](loops-reference.md#chat-and-turn-options) · [`TurnResult`](loops-reference.md#turn-failures) |
+| Saved dialogue or files | [`TurnRecord`](#turnrecord) · [`FileEntry`](#fileentry) |
+| Running a command | [`ShellJobOpts`](#shelljobopts) · [`ExecResult`](#execresult) · [`SandboxJob`](#sandboxjob) |
+
+Open the declarations for [Prelude](ts/af.d.ts), [tools](ts/standard_tools.d.ts) or [loops](ts/standard_loops.d.ts). For call signatures and required capabilities, use [Operations](ops-reference.md).
 
 ## Shared Primitives
 

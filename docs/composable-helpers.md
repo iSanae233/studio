@@ -1,33 +1,59 @@
 # Composable helpers
 
-A helper processes one input and returns control to your code. Choose a [standard loop](standard-loops.md) to receive messages, then combine helpers inside its handler. Every TypeScript example below can serve as a complete entry file.
-
-## Pick a pattern
-
-| Goal | Helpers |
-| --- | --- |
-| [Answer a command or continue a conversation](#commands-and-conversation) | `turn` · `respond` |
-| [Read earlier turns or save only the final answer](#scoped-memory) | `history` · `recall` · `context` · `remember` |
-| [Preview a plan or carry out a task](#planning-and-execution) | `plan` · `execute` |
-| [Draft, revise and handle failure](#writing-and-revision) | `evaluate` · `review` · `workflow` · `retry` |
-| [Ask several workers for status](#delegating-work) | `delegate` · `batch` |
-| [Handle different messages in one inbox](#routing-and-delivery) | `route` · `dispatch` |
-
-**Who sends the reply?** Return a string or a `TurnResult` from `onText` or the `text` handler in `events`. The wrapper sends it. In a manual inbox, `dispatch` handles delivery for text and agent requests. Choose one delivery path per message.
-
-**What can fail?** A successful `TurnResult` has `ok: true` and `text`. A failed result has `ok: false` and `reason`. Both report tool rounds and calls. Check `ok` before using `text`. Invalid inputs and some host operations can throw. See [failure reasons and limits](loops-reference.md#chat-and-turn-options) and the [TypeScript definitions](ts/standard_loops.d.ts).
+Keep [`loops.onText`](standard-loops.md#loopsontext) in charge of receiving messages and sending replies. Inside it, use a helper for the part that changes. Here the same assistant can answer a command, take a one-off question or continue the conversation.
 
 ## Commands and conversation
 
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    const text = msg.text.trim();
+    if (text === "/help") return "Use /once for a standalone question.";
+    if (/^\/once(?:\s|$)/.test(text)) {
+      const question = text.slice(5).trim();
+      return question ? loops.turn(question) : "Please add a question.";
+    }
+    return loops.respond(msg, { history: 6 });
+  });
+}
+```
+
+Try `/help` first. It works locally. Send `/once What is Git?` for a single model answer. Send `My project is Juniper` and then `What is my project?` to exercise history. The last two messages need a dialogue store and `memory`. All model paths need `llm.chat`. Trace capture has separate settings.
+
 ### `loops.turn`
 
-`loops.turn(input, options?) → TurnResult` runs one bounded model exchange. A string includes the agent’s instructions. A `ChatMessage[]` supplies the entire context, including any system message you want. The helper leaves the input unchanged and does no automatic dialogue reads, writes or delivery.
+Use `turn(msg.text, options)` for the same independent answer as [`chat`](standard-loops.md#loopschat). A string includes the agent’s instructions. An array supplies the complete conversation, so include your own system message if needed. `turn` leaves the input unchanged and returns a `TurnResult` without sending or saving it.
 
-Grant `llm.chat` for generation. To offer tools, pass model-facing names or `ToolSpec` entries in `options.tools` and check [registration and permissions](standard-tools.md). Use `maxToolRounds` and `maxToolCalls` to limit work in this exchange.
+Return the result directly to let `onText` send the answer or a generic failure message. To write your own fallback, check `ok` first.
 
-### Filter tools per message
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
 
-Use `tools: tools.list()` when the model should see **every visible tool**, including custom and native tools. For a narrower selection, filter the `ToolSpec[]` inside the handler. In this example the agent registers two file tools. Only `/docs ` can ask the model to read a file. The model never receives the directory listing tool.
+function loop() {
+  loops.onText(msg => {
+    const answer = loops.turn(msg.text);
+    if (answer.ok) return answer.text;
+    if (answer.reason === "empty_response") return "Could you rephrase that?";
+    return "I couldn't answer this time.";
+  });
+}
+```
+
+Both outcomes report `rounds` and `calls`. Invalid options and some host operations throw exceptions. See [failure reasons](loops-reference.md#turn-failures) and [handling exceptions](loop-recipes.md#catch-failures-per-turn).
+
+### `loops.respond`
+
+`loops.respond(msg, options?) → TurnResult` builds a budgeted context from the incoming message and recent history, generates an answer and stores a successful text pair before returning it. This is the single-message form of [`loops.assistant`](standard-loops.md#loopsassistant). It needs `llm.chat`, `memory` and a dialogue store.
+
+## Filter tools per message
+
+For a fixed selection, [register the tools once](standard-tools.md#start-with-one-tool) and pass the names. To offer **every visible tool**, including custom tools, you can return `loops.turn(msg.text, { tools: tools.list(), maxToolCalls: 2 })`. The limit covers two calls in total, even across several rounds. It leaves the entire list available to the model.
+
+To control which tools the model sees, filter the `ToolSpec[]` inside the handler. Here `/docs` allows a read. The directory listing stays hidden from the model on every branch.
 
 ```ts
 // af-prelude-version: 2
@@ -72,31 +98,6 @@ expect_ops_exact: [llm.chat, tools.list, tools.list, llm.chat, files.read, llm.c
 **Why two list operations?** The handler selects names from the first list. The turn checks those names against the latest visible definitions before calling the model. Dynamic factories can run on both calls. To use a fixed reader with one lookup, register it with `tool.set` and pass the returned list as in the [built-in example](built-in-loops.md#read-a-file-with-a-built-in-tool).
 
 You can mix names and specs. For example, `tools: [...readers, "files_list"]` adds listing to this branch when both tools are visible. Each name must appear only once. The same selection works with `loops.respond(msg, { tools: readers })` for history or `loops.execute(msg.text, { tools: readers })` for planning followed by execution.
-
-### `loops.respond`
-
-`loops.respond(msg, options?) → TurnResult` builds a budgeted context from the incoming message and recent history, generates an answer and stores a successful text pair before returning it. This is the single-message form of [`loops.assistant`](standard-loops.md#loopsassistant). It needs `llm.chat`, `memory` and a dialogue store.
-
-### Keep commands out of history
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop() {
-  loops.onText(msg => {
-    const text = msg.text.trim();
-    if (text === "/help") return "Use /once for a standalone question.";
-    if (/^\/once(?:\s|$)/.test(text)) {
-      const question = text.slice(5).trim();
-      return question ? loops.turn(question) : "Please add a question.";
-    }
-    return loops.respond(msg, { history: 6 });
-  });
-}
-```
-
-`/help` is local. `/once` uses the model without automatic dialogue storage. Other messages use the last six turns, subject to the token budget. Trace capture is configured separately.
 
 ## Scoped memory
 
@@ -182,6 +183,8 @@ function loop() {
 
 Send `/plan Write release notes` to preview a plan. Send `Write release notes` to plan and execute. The second message starts a fresh plan. If a specific plan needs approval, store it explicitly and check approval before taking action.
 
+For the same plan and execution on every message, use [`loops.agent`](standard-loops.md#loopsagent).
+
 ## Writing and revision
 
 ### `loops.evaluate`
@@ -264,6 +267,8 @@ function loop() {
 
 This example allows five seconds per worker and returns a status line for each one. Catching failures inside the callback keeps the second request independent of the first. Use [`loops.supervisor`](standard-loops.md#loopssupervisor) when you need a model to combine successful replies.
 
+Use [`loops.worker`](standard-loops.md#loopsworker) on the receiving side. A worker responds to a request with a payload. The caller decides what the user sees.
+
 ## Routing and delivery
 
 ### `loops.route`
@@ -295,3 +300,4 @@ function loop() {
 ```
 
 Here `route` selects the reply and `dispatch` sends it. To let the library read the inbox too, pass the same handlers to [`loops.events`](standard-loops.md#loopsevents). Use [mock requests and timer events](testing.md#test-a-behavior-preset) to test each branch.
+If routing is all you need, pass the options directly to [`loops.router`](standard-loops.md#loopsrouter).

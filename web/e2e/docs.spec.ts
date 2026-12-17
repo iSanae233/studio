@@ -70,3 +70,33 @@ test('older overview bookmarks redirect and still support section navigation', a
   await expect(page).toHaveURL(/docs\/build-an-assistant\?h=create-a-separate-agent$/)
   await expect(page.locator('article #create-a-separate-agent')).toBeInViewport()
 })
+
+test('move from a complete loop to one reply and back from a pasted call', async ({ page }) => {
+  await page.goto('/#/docs/loops')
+  const article = page.locator('article')
+  await article.getByRole('link', { name: 'loops.assistant', exact: true }).click()
+  await expect(article.locator('#loopsassistant')).toBeInViewport()
+  await article.getByRole('link', { name: 'respond(msg, options)', exact: true }).click()
+  await expect(article.locator('#loopsrespond')).toBeInViewport()
+  const search = page.getByPlaceholder('Search documentation…')
+  await search.fill('loops.turn(msg.text, { tools: tools.list(), maxToolCalls: 2 })')
+  await search.press('Enter')
+  await expect(article.locator('#loopsturn')).toBeInViewport()
+  await article.locator('a[href="standard-loops.md#loopschat"]').click()
+  await expect(article.locator('#loopschat')).toBeInViewport()
+  await article.getByRole('link', { name: 'onText', exact: true }).click()
+  await expect(page).toHaveURL(/standard-loops\?h=loopsontext$/)
+  await expect(article.locator('#loopsontext')).toBeInViewport()
+})
+
+test('old loop manual links still reach the relevant recipe or lifecycle section', async ({ page }) => {
+  for (const [before, after] of [
+    ['loops?h=park-points-and-restarts', 'session-lifecycle?h=park-points-and-restarts'],
+    ['loops?h=74-multi-round-tool-loop', 'loop-recipes?h=multi-round-tool-loop'],
+    ['loops-reference?h=multi-round-tool-loop', 'loop-recipes?h=multi-round-tool-loop'],
+  ]) {
+    await page.goto('/#/docs/' + before)
+    await expect(page).toHaveURL(url => url.hash === '#/docs/' + after)
+    await expect(page.locator('article #' + after.split('=')[1])).toBeInViewport()
+  }
+})

@@ -74,11 +74,11 @@ export interface DocAsset {
 const groups = [
   { key: 'docs.sectionStartHere', pages: [
     { slug: 'quick-start', title: 'Quick start', titleKey: 'docs.page.quickStart' },
-    { slug: 'built-in-loops', title: 'Built-in loops', titleKey: 'docs.page.builtInLoops' },
     { slug: 'concepts', title: 'How agents work', titleKey: 'docs.page.concepts' },
     { slug: 'getting-started', title: 'Setup and connections', titleKey: 'docs.page.gettingStarted' },
   ] },
   { key: 'docs.sectionStudio', pages: [
+    { slug: 'built-in-loops', title: 'Built-in loops', titleKey: 'docs.page.builtInLoops' },
     { slug: 'build-an-assistant', title: 'Build a text assistant', titleKey: 'docs.page.assistant' },
     { slug: 'testing', title: 'Test and debug', titleKey: 'docs.page.testing' },
   ] },
@@ -89,6 +89,8 @@ const groups = [
     { slug: 'standard-tools', title: 'Standard tools', titleKey: 'docs.page.standardTools' },
     { slug: 'memory', title: 'Memory', titleKey: 'docs.page.memory' },
     { slug: 'shell-jobs', title: 'Shell jobs and files', titleKey: 'docs.page.shellJobs' },
+    { slug: 'loop-recipes', title: 'Loop recipes', titleKey: 'docs.page.loopRecipes' },
+    { slug: 'session-lifecycle', title: 'Session lifecycle', titleKey: 'docs.page.lifecycle' },
     { slug: 'extending', title: 'Extensions', titleKey: 'docs.page.extending' },
   ] },
   { key: 'docs.sectionReference', pages: [
@@ -200,6 +202,9 @@ function matchGuide(source: string, query: string, ids?: string[], title = '') {
   const alias = exact ?? headings.find(h => h.text.toLowerCase().replaceAll('.', '_') === q)
   if (label === q) return { score: 8, anchor: '', snippet: snippet(source.split('\n', 4)[2] ?? '') }
   if (alias) return { score: exact ? 7 : 6, anchor: alias.id, snippet: alias.text }
+  // A bare method name such as "respond" should beat incidental prose matches.
+  const method = headings.find(h => h.text.toLowerCase() === 'loops.' + q)
+  if (method) return { score: 6, anchor: method.id, snippet: method.text }
   if (matches(label)) return { score: 5, anchor: '', snippet: snippet(source.split('\n', 4)[2] ?? '') }
   const heading = headings.find(h => matches(h.text.toLowerCase()))
   if (heading) return { score: 4, anchor: heading.id, snippet: heading.text }
@@ -222,8 +227,8 @@ export function sectionForMatch(source: string, query: string, ids?: string[]): 
 export function searchDocs(query: string, limit = 20): DocResult[] {
   if (!query.trim() || limit <= 0) return []
   const out: (DocResult & { score: number })[] = []
-  // A method copied from the editor can include the empty argument list.
-  const term = query.trim().replace(/^(loops\.\w+)\(\)$/i, '$1')
+  // Search a pasted call by its outer method, even with nested arguments.
+  const term = query.trim().replace(/^(\w+(?:\.\w+)+)\s*\([\s\S]*\);?$/, '$1')
   for (const page of available) {
     const hit = matchGuide(readDoc(page.slug) ?? '', term, docHeadingIDs(page.slug), docTitle(page))
     if (!hit) continue

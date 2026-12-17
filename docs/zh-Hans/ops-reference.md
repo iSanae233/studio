@@ -1,6 +1,14 @@
 # 操作
 
-每一项都列出了 Prelude v2 签名、所需能力、执行方式和示例。可以从 [`session.inbox`](#sessioninbox)、[`llm.chat`](#llmchat) 或 [`shell.run`](#shellrun) 开始。
+按方法名搜索，例如 `files.read`。每个条目都提供签名、所需权限和示例。让模型选择工具时，请看[标准工具](standard-tools.md)。要完成一次问答，请看 [`loops.turn`](composable-helpers.md#loopsturn)。
+
+| 任务 | 常用调用 |
+| --- | --- |
+| 收发消息 | [`session.inbox`](#sessioninbox) · [`session.send`](#sessionsend) · [`agent.request`](#agentrequest) |
+| 调用模型 | [`llm.chat`](#llmchat) · [`llm.stream`](#llmstream) · [`llm.forward`](#llmforward) |
+| 保存进度 | [`session.state`](#sessionstate) · [`memory`](#memory) · [`store`](#store) |
+| 提供和执行工具 | [`tool.set`](#toolset) · [`tools.list`](#toolslist) · [`tools.run`](#toolsrun) |
+| 操作项目 | [`files.read`](#filesread) · [`shell.run`](#shellrun) · [`shell.start`](#shellstart) |
 
 字段定义见[类型](types-reference.md)，面向模型的工具注册见[标准工具](standard-tools.md)。原始声明见 [af.d.ts](../ts/af.d.ts) 和 [standard_loops.d.ts](../ts/standard_loops.d.ts)。
 
@@ -296,6 +304,15 @@ function describeSelf(): string {
 }
 ```
 
+- `agent.info().instructions` 是应用了按用户层之后的系统提示词；`agent_model` 和 `instructions_append` 把覆盖片段暴露出来，循环想据此分支的话可以用。
+- `agent.info().memory.stores[name].locality` 是 `deployment`、`region` 或 `instance`：存储区的数据能覆盖多远。持久对话数据（`dialogue`/`facts` 存储区）该放在 `deployment` 或 `region` 存储上；`instance` 存储随进程消亡，那它是缓存，不是历史。单实例部署可以有意用一个，区域单元里想这么做则必须在持久存储区上设 `locality_ok: true`。
+- `agent.info().shell`（绑定了 Shell 方案时）返回 `AgentShellInfo`，包含解析后的超时上限（`timeout`、`max_timeout`、`background_max_timeout`）与方案字段（`provider`、`environment`、`project`、`workdir`、`network`、`ignore`、`memory_bytes`）。
+- `agent.config()` 是作为数据的部署方案。密钥引用渲染成不透明标记 `{env: "VAR"}` / `{cred: "service"}`；解析后的值永远不过桥。
+- 地址：配置好的静态智能体是 `agent:<name>`，活跃会话（以及派生出的子会话 —— 用 `spawn_result.address`）是 `session:<id>`。`send`/`request` 不接受 `:new`。
+- `agent.request` 超时即取消；超时单位是**秒**。
+- `agent.reply` 必须用核心盖章来源信息里的请求 ID：`msg.provenance.request_id`。绝不要从 `msg.payload` 里拼。
+- `agent.spawn` 需要一个 `profiles.agent` 模板。子会话的能力是父会话 ∩ 模板，联系人也是父会话 ∩ 模板。`spec` 为兼容而接受，但在此版本中**不生效**；请改在模板里配置。
+
 ### `agent.config`
 
 - **签名**：`agent.config(): AgentConfig` — [AgentConfig](types-reference.md#agentconfig)
@@ -434,6 +451,10 @@ function scheduleDaily(): string {
   return ref.id;
 }
 ```
+
+计时器把 `Message{ type: "timer", payload: { timer_id: id } }` 投递到同一个会话。配置了 `runtime.persistence`（或 `topology: regional`）时，计时器由 SQL（`scheduled_timers`）持久化，可熬过重启和空闲卸载；否则仅存在内存里。热重载会重启循环但**不清除**计时器，所以盲目重注册会重复。先取消记住的 ID（见[计时器与周期任务](loop-recipes.md#timers-and-periodic-work)）。
+
+`scheduler.cron` 是个子集：`*/N * * * *` 和 `30 9 * * *` 这类固定形式；日、月、星期必须是 `*`，`*/N` 分钟不能和固定小时搭配。更复杂的排期请用 `every`/`after`（或引擎触发器）。
 
 ### `scheduler.cancel`
 
@@ -734,6 +755,8 @@ function searchNotes(term: string): StoreRecord[] {
 }
 ```
 
+**按用户隔离（私有存储）。** 来自渠道的轮次只读写自己的用户范围和 `service` 行（由没有自身租户的上下文写入：引擎触发的工作、未关联的账号，以及用 `inherit_user: false` 退出的智能体）和 `legacy` 行（此功能上线前写入的 —— 升级前的历史对该智能体的每个用户仍可读，且不会再写入）。引擎触发的上下文（`system`/`scheduler` 来源 —— 像蒸馏器这样的夜间维护）用作用域可见的键读取所有范围，并在写入时显式指定范围；维护会话可以通过 `store.scopes` 枚举某个绑定的用户范围（仅限维护：渠道和智能体跳转会话会被拒绝）。这是引擎强制的，不靠循环代码过滤。绑定池的存储（`pool: <name>`）改由租户授权治理，私有存储也可以通过 `scope: agent` 让该智能体的所有用户共享同一份空间（而不是加入租户池）。
+
 ### `store.delete`
 
 - **签名**：`store.delete(table: string, key: string): boolean`
@@ -838,6 +861,10 @@ function chatWithVisibleTools(userText: string): ChatResponse {
 }
 ```
 
+**可见性。** 在 `skills` 中使用模型看到的名称。非空列表只选择列出的名称，否则使用 `tools.policy.default`。分派前请检查 `tools.list()`。[标准工具](standard-tools.md)还会检查能力和禁用名单。请避免与原生工具重名，运行时会隐藏冲突的标准定义。
+
+**策略。** `tools.policy.overrides` 可以在列出工具时替换工具描述或参数描述，也可引用提示词键。参数结构和必填字段保持不变。原生审批规则不会自动包裹任意 JavaScript 处理器。标准工具 `files_delete` 会请求审批。为其他标准工具设置 `needs_confirm: true` 会将其隐藏。
+
 ### `tools.run`
 
 - **签名**：`tools.run(name: string, args?: Record<string, unknown>, opts?: ToolRunOpts): unknown` — [ToolRunOpts](types-reference.md#toolrunopts)
@@ -851,6 +878,8 @@ function runCalculator(a: number, b: number): unknown {
   return tools.run("script:add", { a, b }, { idempotency_key: "calc-1" });
 }
 ```
+
+如果工具声明了 `needs_confirm: true`，运行时会创建一条绑定会话、工作区、合资格审批人、动作修订版本、归一化参数和目标地址的单次审批记录，暂停等待已验证确认（授权渠道回复或 Studio 审批卡片），并在一次执行时原子认领该审批。脚本选项不能传入 `confirmed: true`；`opts.idempotency_key` 会在重试时持久化写入意图并在超时或取消后结果不确定时故障关闭。你的循环只看到最终结果。（等待是有界的：十分钟，超时即拒绝 —— 调度器轮次上的确认式工具没有渠道可应答，无界等待会把会话永久挂住。）
 
 ## `shell`
 
@@ -944,6 +973,8 @@ function openRemoteHost(): SSHHandle {
 }
 ```
 
+**远程 SSH 句柄。** `ssh.spawn` 会连到真实远程机器（`host`、`user`、`password` 或 `key_file`、`workdir`、`env`、`shell_opts`），除非在 `opts` 中覆盖，否则默认继承绑定 `agents.<name>.ssh` 方案的设置（覆盖 `host` 需要绑定的 SSH 方案开启 `allow_host_override: true`）；`ssh.exec`、`ssh.read`、`ssh.write` 和 `ssh.close` 作用其上。连接活在建连的那个实例上，并在调用 `ssh.close` 或会话结束时关闭。`ssh.spawn` 也可以带 `project` + `ref` 和一项 `volumes: ["x:/dir"]`，在句柄报告就绪前把文件快照复制到远程的 `/dir`，或用 `scratch_mount` 复制会话的临时文件。
+
 ### `ssh.exec`
 
 - **签名**：`ssh.exec(handle_id: string, command: string, opts?: SSHExecOpts): SSHExecResult` — [SSHExecOpts](types-reference.md#sshexecopts)、[SSHExecResult](types-reference.md#sshexecresult)
@@ -1025,6 +1056,10 @@ function createTicket(title: string): HTTPResponse {
 }
 ```
 
+任何 HTTP 状态都是成功的请求结果（`ok` 说请求完成了，`status` 说服务端说了什么）。响应体上限 10 MiB（被截断时置 `truncated`）；`save_to` 还会把完整响应字节写入文件临时区（`saved: { name, handle, size, truncated? }`），同时仍返回不超过 10 MiB 上限的 `body`。私有、回环、链路本地和保留地址在拨号器里就被拒绝，除非通过 `net` ACL 放行。`http.*` 需要 `net.http`；`os.env` 需要 `os.env` 能力（未设置时返回 `""`，托管/cell 模式下会报错）。
+
+声明式的 `tools.http` 条目也会以 `http:<name>` 注册为模型可见的工具，并受同一套 `net` ACL 策略约束。该由模型直接调用结构化 HTTP 工具时使用它们；循环自己要发请求时用 `http.request`。
+
 ### `http.get`
 
 - **签名**：`http.get(url: string, opts?: Omit<HTTPRequest, "method" | "url">): HTTPResponse` — [HTTPRequest](types-reference.md#httprequest)、[HTTPResponse](types-reference.md#httpresponse)
@@ -1100,6 +1135,8 @@ function todayISO(): string {
   return os.date("%Y-%m-%d", os.time());
 }
 ```
+
+`os.date` 默认返回对象：`{ year, month, day, hour, min, sec, wday, yday, isdst }`，`wday` 1 = 周日，全部 UTC。传 strftime 字符串则返回文本：`os.date("%Y-%m-%d %H:%M:%S", t)`。支持的指令：`%Y %y %m %d %e %H %I %M %S %p %A %a %B %b %j %w %u %Z %%`。没有本地时区；前导 `!` 当作无操作接受。相比之下，cron 触发器按 `runtime.timezone_offset_hours` 匹配。
 
 ## `mail`
 

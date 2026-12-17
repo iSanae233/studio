@@ -1,33 +1,59 @@
 # 可组合辅助函数
 
-辅助函数处理一次输入后将控制权交还给你的代码。先选择一个[标准循环](standard-loops.md)接收消息，再在处理函数中组合多个步骤。下方每个 TypeScript 示例都可以独立用作入口文件。
-
-## 选择组合方式
-
-| 目标 | 辅助函数 |
-| --- | --- |
-| [响应命令或继续对话](#commands-and-conversation) | `turn` · `respond` |
-| [读取以往对话或只保存最终回复](#scoped-memory) | `history` · `recall` · `context` · `remember` |
-| [预览计划或执行任务](#planning-and-execution) | `plan` · `execute` |
-| [生成、修改并处理失败](#writing-and-revision) | `evaluate` · `review` · `workflow` · `retry` |
-| [查询多个工作智能体的状态](#delegating-work) | `delegate` · `batch` |
-| [在同一个收件箱中处理不同消息](#routing-and-delivery) | `route` · `dispatch` |
-
-**谁发送回复？** 在 `onText` 或 `events` 的 `text` 回调中返回字符串或 `TurnResult`，由循环负责发送。自行读取收件箱时，`dispatch` 会处理文本和智能体请求的回复。每条消息只选择一种发送方式。
-
-**如何处理失败？** 成功的 `TurnResult` 包含 `ok: true` 和 `text`，失败时包含 `ok: false` 和 `reason`。两种结果都报告工具调用轮数和次数。读取 `text` 前先检查 `ok`。无效输入和部分宿主操作可能抛出异常。详见[失败原因与限制](loops-reference.md#chat-and-turn-options)和 [TypeScript 定义](../ts/standard_loops.d.ts)。
+让 [`loops.onText`](standard-loops.md#loopsontext) 继续负责收消息和发回复。哪些步骤需要自己决定，就在里面调用相应的辅助函数。下面这个助手既能响应命令，也能回答独立问题，还能接着上文聊。
 
 ## 命令与对话
 
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    const text = msg.text.trim();
+    if (text === "/help") return "Use /once for a standalone question.";
+    if (/^\/once(?:\s|$)/.test(text)) {
+      const question = text.slice(5).trim();
+      return question ? loops.turn(question) : "Please add a question.";
+    }
+    return loops.respond(msg, { history: 6 });
+  });
+}
+```
+
+先发 `/help`，它会在本地直接回答。发 `/once What is Git?`，模型会独立作答。再依次发 `My project is Juniper` 和 `What is my project?` 测试历史记录。最后两条消息需要对话存储和 `memory`。调用模型的分支都需要 `llm.chat`。追踪记录另行配置。
+
 ### `loops.turn`
 
-`loops.turn(input, options?) → TurnResult` 执行一次有调用上限的模型交互。传入字符串时自动加入智能体指令。传入 `ChatMessage[]` 时，由调用方提供完整上下文，包括需要的系统消息。此函数保留原始输入，不会自动读写对话或发送回复。
+用 `turn(msg.text, options)` 获得与 [`chat`](standard-loops.md#loopschat) 相同的独立回复。传字符串会带上智能体指令。传数组时，请自行提供完整对话，按需加入系统消息。`turn` 保留原始输入，返回 `TurnResult`，发送和存储由调用方决定。
 
-生成内容需要 `llm.chat`。提供工具时，在 `options.tools` 中传入模型工具名或 `ToolSpec`，并检查[注册和权限](standard-tools.md)。用 `maxToolRounds` 和 `maxToolCalls` 限制本次交互的工具调用。
+直接返回结果时，`onText` 会发送答案或通用失败提示。要自定义失败提示，先检查 `ok`。
 
-### 按消息筛选工具
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
 
-只有在模型应当看到**所有可见工具**（包括自定义工具和原生工具）时，才使用 `tools: tools.list()`。需要缩小范围时，在处理函数内筛选 `ToolSpec[]`。下例注册了两个文件工具，只有以 `/docs ` 开头的消息才允许模型读取文件。模型始终看不到目录列表工具。
+function loop() {
+  loops.onText(msg => {
+    const answer = loops.turn(msg.text);
+    if (answer.ok) return answer.text;
+    if (answer.reason === "empty_response") return "Could you rephrase that?";
+    return "I couldn't answer this time.";
+  });
+}
+```
+
+成功和失败的结果都包含 `rounds` 和 `calls`。无效选项和部分宿主操作会抛出异常。参见[失败原因](loops-reference.md#turn-failures)和[处理异常](loop-recipes.md#catch-failures-per-turn)。
+
+### `loops.respond`
+
+`loops.respond(msg, options?) → TurnResult` 使用当前消息与近期历史构建符合预算的上下文，生成回答，成功后先保存问答再返回。这是 [`loops.assistant`](standard-loops.md#loopsassistant) 的单条消息处理方式。需要 `llm.chat`、`memory` 和对话存储。
+
+## 按消息筛选工具
+
+工具固定时，[注册一次](standard-tools.md#start-with-one-tool)并传入名称列表即可。如果要提供**所有可见工具**（包括自定义工具），可以返回 `loops.turn(msg.text, { tools: tools.list(), maxToolCalls: 2 })`。这里的上限只限制工具调用次数，模型仍可从整个列表中选择。
+
+要控制模型能看到哪些工具，在处理函数内筛选 `ToolSpec[]`。这里仅 `/docs` 分支允许读取文件。模型在所有分支都看不到目录列表工具。
 
 ```ts
 // af-prelude-version: 2
@@ -72,31 +98,6 @@ expect_ops_exact: [llm.chat, tools.list, tools.list, llm.chat, files.read, llm.c
 **为何有两次工具查询？** 处理函数从第一份列表中选择名称，轮次在调用模型前再次检查当前可见的工具定义。动态工厂可能执行两次。若工具固定，可按[内置循环示例](built-in-loops.md#read-a-file-with-a-built-in-tool)使用 `tool.set` 注册并传入返回的列表，这样每轮只需查询一次。
 
 名称和工具规格可以混用。例如，当两个工具都可见时，`tools: [...readers, "files_list"]` 会在这个分支增加列出文件的能力。每个名称只能出现一次。需要历史时可用 `loops.respond(msg, { tools: readers })`，需要先规划再执行时可用 `loops.execute(msg.text, { tools: readers })`。
-
-### `loops.respond`
-
-`loops.respond(msg, options?) → TurnResult` 使用当前消息与近期历史构建符合预算的上下文，生成回答，成功后先保存问答再返回。这是 [`loops.assistant`](standard-loops.md#loopsassistant) 的单条消息处理方式。需要 `llm.chat`、`memory` 和对话存储。
-
-### 让命令绕过历史记录
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop() {
-  loops.onText(msg => {
-    const text = msg.text.trim();
-    if (text === "/help") return "Use /once for a standalone question.";
-    if (/^\/once(?:\s|$)/.test(text)) {
-      const question = text.slice(5).trim();
-      return question ? loops.turn(question) : "Please add a question.";
-    }
-    return loops.respond(msg, { history: 6 });
-  });
-}
-```
-
-`/help` 在本地处理。`/once` 调用模型，但不自动读写对话存储。其余消息按令牌预算使用最近六轮对话。追踪记录由独立配置控制。
 
 ## 按范围隔离的记忆
 
@@ -182,6 +183,8 @@ function loop() {
 
 发送 `/plan Write release notes` 可预览计划。发送 `Write release notes` 则会重新制定计划并执行。若需要批准特定计划，请明确保存该计划，并在采取行动前检查审批状态。
 
+每条消息都需要规划和执行时，可直接用 [`loops.agent`](standard-loops.md#loopsagent)。
+
 ## 写作与修改
 
 ### `loops.evaluate`
@@ -264,6 +267,8 @@ function loop() {
 
 本例为每个工作智能体预留五秒，逐个返回状态。回调内部捕获异常后，即使首个请求失败，仍会继续第二个请求。需要模型汇总成功回复时，请使用 [`loops.supervisor`](standard-loops.md#loopssupervisor)。
 
+接收方使用 [`loops.worker`](standard-loops.md#loopsworker) 返回请求结果。由调用方决定用户看到什么。
+
 ## 路由与投递
 
 ### `loops.route`
@@ -295,3 +300,4 @@ function loop() {
 ```
 
 本例中 `route` 选择回复，`dispatch` 负责发送。如需由标准库同时负责收件，可将相同的处理函数传给 [`loops.events`](standard-loops.md#loopsevents)。用[模拟请求和定时事件](testing.md#test-a-behavior-preset)测试各个分支。
+如果只需要分发消息，直接把选项传给 [`loops.router`](standard-loops.md#loopsrouter) 即可。

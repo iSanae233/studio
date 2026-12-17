@@ -1,25 +1,14 @@
 # OpenAI-compatible API
 
-Sandclave can expose an agent as an OpenAI **chat completions** endpoint. A
-client that speaks the Chat Completions API — an agent framework, a coding
-assistant, a chat frontend, or plain SDK code — needs only a base URL and an API
-key. There is no translation layer to install and no second port: the channel
-mounts on the same `gateway.listen` as every other channel.
+Connect a Chat Completions client to a Sandclave agent. The client uses the gateway’s `/v1` URL, an API key and the **agent name** in the `model` field. The agent chooses the upstream model.
 
-The endpoint is a **channel**, not a proxy. It authenticates, parses, correlates
-the reply and speaks SSE. It makes no decision about meaning: the route handler
-picks a session, and the agent's loop decides what the request is. With the
-built-in route and a pass-through loop (`llm.forward()`),
-each request gets its own one-turn session and is forwarded to the agent's model
-unchanged, so a client that is itself an agent — its own system prompt, its own
-tools, its own conversation — gets exactly a model.
+- To keep the client’s messages and tools, use the [pass-through loop](#the-pass-through-loop). The default route gives each request a separate session.
+- To change the prompt or handle tools in Sandclave, [write your own loop](#writing-your-own-loop). Check [session routing](#sessions) before adding history.
+- For a failing request, compare the [request fields](#requests), [error response](#responses-and-errors) and [compatibility limits](#compatibility).
 
 ## Quick start
 
-An agent answers as its model when its loop forwards the request with
-`llm.forward()` (see [The pass-through loop](#the-pass-through-loop)). The
-channel does not choose the loop for you: an agent listed under `agents` runs
-whatever its own `loop:` says.
+Save the [forwarding example](#the-pass-through-loop) as `loops/openai_passthrough.ts`. Configure an upstream model named `default` and supply `COMPAT_API_KEY` to both the runtime and the client. Keep this channel key separate from provider credentials. The channel shares `gateway.listen` with other channels.
 
 ```yaml
 agents:
@@ -29,7 +18,7 @@ agents:
     capabilities: [llm.chat]      # llm.forward and openai.request are gated by it
 
 gateway:
-  listen: ":8080"
+  listen: "127.0.0.1:8080"
   channels:
     - name: api
       type: openai
@@ -38,7 +27,7 @@ gateway:
       keys: ["${COMPAT_API_KEY}"]
 ```
 
-Point the client at `http://<host>:8080/v1` with the key, and use `coder` as the
+Point the client at `http://127.0.0.1:8080/v1` with the key, and use `coder` as the
 model name:
 
 ```bash
@@ -47,6 +36,8 @@ curl -X POST http://127.0.0.1:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{"model":"coder","messages":[{"role":"user","content":"Hello"}]}'
 ```
+
+For a Node.js client with the OpenAI package installed, run this outside the agent VM.
 
 ```ts
 import OpenAI from "openai";

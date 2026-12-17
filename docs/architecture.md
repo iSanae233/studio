@@ -1,6 +1,12 @@
 # Architecture and deployment
 
-Follow a request from a channel to the session that owns it. For infrastructure decisions, jump to [remote workers](#remote-shell-workers), [deployment tiers](#deployment-two-tiers) or [multi-region deployment](multi-region.md).
+An agent can wait for a message without a running shell. Follow [one turn](#functional-flow-one-user-turn) from the channel to the session and back. If the loop requests Linux execution, [a worker](#remote-shell-workers) runs the job and returns the result.
+
+| Deployment goal | Start here |
+| --- | --- |
+| Run one instance | [Single](#single--one-instance) |
+| Share work across instances in one region | [Regional](#regional--several-instances-in-one-region) · [Failover guarantees](#what-multi-active-guarantees) |
+| Keep users in separate regions | [Multi-region routing](multi-region.md) |
 
 ## Architecture
 
@@ -80,7 +86,7 @@ user ─► [channel driver]
        safety egress ─► journal "delivered" ─► gateway.Send ─► channel ─► user
 ```
 
-A loop decides when and how to call tools. There is no `on_tool_call` hook: a loop reads `reply.tool_calls` from `llm.chat` and calls `tools.run` itself (see [Writing Loops — Tool loop](loops.md#74-multi-round-tool-loop)). A `tools.run` that answers `needs_confirm` parks the script execution while the actor asks the user, then resumes it.
+[`loops.turn`](composable-helpers.md#loopsturn) runs the tool exchange for you. With direct `llm.chat` calls, [dispatch each tool request](loop-recipes.md#multi-round-tool-loop) and return its result to the model. When a tool requires confirmation, the runtime waits for approval before execution.
 
 ---
 
@@ -147,15 +153,7 @@ configuration written before the setting existed boots unchanged.
 
 ### `single` — one instance
 
-`runtime.persistence: sqlite://./data/sandclave.db` (or nothing at all) gives
-you the journal, the file store's metadata, the token ledger, the identity
-registry, the credential store, the lease table, the session inbox and the shell
-handle records, each in a local file beside the runtime database. Nothing to
-install, nothing to reach over a network, and every guarantee the engine makes
-about a single instance holds: the audit trail is complete, quotas are enforced
-from a ledger that survives a restart, and scheduled work fires.
-
-Two shapes are supported:
+For a local deployment, set `runtime.persistence: sqlite://./data/sandclave.db` and keep the database and associated files on persistent storage. Back them up together. Check which stores your agent uses before relying on data surviving a restart.
 
 - **Single-database mode** — SQLite for everything (vectors included, from the
   SQLite vector support), or PostgreSQL with pgvector.

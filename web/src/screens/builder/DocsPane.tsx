@@ -9,17 +9,12 @@ import { docHeadingIDs, docOutline, docPage, docPages, docTitle, readDoc } from 
 import { docPath, findHeading, offsetIn, outlineElements } from '@/screens/docs/helpers'
 
 export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void }) {
-  const [nav, setNav] = useState({ slug: 'built-in-loops', anchor: '', seq: 0 })
+  const [nav, setNav] = useState({ slug: 'loops', anchor: '', seq: 0 })
   const [section, setSection] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const lang = useLang()
 
-  const pages = useMemo(() => {
-    const all = docPages()
-    const preferred = ['built-in-loops', 'standard-loops', 'composable-helpers', 'loops-reference', 'ops-reference', 'types-reference', 'loops']
-    const priority = new Map(preferred.map((slug, index) => [slug, index]))
-    return [...all].sort((a, b) => (priority.get(a.slug) ?? priority.size + a.order) - (priority.get(b.slug) ?? priority.size + b.order))
-  }, [])
+  const pages = docPages()
 
   const slug = nav.slug
   const headingIds = useMemo(() => docHeadingIDs(slug, lang), [slug, lang])
@@ -55,6 +50,10 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
           compact
           source={source}
           headingIds={headingIds}
+          onSection={anchor => {
+            setSection('')
+            setNav(prev => ({ ...prev, anchor, seq: prev.seq + 1 }))
+          }}
           onNavigate={(next, anchor) => {
             if (docPage(next)) {
               setSection('')
@@ -97,7 +96,7 @@ export function DocsPane({ onOpenDocs }: { onOpenDocs: (path: string) => void })
         />
         {outline.length > 0 && (
           <Select
-            value={section}
+            value={section || (nav.anchor ? String(outline.findIndex(h => h.id === nav.anchor)) : '')}
             onChange={(val) => {
               setSection(val)
               const idx = Number(val)

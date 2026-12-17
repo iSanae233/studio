@@ -1,20 +1,28 @@
 # Configuration
 
-Use this reference to look up YAML keys, defaults and deployment settings. For a working configuration, start with the [Quick start](quick-start.md).
+Start with the setting you want to change. When a value surprises you, [inspect the effective settings](#inspect-effective-settings) before editing the file.
+
+- **Reply behavior** — [Agents](#agents) choose a loop, [model](#models--named-llm-providers) and [profiles](#profiles--reusable-configs).
+- **Connections** — [Channels](#gateway--one-shared-http-listener) receive messages. [Admin API](#admin-api) and [Studio](#studio--agent-builder-playground-and-trace) control management access and traces.
+- **Storage and execution** — Choose [memory backends](#memorybackends--backend-instances), a [shell profile](#shell-profile) and a [sandbox](#runtimesandbox--how-shell-jobs-run).
+- **Deployment** — Start with a [single file](#file-skeleton) or a [directory](#config-directories--config-dir). Check [topology](#topology) before scaling out.
 
 ## Inspect effective settings
 
-Run `sandclave config explain -config .` for session and egress limits. Add `-agent helper` for the model, history budget, capability list, shell profile and persistent flag. Select one setting with `-field runtime.sessions.idle_unload`. Compare two configurations with `sandclave config diff -config . -against ../staging -agent helper`. Reports deliberately include only these fields. A source of `resolved` means the decoded value cannot distinguish omission from an explicit zero value.
+Run these commands in the directory created by [Quick start](quick-start.md), with `sandclave` on your path. Replace `echo` with your agent’s name.
+
+```bash
+sandclave config explain -config . -agent echo
+sandclave config explain -config . -field runtime.sessions.idle_unload
+```
+
+To compare environments, run `sandclave config diff -config . -against ../staging -agent echo`. Reports cover session and egress limits plus the agent’s model, history budget, capabilities, shell profile and persistent flag. A source of `resolved` means the decoded value cannot distinguish an omitted field from an explicit zero.
 
 In Studio, **Limits & Presets** shows host startup limits separately from saved YAML. Omitting `runtime.limits.ephemeral_per_tenant` selects 16 and omitting `runtime.sessions.idle_unload` selects 30 minutes. Explicit zero disables the corresponding cap or unload timer. Virtual cells have separate limits.
 
 ## Configuration Guide
 
 Define agents and their connections in `sandclave.yaml` or a [configuration directory](#config-directories--config-dir). Leave out `agents` to start with an empty instance. Every agent referenced by a channel or trigger must exist.
-
-- [Agents](#agents) select a loop, model, capabilities and profiles.
-- [Models](#models--named-llm-providers) connect agents to providers. [Gateway channels](#gateway--one-shared-http-listener) bring messages in.
-- [Admin API](#admin-api) and [Studio](#studio--agent-builder-playground-and-trace) settings control management access and trace capture.
 
 ### Secrets: env references, the credential store, and honest degradation
 

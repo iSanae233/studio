@@ -1,6 +1,12 @@
 # 架构与部署
 
-从渠道一路追踪请求，直到负责处理它的会话。规划基础设施时，可直接阅读[远程 Worker](#remote-shell-workers)、[部署层级](#deployment-two-tiers)或[多区域部署](multi-region.md)。
+等待消息的智能体无需一直运行 Shell。沿着[一轮消息](#functional-flow-one-user-turn)查看请求如何从渠道进入会话并返回。如果循环请求 Linux 执行环境，[工作节点](#remote-shell-workers)会执行任务并返回结果。
+
+| 部署目标 | 从哪里开始 |
+| --- | --- |
+| 运行一个实例 | [单实例](#single--one-instance) |
+| 同一区域内多实例协作 | [区域部署](#regional--several-instances-in-one-region) · [故障转移保证](#what-multi-active-guarantees) |
+| 将用户分配到独立区域 | [多区域路由](multi-region.md) |
 
 ## 架构
 
@@ -80,7 +86,7 @@ user ─► [channel driver]
        safety egress ─► journal "delivered" ─► gateway.Send ─► channel ─► user
 ```
 
-循环自己决定何时、如何调用工具。没有 `on_tool_call` 钩子：循环从 `llm.chat` 的 `reply.tool_calls` 里读，然后自己调 `tools.run`（见 [编写循环 — 工具循环](loops.md#74-multi-round-tool-loop)）。`tools.run` 遇到 `needs_confirm` 会把脚本执行挂起，等 actor 向用户确认后再恢复。
+[`loops.turn`](composable-helpers.md#loopsturn) 会自动完成工具调用流程。直接调用 `llm.chat` 时，需要[逐个处理工具请求](loop-recipes.md#multi-round-tool-loop)，再把结果交回模型。工具要求确认时，运行时会等待批准再执行。
 
 ---
 
@@ -112,7 +118,7 @@ project launch: user ──► main ──[directive: start_project]──► ag
 
 | 层 | 负责 | 说明 |
 | --- | --- | --- |
-| channels | 传输 | 把平台原始字节转成共享的 `session.Message`，再把回复送回去。`studio` 是为演练场注册的合成渠道。 |
+| channels | 传输 | 把平台原始字节转成共享的 `session.Message`，再把回复送回去。`studio` 是为调试台注册的合成渠道。 |
 | identity | 身份 | 可选。把渠道账号解析成 `user:<uuid>`，消费 `/link` 码；当 `runtime.identity.unregistered: reject` 时拒绝未注册的发送者。 |
 | router | 路由 | 先记录入站，再在分片并行的 QuickJS-NG VM（`gateway.router_workers` 默认 4，`router_mailbox_size` 2048，`route_state_cache_ttl` 5s）中运行 `gateway.route` 脚本处理器，算出会话键（可选地提议群组身份）。可热重载。 |
 | supervisor | 权威 | 会话查找与派生、来源标记、群组成员校验、按租户的会话上限、智能体跳转时的 `can_contact`、派生/请求/回复，以及通过会话中枢与跨节点 `replyrelay` / `chatreq` 完成的集群交接。 |
@@ -143,9 +149,7 @@ Worker 节点可通过 `-net-interface`、`-net-local-addr`、`-net-proxy` / `$S
 
 ### `single` —— 单实例
 
-`runtime.persistence: sqlite://./data/sandclave.db`（或者干脆不写）就把审计日志、文件存储元数据、Token 台账、身份注册表、凭据存储、租约表、会话收件箱和 Shell 句柄记录都放在运行时数据库旁边的本地文件里。不用装东西，不用走网络，引擎对单实例承诺的每一条都成立：审计链完整、配额由重启后依然存在的台账强制执行、定时任务照常触发。
-
-支持两种形态：
+本地部署可设置 `runtime.persistence: sqlite://./data/sandclave.db`，并将数据库和相关文件放在持久存储中，一起备份。确认智能体使用的存储类型后，再判断重启后哪些数据可以保留。
 
 - **单库模式** —— 全部用 SQLite（向量也在里面，来自 SQLite 的向量支持），或用 PostgreSQL 加 pgvector。
 - **拆分模式** —— 对话状态用 SQLite 或 PostgreSQL，向量另用 Qdrant 或 redisvector。

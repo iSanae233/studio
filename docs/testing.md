@@ -1,6 +1,6 @@
 # Test and debug
 
-Give the [starter agent](quick-start.md) a `/help` command. Check both branches before changing the live agent, then use a trace to diagnose a real turn.
+Check an unsaved reply with **Test draft**. Once the draft passes, verify the live turn in [Trace](#read-a-trace). To compare two versions, [choose the right run](#choose-the-right-run) before changing anything.
 
 ## Test both paths of a text assistant
 
@@ -18,7 +18,7 @@ expect:
 expect_ops: [llm.chat]
 ```
 
-Choose **Test draft**. The command supplies the first reply and the mocked model supplies the second. Rerun after changing the source. The separate `echo` exercise below shows how to handle the inbox and delivery yourself.
+Choose **Test draft**. The command supplies the first reply and the mocked model supplies the second. Rerun after changing the source.
 
 ## Test a behavior preset
 
@@ -35,27 +35,23 @@ Use `expect_ops_exact` to catch unexpected calls, including extra model passes. 
 
 ## Edit the draft
 
+The rest of this exercise uses the [Quick start](quick-start.md) echo agent. It runs entirely without a model. To keep working on your text assistant instead, [inspect its trace](#read-a-trace).
+
 In **Projects → Agents**, open the loop file for `echo`. In the editor, replace the starter loop with this draft. Leave it unsaved.
 
 ```ts
 // af-prelude-version: 2
-function loop(): void {
-  while (true) {
-    const msg = session.inbox();
-    if (msg.type !== "user" || !msg.text) {
-      session.skip("expected_user_text");
-      continue;
-    }
-    if (msg.text === "/help") {
-      session.send("Send text to echo it.");
-      continue;
-    }
-    session.send("echo: " + msg.text);
-  }
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.onText(msg => {
+    if (msg.text === "/help") return "Send text to echo it.";
+    return "echo: " + msg.text;
+  });
 }
 ```
 
-The second `continue` returns to the inbox after the help reply. Without it, the same turn would also reach the echo branch.
+`onText` sends the string you return. The early return keeps `/help` out of the echo path. Check both messages together to catch a missing reply or an extra send.
 
 ## Check two turns
 
@@ -83,7 +79,18 @@ Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads o
 
 In **Replay & Eval**, choose **Export for CLI** and supply a loop path relative to the downloaded file. Check captured data, mocked tools, and missing inputs before sharing it. Restore local package references if needed. Run `sandclave loop test scenario.yaml` or `sandclave loop test -json scenario.yaml`.
 
-Each file contains one YAML document. Unknown fields, uncaught errors and per-message timeouts fail the test. An explicit `expect: []` checks for silence. Omit it to allow any replies. Use `expect_contains` for ordered substrings, `expect_ops` for an ordered subsequence or `expect_ops_exact` for the entire recorded operation list. Use `forbid_ops: [llm.chat]` to verify a local command avoids model calls. Use `expect_error` to require an uncaught error containing a particular string. Send operations are checked through replies. Mocked scenarios cannot verify live provider access, grants or sandbox availability.
+## Choose an assertion
+
+| Check | YAML field |
+| --- | --- |
+| Exact replies, in order | `expect` or `expect: []` for silence |
+| Ordered fragments | `expect_contains` |
+| Important operations in order | `expect_ops` |
+| Every recorded operation | `expect_ops_exact` |
+| A local reply avoids the model | `forbid_ops: [llm.chat]` |
+| An uncaught error contains a string | `expect_error` |
+
+Use one YAML document per scenario. Check delivery through replies. Omitting `expect` allows any reply. Unknown fields, unexpected exceptions and per-message timeouts fail a test. Verify live credentials, grants and worker availability separately.
 
 ## Choose the right run
 
@@ -96,7 +103,7 @@ Each file contains one YAML document. Unknown fields, uncaught errors and per-me
 | Did a provider or tool actually respond? | **Playground → Chat** and **Trace** on a live turn |
 | What changed between two runs? | **Compare** after running two scenarios or pinning a live thread |
 
-If you want `/help` live on your local starter, review the pending files before **Save all**. Otherwise discard only this exercise's edits. A hot reload lets an in-flight turn finish on the old loop and restarts at a [safe park point](loops.md#park-points-and-restarts). Use a new thread for a clean check.
+If you want `/help` live on your local starter, review the pending files before **Save all**. Otherwise discard only this exercise's edits. A hot reload lets an in-flight turn finish on the old loop and restarts at a [safe park point](session-lifecycle.md#park-points-and-restarts). Use a new thread for a clean check.
 
 ## Read a trace
 

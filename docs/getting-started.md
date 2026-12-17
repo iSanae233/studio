@@ -1,6 +1,6 @@
 # Setup and connections
 
-You can read these guides offline. To chat, edit agents or run scenarios, connect Studio to a Sandclave runtime. If you already have the binary, go to the [Quick start](quick-start.md).
+If a runtime is already running, [connect Studio](#connecting--using-studio). For a new local install, build the binary below and [start the example agent](quick-start.md#start-the-runtime). You can read the guides offline while you set up.
 
 ## Install Guide
 
@@ -18,7 +18,7 @@ go build -o sandclave ./cmd/sandclave
 
 On Windows use `go build -o sandclave.exe ./cmd/sandclave` and run `.\sandclave.exe` in PowerShell wherever the guides use `./sandclave`.
 
-### Or start from a template
+### Check the local project
 
 From the binary's folder, [initialize and run the starter](quick-start.md#start-the-runtime). It writes a single `sandclave.yaml` and a loop. For a split [configuration directory](configuration.md#config-directories--config-dir), use `./sandclave init -layout dir first-agent` **instead of** the first command.
 
@@ -52,7 +52,7 @@ Use **Back to connect** in offline docs. In the desktop app or the web app with 
 
 Every transport requires a token. Use a named operator with the permissions you need on shared deployments. Keep the starter on loopback. For remote access use a protected HTTPS endpoint and a configured credential. [Admin API settings](configuration.md#admin-api) control access.
 
-In a browser, **Route through Studio’s local proxy** avoids cross-origin setup. A direct connection requires the exact Studio origin in `runtime.admin.cors_origins`. Remembered tokens use browser local storage on the web or the OS keychain on supported desktops. Leave remembering off on a shared computer.
+In a browser, **Route through Studio’s local proxy** avoids cross-origin setup. A direct connection requires the exact Studio origin in `runtime.admin.cors_origins`. Remembered tokens use browser local storage on the web. Desktop uses the OS keychain when available and can fall back to local storage. Leave remembering off on a shared computer.
 
 ### Troubleshooting
 

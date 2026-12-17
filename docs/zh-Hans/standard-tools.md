@@ -1,23 +1,27 @@
 # 标准工具
 
-在脚本顶层用 `tool.use` 注册标准工具，或用 `tool.set` 注册一组工具并获取可复用的名称列表。循环决定每个模型轮次可以使用哪些工具。直接调用宿主操作无需注册，但仍需对应的能力。
+让模型使用工具分两步。在文件顶层注册一次处理函数，再把名称传给需要它的循环或辅助函数。执行时宿主会检查智能体权限。
 
 ## 从一个工具开始
 
-为智能体启用 `tools` 和 `files`。如果限制了 `skills`，请加入 `files_read`。运行时需支持 Prelude v2 标准工具。下例每次收到消息时读取指定文件的前 20 行，无需调用模型。
+这个助手可以从 `app` 中的文件读取最多 2,048 字节。由模型判断是否调用工具。运行[文件读取场景](built-in-loops.md#read-a-file-with-a-built-in-tool)，依次查看问题、工具请求、读取结果和回复。
 
 ```ts
 // af-prelude-version: 2
-tool.use("files.read", { fixed: { workspace: "app" } });
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
 
 function loop() {
-  while (true) {
-    session.inbox();
-    const result = tools.run("files_read", { path: "README.md", limit: 20 });
-    session.send(json.encode(result));
-  }
+  loops.chat({ tools: reader, maxToolCalls: 1 });
 }
 ```
+
+实际运行时，授予 `llm.chat`、`tools` 和 `files`，允许访问项目。如果限制了 `skills`，请包含 `files_read`。代码每次都要读取指定文件时，授予 `files` 能力后直接调用 [`files.read`](ops-reference.md#filesread) 即可。
+
+## 名称与定义
 
 同一个工具在不同步骤中有不同的表示方式。
 
@@ -28,7 +32,7 @@ function loop() {
 | 按名称选择 | `"files_read"` | 模型使用的名称，用于 `skills`、`tools.run` 或循环的 `tools` 数组 |
 | 按规格选择 | `tools.list()` | 当前可见的 `ToolSpec[]`。在循环内按 `spec.function.name` 筛选。 |
 
-使用[内置工具循环](built-in-loops.md#read-a-file-with-a-built-in-tool)自动处理模型调用和工具结果。[按消息选择工具](composable-helpers.md#filter-tools-per-message)时可传入名称、规格或两者的组合。直接调用 `llm.chat` 时，请传入工具规格，并自行[分派模型返回的调用](loops-reference.md#multi-round-tool-loop)。
+使用[内置工具循环](built-in-loops.md#read-a-file-with-a-built-in-tool)自动处理模型调用和工具结果。[按消息选择工具](composable-helpers.md#filter-tools-per-message)时可传入名称、规格或两者的组合。直接调用 `llm.chat` 时，请传入工具规格，并自行[分派模型返回的调用](loop-recipes.md#multi-round-tool-loop)。
 
 按任务选择[预设](#presets)，或按 API 类别选择[工具组](#groups)。以下示例可单独使用，请避免重复注册同名工具。
 

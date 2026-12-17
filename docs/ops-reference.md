@@ -1,6 +1,14 @@
 # Operations
 
-Each entry gives the Prelude v2 signature, required capability, execution behavior and an example. Start with [`session.inbox`](#sessioninbox), [`llm.chat`](#llmchat) or [`shell.run`](#shellrun).
+Search by the method you call, such as `files.read`. Each entry gives the signature, required permission and an example. For a model choosing tools, use [Standard tools](standard-tools.md). For a whole exchange, see [`loops.turn`](composable-helpers.md#loopsturn).
+
+| Task | Calls to start with |
+| --- | --- |
+| Receive and reply | [`session.inbox`](#sessioninbox) · [`session.send`](#sessionsend) · [`agent.request`](#agentrequest) |
+| Ask a model | [`llm.chat`](#llmchat) · [`llm.stream`](#llmstream) · [`llm.forward`](#llmforward) |
+| Save progress | [`session.state`](#sessionstate) · [`memory`](#memory) · [`store`](#store) |
+| Offer and run a tool | [`tool.set`](#toolset) · [`tools.list`](#toolslist) · [`tools.run`](#toolsrun) |
+| Work on a project | [`files.read`](#filesread) · [`shell.run`](#shellrun) · [`shell.start`](#shellstart) |
 
 For field definitions see [Types](types-reference.md). For model-facing registrations see [Standard tools](standard-tools.md). The raw declarations are in [af.d.ts](ts/af.d.ts) and [standard_loops.d.ts](ts/standard_loops.d.ts).
 
@@ -296,6 +304,30 @@ function describeSelf(): string {
 }
 ```
 
+- `agent.info().instructions` is the system prompt after any per-user layer is
+  applied; `agent_model` and `instructions_append` expose the override pieces
+  if a loop wants to branch on them.
+- `agent.info().memory.stores[name].locality` is `deployment`, `region` or
+  `instance`: how far the store's data reaches. Durable conversation data (the
+  `dialogue`/`facts` stores) belongs on a `deployment` or `region` store; an
+  `instance` store dies with the process, which makes it a cache, not history.
+  A single-instance deployment may use one deliberately, and a regional cell
+  must set `locality_ok: true` on a durable store to do so.
+- `agent.info().shell` (when a shell profile is bound) returns `AgentShellInfo` with resolved timeout bounds (`timeout`, `max_timeout`, `background_max_timeout`) and profile fields (`provider`, `environment`, `project`, `workdir`, `network`, `ignore`, `memory_bytes`).
+- `agent.config()` is the deployment profile as data. Secret references render
+  as opaque markers `{env: "VAR"}` / `{cred: "service"}`; resolved values never
+  cross the bridge.
+- Addresses: `agent:<name>` for a configured static agent, `session:<id>` for a
+  live session (and for a spawned child — use `spawn_result.address`). `:new`
+  is not accepted by `send`/`request`.
+- `agent.request` cancels on timeout; the timeout is in **seconds**.
+- `agent.reply` must use the request id from the core-stamped provenance:
+  `msg.provenance.request_id`. Never build it from `msg.payload`.
+- `agent.spawn` requires a `profiles.agent` template. The child's capabilities
+  are parent ∩ template, and its contacts are the parent's contacts ∩ the
+  template's. `spec` is accepted for compatibility but is **not applied** in
+  this build; configure the template instead.
+
 ### `agent.config`
 
 - **Signature**: `agent.config(): AgentConfig` — [AgentConfig](types-reference.md#agentconfig)
@@ -434,6 +466,13 @@ function scheduleDaily(): string {
   return ref.id;
 }
 ```
+
+Timers deliver `Message{ type: "timer", payload: { timer_id: id } }` into the
+same session. When `runtime.persistence` is configured (or `topology: regional`), timers are backed by SQL (`scheduled_timers`) and survive restarts and idle unloads; otherwise they live in memory only. A hot reload restarts the loop **without** clearing timers, so re-registering blindly duplicates them. Cancel the remembered id first (see [Timers and periodic work](loop-recipes.md#timers-and-periodic-work)).
+
+`scheduler.cron` is a subset: `*/N * * * *` and fixed forms like `30 9 * * *`;
+day-of-month, month and weekday must be `*`, and a `*/N` minute cannot be paired
+with a fixed hour. Use `every`/`after` (or engine triggers) for richer schedules.
 
 ### `scheduler.cancel`
 
@@ -734,6 +773,8 @@ function searchNotes(term: string): StoreRecord[] {
 }
 ```
 
+**Per-user scoping (private stores).** A channel-originated turn reads and writes only its own user scope, plus `service` rows (written by contexts with no tenant of their own: engine-fired work, unlinked handles, and agents that opted out with `inherit_user: false`) and `legacy` rows (written before this shipped — pre-upgrade history stays readable by every user of the agent and is never written again). Engine-fired contexts (`system`/`scheduler` provenance — nightly maintenance like the distiller) read every scope with scope-visible keys and write scope-explicitly; a maintenance session can enumerate a binding's user scopes via `store.scopes` (maintenance-only: channel and agent-hop sessions are denied). This is engine-enforced: no loop-code filtering. pool-bound stores (`pool: <name>`) are governed by tenancy grants instead, and a private store may opt back into one pool per agent with `scope: agent`.
+
 ### `store.delete`
 
 - **Signature**: `store.delete(table: string, key: string): boolean`
@@ -838,6 +879,10 @@ function chatWithVisibleTools(userText: string): ChatResponse {
 }
 ```
 
+**Visibility.** Use the model-facing name in `skills`. A nonempty list selects only those names. Otherwise `tools.policy.default` applies. Check `tools.list()` before dispatch. [Standard tools](standard-tools.md) also check capabilities and forbidden names. Avoid collisions with native tools. The runtime hides a colliding standard definition.
+
+**Policy.** A text override in `tools.policy.overrides` can replace the description or parameter descriptions at list time, including via a prompt key. The schema and required fields stay intact. Native confirmation rules do not wrap arbitrary JavaScript handlers. The standard `files_delete` handler requests approval. Setting `needs_confirm: true` for another standard tool hides it.
+
 ### `tools.run`
 
 - **Signature**: `tools.run(name: string, args?: Record<string, unknown>, opts?: ToolRunOpts): unknown` — [ToolRunOpts](types-reference.md#toolrunopts)
@@ -851,6 +896,8 @@ function runCalculator(a: number, b: number): unknown {
   return tools.run("script:add", { a, b }, { idempotency_key: "calc-1" });
 }
 ```
+
+If a tool declares `needs_confirm: true`, the runtime mints a single-use approval record bound to the session, workspace, eligible approver, action revision, normalized arguments, and destination, pauses for verified confirmation (authorized channel reply or Studio approval card), and claims the approval atomically for one run. Script options cannot pass `confirmed: true`; `opts.idempotency_key` persists durable write intent across retries and fails closed on uncertain timeouts/cancellations. Your loop sees only the final result. (The prompt wait is bounded: ten minutes, after which the call is denied — a confirm-gated tool on a scheduler turn has no channel to answer on, and an unbounded wait parked the session for good.)
 
 ## `shell`
 
@@ -944,6 +991,8 @@ function openRemoteHost(): SSHHandle {
 }
 ```
 
+**Remote SSH handles.** `ssh.spawn` opens a persistent connection to a real remote machine (`host`, `user`, `password` or `key_file`, `workdir`, `env`, `shell_opts`), inheriting defaults from any bound `agents.<name>.ssh` profile unless overridden in `opts` (overriding `host` requires `allow_host_override: true` on the bound SSH profile); `ssh.exec`, `ssh.read`, `ssh.write` and `ssh.close` act on it. The connection lives in the instance that dialled it and closes on `ssh.close` or when the session ends. An `ssh.spawn` call may also carry `project` + `ref` and a `volumes: ["x:/dir"]` entry to copy a files snapshot into `/dir` on the remote machine before the handle reports ready, or `scratch_mount` to copy the session's scratch files.
+
 ### `ssh.exec`
 
 - **Signature**: `ssh.exec(handle_id: string, command: string, opts?: SSHExecOpts): SSHExecResult` — [SSHExecOpts](types-reference.md#sshexecopts), [SSHExecResult](types-reference.md#sshexecresult)
@@ -1025,6 +1074,15 @@ function createTicket(title: string): HTTPResponse {
 }
 ```
 
+Any HTTP status is a successful request result (`ok` says the request
+completed; `status` says what the server said). The body is capped at 10 MiB
+(`truncated` is set when it was cut); `save_to` also writes the full response
+bytes to scratch (`saved: { name, handle, size, truncated? }`) while still returning `body`
+up to the 10 MiB cap. Private, loopback, link-local and reserved destinations
+are refused in the dialer unless allowed by `net` ACLs. `http.*` requires `net.http`; `os.env` requires the `os.env` capability (`os.env` returns `""` when unset and errors in hosted/cell mode).
+
+Declarative `tools.http` entries also register as model-visible tools under `http:<name>`, governed by the same `net` ACL policy. Use those when the model should call a structured HTTP tool directly; use `http.request` when the loop itself needs a request.
+
 ### `http.get`
 
 - **Signature**: `http.get(url: string, opts?: Omit<HTTPRequest, "method" | "url">): HTTPResponse` — [HTTPRequest](types-reference.md#httprequest), [HTTPResponse](types-reference.md#httpresponse)
@@ -1100,6 +1158,13 @@ function todayISO(): string {
   return os.date("%Y-%m-%d", os.time());
 }
 ```
+
+`os.date` returns an object by default: `{ year, month, day, hour, min, sec, wday,
+yday, isdst }`, `wday` 1 = Sunday, all UTC. Pass a strftime string for text:
+`os.date("%Y-%m-%d %H:%M:%S", t)`. Supported directives: `%Y %y %m %d %e %H %I
+%M %S %p %A %a %B %b %j %w %u %Z %%`. There is no local timezone; a leading `!`
+is accepted as a no-op. Cron triggers, by contrast, match in
+`runtime.timezone_offset_hours`.
 
 ## `mail`
 

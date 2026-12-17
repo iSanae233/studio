@@ -1,40 +1,12 @@
 # 标准循环
 
-每个会话选择一个函数负责收件。它等待事件，执行处理函数，然后继续等待。处理函数内部的各个步骤可使用[可组合辅助函数](composable-helpers.md)。
-
-## 选择入口
-
-| 任务 | 入口 |
-| --- | --- |
-| 独立回答或保留近期对话 | [`loops.chat`](#loopschat) · [`loops.assistant`](#loopsassistant) |
-| 规划任务、研究问题或改进初稿 | [`loops.agent`](#loopsagent) · [`loops.researcher`](#loopsresearcher) · [`loops.reviewer`](#loopsreviewer) |
-| 自定义文本处理或响应多种事件 | [`loops.onText`](#loopsontext) · [`loops.events`](#loopsevents) |
-| 转发命令、响应请求或协调多个智能体 | [`loops.router`](#loopsrouter) · [`loops.worker`](#loopsworker) · [`loops.supervisor`](#loopssupervisor) |
-| 定期执行任务或监控变化 | [`loops.schedule`](#loopsschedule) · [`loops.monitor`](#loopsmonitor) |
-
-以下示例都是完整的入口文件，任选一个即可。若顺序调用两个收件循环，第二个会一直等待第一个返回。这里的 12 个函数都返回 `void`，使用 Prelude v2 的同步回调。
-
-在 Studio 中打开**项目 → 新建智能体**，或在标准草稿中选择**组合 → 行为**。[13 种预设](built-in-loops.md#choose-a-behavior)中的**工作流**将 `loops.onText` 和 [`workflow` 辅助函数](composable-helpers.md#loopsworkflow) 组合起来。运行 `./sandclave loop catalog` 可查看本机运行时提供的功能。
-
-## 为循环选择工具
-
-先试试[文件读取示例和模拟场景](built-in-loops.md#read-a-file-with-a-built-in-tool)。在文件顶层注册一次工具，再将选定的工具传给需要它们的循环或辅助函数。
-
-| 收件循环 | 单次交互 | 模型何时可以使用工具 |
-| --- | --- | --- |
-| `loops.chat` | `loops.turn` | 每次收到新问题，不带历史 |
-| `loops.assistant` | `loops.respond` | 每次带近期对话回答问题。只保存成功的用户文本和最终回复。 |
-| `loops.agent` | `loops.execute` | 仅限执行阶段。规划阶段不使用工具。 |
-
-这六个函数都接受 `tools`。工具固定时，用 `tool.set(["files.read"])` 注册并传入返回的名称列表。如果使用 `tool.use("files.read")`，需自行指定 `tools: ["files_read"]`。运行时可从 `tools.list()` 中[筛选 ToolSpec](composable-helpers.md#filter-tools-per-message) 后传入。省略 `tools` 或传入 `[]` 可跳过工具发现。
-
-`loops.onText` 和 `loops.events` 接收处理函数。请把工具选项传给处理函数内的辅助函数。工作流中需要访问文件的步骤可使用 `value => loops.turn(value, { tools: reader })`。`loops.researcher` 直接调用搜索服务，可用 `count` 设置结果数量。
+在 `loop()` 中选一个标准循环，它会持续接收并处理消息。要自定义某条回复，在 [`onText`](#loopsontext) 里调用[辅助函数](composable-helpers.md#loopsturn)。下面每个示例都是完整的入口文件，每个会话选一个即可。
 
 ## 对话
 
 ### `loops.chat`
 
-`loops.chat(options?)` 使用智能体指令和当前文本逐条回答非空用户消息。聊天窗口中显示的历史回复不会自动加入模型请求。真实生成需要配置模型并授予 `llm.chat` 权限。
+每个问题单独回答。模型只看到智能体指令和最新的用户文本。实际运行时需要模型和 `llm.chat`。
 
 ```ts
 // af-prelude-version: 2
@@ -45,81 +17,11 @@ function loop() {
 }
 ```
 
-文本助手、记忆助手和任务智能体都接受 `tools`、`maxToolRounds` 和 `maxToolCalls`。默认不开启工具。启用后，每次交互默认最多进行 3 轮工具调用，共 8 次调用。最后一轮结束后还可能再调用一次模型。参见[工具注册](standard-tools.md)和[选项限制](loops-reference.md#chat-and-turn-options)。
-
-### `loops.assistant`
-
-`loops.assistant(options?)` 读取近期对话，成功生成后先保存对话再发送回复。`history` 可设为 1–100 轮，默认 20 轮。历史令牌预算可能进一步缩短上下文。请授予 `llm.chat` 和 `memory` 权限，并配置[对话存储](memory.md)。
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-const reader = tool.set([
-  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
-]);
-
-function loop() {
-  loops.assistant({ history: 6, tools: reader, maxToolCalls: 1 });
-}
-```
-
-现在可以先问“README.md 写了什么？”，再问“用一句话总结一下”。请授予 `tools` 和 `files` 权限，允许访问 `app` 工作区，若限制了技能则加入 `files_read`。后续问题能看到之前的回答。要获取最新文件内容，需要重新读取。
-
-若不希望把 `/help` 等命令写入记忆，可[组合使用 `onText` 和 `respond`](composable-helpers.md#commands-and-conversation)。
-
-## 任务与研究
-
-### `loops.agent`
-
-`loops.agent(options?)` 先让模型在不使用工具的情况下规划目标，再通过一次有调用上限的交互执行计划。规划失败即停止。成功完成至少需要两次模型调用。只有执行阶段可以使用选定的工具。
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop() {
-  loops.agent();
-}
-```
-
-如果只希望用户查看计划而不执行，可在文本处理函数中返回 [`loops.plan`](composable-helpers.md#loopsplan) 的结果。
-
-### `loops.researcher`
-
-`loops.researcher({ count })` 使用用户文本搜索网页。选项对象可省略。可请求 1–10 条结果，默认 5 条。请配置搜索服务和模型，并授予 `net.search` 和 `llm.chat` 权限。
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop() {
-  loops.researcher({ count: 3 });
-}
-```
-
-模型会收到标题、HTTP(S) 链接和搜索摘要。没有可用结果时跳过模型调用。循环会在回答末尾补上遗漏的搜索结果链接。重要信息请打开来源核实。
-
-### `loops.reviewer`
-
-`loops.reviewer({ criteria, iterations? })` 先生成回答，再按非空审阅标准修改。每轮修改额外调用一次 `llm.chat`。可选择 1–3 轮，默认 1 轮。任一步失败即停止。
-
-```ts
-// af-prelude-version: 2
-import { loops } from "sandclave:loops/v1";
-
-function loop() {
-  loops.reviewer({ criteria: "Keep the release note under 40 words.", iterations: 2 });
-}
-```
-
-已有初稿时，直接传给 [`loops.review`](composable-helpers.md#loopsreview) 就可以跳过首次生成。
-
-## 自定义处理函数
+**添加命令。** 处理普通文本时，`loops.chat()` 相当于 `loops.onText(msg => loops.turn(msg.text))`。把这行展开，就能在本地处理命令。
 
 ### `loops.onText`
 
-`loops.onText(handler)` 处理非空用户文本，跳过其他事件。处理函数应返回非空字符串或 `TurnResult`。循环会发送一次回复。在同一个处理函数中调用 `session.send` 可能造成重复发送。
+固定回复直接返回字符串，模型回复则返回 [`turn` 的结果](composable-helpers.md#loopsturn)。`onText` 等待非空用户文本，收到后将返回值发送一次。这里无需再调用 `session.send`。
 
 ```ts
 // af-prelude-version: 2
@@ -145,25 +47,89 @@ expect: [pong, Welcome!]
 expect_ops_exact: [llm.chat]
 ```
 
-### `loops.events`
+### `loops.assistant`
 
-`loops.events(handlers)` 在一个会话内处理多种事件。`text` 返回文本或轮次结果，`request` 返回载荷对象。`timer`、`cron`、`boot`、`shellResult` 和 `fallback` 回调自行处理副作用。没有对应处理函数且未指定后备函数时，循环跳过该事件。
+`loops.assistant(options?)` 读取近期对话，成功生成后先保存对话再发送回复。`history` 可设为 1–100 轮，默认 20 轮。历史令牌预算可能进一步缩短上下文。请授予 `llm.chat` 和 `memory` 权限，并配置[对话存储](memory.md)。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+const reader = tool.set([
+  tool.builtin("files.read", { fixed: { workspace: "app", max_bytes: 2048 } }),
+]);
+
+function loop() {
+  loops.assistant({ history: 6, tools: reader, maxToolCalls: 1 });
+}
+```
+
+现在可以先问“README.md 写了什么？”，再问“用一句话总结一下”。请授予 `tools` 和 `files` 权限，允许访问 `app` 工作区，若限制了技能则加入 `files_read`。后续问题能看到之前的回答。要获取最新文件内容，需要重新读取。
+
+**只记录普通对话。** 在默认分支调用 [`respond(msg, options)`](composable-helpers.md#loopsrespond)，传入整条消息，让它能找到对应的历史记录。独立问题则用 `turn(msg.text)`。
+
+## 为循环选择工具
+
+在文件顶层注册内置工具。`tool.set` 返回模型可用的名称列表，表格两列都能直接使用同一个 `reader`。把 `maxToolCalls` 写在使用工具的调用上。
+
+| 收件循环 | 单次交互 | 模型何时可以使用工具 |
+| --- | --- | --- |
+| [`loops.chat`](standard-loops.md#loopschat) | [`loops.turn`](composable-helpers.md#loopsturn) | 每次收到新问题，不带历史 |
+| [`loops.assistant`](standard-loops.md#loopsassistant) | [`loops.respond`](composable-helpers.md#loopsrespond) | 每次带近期对话回答问题。只保存成功的用户文本和最终回复。 |
+| [`loops.agent`](standard-loops.md#loopsagent) | [`loops.execute`](composable-helpers.md#loopsexecute) | 仅限执行阶段。规划阶段不使用工具。 |
+
+省略 `tools` 或传入 `[]` 会跳过工具发现。启用后，每次问答默认最多三轮，**合计**八次工具调用。模型仍可再生成最终答案。可以[测试文件读取](built-in-loops.md#read-a-file-with-a-built-in-tool)、[按消息选择工具](composable-helpers.md#filter-tools-per-message)或[查看限制](loops-reference.md#chat-and-turn-options)。
+
+## 任务与研究
+
+### `loops.agent`
+
+`loops.agent(options?)` 先让模型在不使用工具的情况下规划目标，再通过一次有调用上限的交互执行计划。规划失败即停止。成功完成至少需要两次模型调用。只有执行阶段可以使用选定的工具。
 
 ```ts
 // af-prelude-version: 2
 import { loops } from "sandclave:loops/v1";
 
 function loop() {
-  loops.events({
-    shellResult: msg => {
-      session.state.set("lastJob", String(msg.payload?.state ?? "unknown"));
-    },
-    text: () => session.state.get<string>("lastJob") ?? "No job yet.",
-  });
+  loops.agent();
 }
 ```
 
-本例需要 `session.state`。收到 `shell.result` 事件后，下一次文本回复将反映最新状态。处理函数本身不会启动任务。
+如果只希望用户查看计划而不执行，可在文本处理函数中返回 [`loops.plan`](composable-helpers.md#loopsplan) 的结果。
+
+如果只想对部分消息执行任务，在 `onText` 中返回 [`execute(msg.text, options)`](composable-helpers.md#loopsexecute)。
+
+### `loops.reviewer`
+
+`loops.reviewer({ criteria, iterations? })` 先生成回答，再按非空审阅标准修改。每轮修改额外调用一次 `llm.chat`。可选择 1–3 轮，默认 1 轮。任一步失败即停止。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.reviewer({ criteria: "Keep the release note under 40 words.", iterations: 2 });
+}
+```
+
+已有初稿时，直接传给 [`loops.review`](composable-helpers.md#loopsreview) 就可以跳过首次生成。
+
+要自行安排各个步骤，可以使用 [`workflow` 辅助函数](composable-helpers.md#loopsworkflow)。Studio 的**工作流**预设将它和 `onText` 组合使用。
+
+### `loops.researcher`
+
+`loops.researcher({ count })` 使用用户文本搜索网页。选项对象可省略。可请求 1–10 条结果，默认 5 条。请配置搜索服务和模型，并授予 `net.search` 和 `llm.chat` 权限。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.researcher({ count: 3 });
+}
+```
+
+模型会收到标题、HTTP(S) 链接和搜索摘要。没有可用结果时跳过模型调用。循环会在回答末尾补上遗漏的搜索结果链接。重要信息请打开来源核实。
 
 ## 多智能体协作
 
@@ -205,6 +171,8 @@ function loop() {
 
 向路由助手发送 `/ask hello`，预期回复为 `HELLO`。单独测试工作智能体时，请在[模拟场景](testing.md#test-a-behavior-preset)中使用 `type: request`。普通聊天消息会被跳过。
 
+在自己的代码中用 [`delegate`](composable-helpers.md#loopsdelegate) 向这个智能体发送请求。调用方需要相应的联系权限。
+
 ### `loops.supervisor`
 
 `loops.supervisor({ workers, timeoutSeconds? })` 将同一段文本依次发送到 1–8 个不同的 `agent:name` 地址。每个工作智能体的响应时间为 1–60 秒，默认 10 秒。模型会汇总回复。请授予 `agent.request` 和 `llm.chat` 权限，并在 `can_contact` 中允许两个目标名称。
@@ -219,6 +187,32 @@ function loop() {
 ```
 
 两个工作智能体都必须返回非空 `text`。发生异常、返回 `ok: false` 或缺少文本时，循环停止后续请求并跳过汇总。此前的工作智能体可能已经执行了操作。
+
+如果需要保留部分结果，可以[分别处理每个智能体的异常](composable-helpers.md#loopsbatch)，自己决定如何合并回复。
+
+## 处理多种事件
+
+### `loops.events`
+
+`loops.events(handlers)` 在一个会话内处理多种事件。`text` 返回文本或轮次结果，`request` 返回载荷对象。`timer`、`cron`、`boot`、`shellResult` 和 `fallback` 回调自行处理副作用。没有对应处理函数且未指定后备函数时，循环跳过该事件。
+
+```ts
+// af-prelude-version: 2
+import { loops } from "sandclave:loops/v1";
+
+function loop() {
+  loops.events({
+    shellResult: msg => {
+      session.state.set("lastJob", String(msg.payload?.state ?? "unknown"));
+    },
+    text: () => session.state.get<string>("lastJob") ?? "No job yet.",
+  });
+}
+```
+
+本例需要 `session.state`。收到 `shell.result` 事件后，下一次文本回复将反映最新状态。处理函数本身不会启动任务。
+
+如果已经自行调用 `session.inbox()`，将一条消息和同一组处理函数传给 [`dispatch`](composable-helpers.md#loopsdispatch) 即可。
 
 ## 定时与监控
 
@@ -257,6 +251,7 @@ function loop() {
 
 本例每 15 分钟检查一次。最新结果存储在会话状态的 `sandclave.loops.v1.monitor` 中。发送通知时必须同时填写 `channel` 和 `replyTo` 并授予 `channel.push` 权限。先发送再写状态，若写入失败，通知可能重复。
 
-## 编写自己的处理函数
 
-需要组合命令、审阅步骤或委派任务时，请先看[可组合辅助函数](composable-helpers.md)。失败原因见[循环 API](loops-reference.md#standard-loops-sandclaveloopsv1)，精确类型见 [TypeScript 声明](../ts/standard_loops.d.ts)。
+## 选择入口
+
+已有项目可运行 `./sandclave loop catalog` 或[比较 Studio 预设](built-in-loops.md#choose-a-behavior)。十二种标准循环都会持续等待消息，依次写两个循环时，第二个没有机会运行。需要多个步骤时，在一个循环里组合[辅助函数](composable-helpers.md)。

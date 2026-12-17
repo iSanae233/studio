@@ -1,8 +1,6 @@
 # Quick start
 
-> **Already in Studio?** [Try built-in loops](built-in-loops.md) to test a text assistant and add a command without code or a model key.
-
-Send a message to a local agent, inspect its reply in Studio and turn that exchange into a repeatable test. You can do all three without a model key.
+Run a local agent, send `hello` and check for `echo: hello`. Then turn the exchange into a test you can run again. You need Studio and the runtime. No model key is required.
 
 ## Start the runtime
 
@@ -57,8 +55,6 @@ Check that the assertion passes. Change only the expected reply to `"hello"` and
 
 ## Where to go next
 
-- [Follow a message](concepts.md) through the router, session and loop.
-- [Build a text assistant](build-an-assistant.md) to let a model write the reply.
-- [Test and debug](testing.md) to change a draft without touching the live agent.
-- [Write a loop](loops.md) to control routing, state and retries in TypeScript.
-- [Look up an operation](ops-reference.md) or [open the TypeScript declarations](ts/af.d.ts).
+- [Add a command in Studio](built-in-loops.md) and check the reply without saving.
+- [Write a loop in TypeScript](loops.md) and let the assistant read a file.
+- [Follow a message](concepts.md) to see what a session remembers and when a shell runs.

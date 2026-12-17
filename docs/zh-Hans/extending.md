@@ -1,6 +1,15 @@
-# 不重新编译 Go 也能扩展 Sandclave
+# 扩展
 
-Sandclave 有四个扩展面。前三个靠配置或 TypeScript/JS 就能搞定；只有最后一个要改二进制。
+先看要接入的功能属于哪一类。如果 Sandclave 已有对应操作，可以先查[标准工具目录](standard-tools.md)，再决定是否编写处理函数。
+
+| 现有资源 | 从哪里开始 |
+| --- | --- |
+| HTTP 接口 | [声明参数和凭据](#1-declarative-http-tools) |
+| 支持 MCP 的服务 | [连接 MCP 服务器](#2-mcp-servers) |
+| 多个循环共用的代码 | [创建脚本包](#3-script-packages) |
+| 新的宿主能力或驱动 | [查看 Go 扩展位置](#4-what-still-needs-go) |
+
+启用扩展前，请检查[租户权限](#5-tenant-controls)并[测试行为](#6-test-before-deploying)。
 
 ## 1. 声明式 HTTP 工具
 
@@ -83,7 +92,7 @@ files: [greeting.ts, index.ts]
 
 没有 manifest 时，`*.ts` 和 `*.js` 会递归按字典序加载（跳过点文件和 `node_modules`）。包和多文件循环目录（`agents.<name>.loop: ./loops/my-agent`，省略 `entry:` 时自动推断入口）共用同一套加载器，支持相对导入（`// af-import: ./helper`）和 ES import 语法（`import { a } from './helper'`、`import type { ... } from './types'`；不支持 `* as ns`）。它们是源码组合，共用会话的 QuickJS-NG VM 状态和能力集。`package:<name>` 也可以直接作为智能体的 `loop:` 引用。改动包或多文件包中的任意文件，都会重启使用它的会话。
 
-运行时还内置了两个标准包：`sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入，参见[编写脚本循环](loops.md#14-composing-loops-with-sandclaveloopsv1)）与 `standard_tools`（由 `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入，参见[标准工具](standard-tools.md)）。
+运行时还内置了两个标准包：`sandclave:loops/v1`（通过 `import { loops } from "sandclave:loops/v1"` 引入，参见[编写脚本循环](standard-loops.md)）与 `standard_tools`（由 `tool.use(...)` / `tool.set(...)` / `tool.builtin(...)` 自动加载，或通过 `// af-import: standard_tools` 引入，参见[标准工具](standard-tools.md)）。
 
 ## 4. 哪些还得靠 Go
 
@@ -158,7 +167,7 @@ expect_contains: ["help"]
 expect_not_contains: ["error"]
 ```
 
-`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**演练场 → 回放与评估**标签页中交互式运行和对比场景，或在**项目工作台**编辑器中直接运行零写入的**测试草稿**。完整的场景结构与示例见 `internal/looptest` 和 `examples/ts-loop-starter`（`chat`、`file_reader`、`file_reader_expanded`、`bundle`）。
+`loop test` 用假的 LLM/工具/渠道依赖跑真实的 actor，所以不需要凭据也不需要网络。你也可以在 Studio 的**调试台 → 回放与评估**标签页中交互式运行和对比场景，或在**项目工作台**编辑器中直接运行零写入的**测试草稿**。完整的场景结构与示例见 `internal/looptest` 和 `examples/ts-loop-starter`（`chat`、`file_reader`、`file_reader_expanded`、`bundle`）。
 
 ## 钩子与扩展点
 
