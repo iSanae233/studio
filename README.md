@@ -1,88 +1,130 @@
 <p align="center">
-  <img src="./assets/sandclave-banner.svg" alt="Sandclave" height="64" />
+  <img src="assets/sandclave-banner.svg" alt="Sandclave" height="80">
 </p>
 
 # Sandclave Studio
 
-Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Manage multi-file TypeScript loops and live Project/Loop topologies in the Projects Workbench, interact with agents alongside a live auto-following Loop Flow CFG, Trace, Replay & Eval, and Compare in Playground, configure models, channels, memory, safety, limits, and access, and inspect Event Center outcomes and storage usage.
+Build, test and debug TypeScript agents in a browser or desktop app. **Compose** and the code editor work on the same draft. Run a scenario against your edits, inspect the replies and decide when to update the live agent.
 
-## Check a matching Runtime checkout
+[Quick start](#quick-start) · [Desktop releases](https://github.com/sandclave/studio/releases) · [Guides](docs/quick-start.md) · [简体中文](docs/zh-Hans/quick-start.md) · [Runtime](https://github.com/sandclave/sandclave) · [Development](#development)
 
-Run `make docs-sync SANDCLAVE_DIR=../sandclave` when updating the bundled contracts. Install Chromium with `cd web && npx playwright install chromium` or set `PLAYWRIGHT_CHROME_PATH`. From the Studio root run `make test-runtime SANDCLAVE_DIR=../sandclave` to build that runtime, compare the loop descriptor and execute the offline starters and recipe scenarios. It also opens the built app against a temporary Runtime for each config layout and checks draft testing, persistence, restart and live chat. Standard loop authoring uses the paired descriptor digest. Rebuild Studio after syncing a changed runtime.
+![Studio Projects showing a local /help command, its TypeScript handler and a passing mock test with matching replies](assets/studio-projects.png)
 
-## Standard tools
+## Quick start
 
-In Projects, open a loop and select **Standard tools**. Search by operation, select several tools or add a preset. Inspect schema details and configure individual definitions with JSON options such as `{"fixed":{"workspace":"app"},"defaults":{"limit":50}}` for `files.read`. Studio updates only the draft. Review capabilities and the skill allowlist before applying it.
+Studio connects to [Sandclave Runtime](https://github.com/sandclave/sandclave), which runs the loops and owns the project files. The bundled guides work offline. You can complete this walkthrough with a local Runtime and no model key.
 
-**Detach inline** expands a registration into editable TypeScript. **Detach into file** creates a separate file under `tools/` in the loop bundle. Compare or reset a marked definition from its own file. Handwritten factories and computed options stay under manual control. **Test** exercises the built-in definition with sample arguments and a mocked scenario. Use Test draft for edited handlers. Estimated token counts use a character heuristic.
+### 1. Start a local Runtime
 
-Studio checks the connected Runtime’s catalog digest before editing or testing standard tools. Use a matching Runtime checkout for `make docs-sync SANDCLAVE_DIR=../sandclave`. The bundled catalog, handler source and declarations are generated from that checkout.
+Already running Sandclave? [Open Studio](#2-open-studio). Otherwise, [download or build Sandclave](https://github.com/sandclave/sandclave#quick-start) and run these commands from the binary directory. Skip `init` if you already created `first-agent`.
 
-## Loop composition (`sandclave:loops/v1`)
+```sh
+./sandclave init first-agent
+./sandclave loop test first-agent/scenarios/echo.yaml
+./sandclave run -config first-agent
+```
 
-Start with a [Text assistant](docs/build-an-assistant.md) or File reader assistant. In **Compose**, choose **Add a command** to give `/help` a fixed reply. Review the change, update the draft and run **Test draft**. The **Loop** tab shows the editable TypeScript alongside **Compose**.
+The test prints `echo: hello`. Leave the server running. The starter prints a temporary admin token unless you configured credentials.
 
-Use **Files** for the explorer and shared packages. **Results** holds diagnostics and test history. Hide **Compose** for more coding space or reopen it to continue with guided changes. **Compose** follows individual `loops.chat` and `loops.turn` calls across files. Choose a call to change its tools or limits. Review the source diff and any proposed permissions separately. **Undo compose edit** restores the last change while the draft still matches it.
+### 2. Open Studio
 
-Use [`loops.onText`](docs/loops.md#14-composing-loops-with-sandclaveloopsv1) to handle messages yourself, [`tool.set`](docs/standard-tools.md) to reuse built-in and custom tools, and `loops.turn` inside your own inbox for complete control over delivery. Studio checks the connected Runtime's library digests before enabling edits.
+Download the [desktop app](https://github.com/sandclave/studio/releases) for your platform, or run Studio in a browser.
 
-## Repository Layout
+For the browser version, open a second terminal with Git, Node.js 22.12+ and npm available.
 
-| Path | Contents |
-| --- | --- |
-| [`web/`](web/README.md) | React 19, TypeScript, Vite, Tailwind CSS 4, CodeMirror 6 frontend and loopback HTTP proxy |
-| [`desktop/`](desktop/README.md) | Wails v2 desktop shell embedding `web/`, OS keychain integration, and auto-updater |
-| [`docs/`](docs/quick-start.md) | Quick start, Studio guides, agent development, API reference and deployment ([简体中文](docs/zh-Hans/quick-start.md)) |
-| [`examples/`](examples/README.md) | Runnable QQ and Telegram bot deployments (FTS5 and vector memory) |
-| [`i18n/`](i18n/README.md) | Shared translation catalogues (`en`, `zh-Hans`) |
-
-## Development & Builds
-
-### Web App
-
-Requires **Node.js 22+**:
-
-```bash
-cd web
+```sh
+git clone https://github.com/sandclave/studio.git
+cd studio/web
 npm ci
-npm run dev     # Vite dev server on http://127.0.0.1:5173
+npm run dev
 ```
 
-Production build with the included loopback proxy:
+Open the URL printed by Vite, normally `http://127.0.0.1:5173`.
 
-```bash
-cd web
-npm run build
-npm start       # Serves http://127.0.0.1:4173 (override via PORT)
+In either app, set **Instance URL** to the Runtime address (`http://127.0.0.1:8080` for the starter), enter the Runtime's admin token and choose **Connect**. If you set `ADMIN_TOKEN` or have a named operator token, use that credential.
+
+### 3. Test a change before applying it
+
+Open **Playground**, select `echo` and send `hello`. You should get `echo: hello`. If your Runtime has no `echo` agent, [start with a text assistant](#add-a-command-to-a-text-assistant).
+
+1. Open **Projects → Agents** and edit the loop for `echo`. Choose **Test draft** to see the starter scenario pass.
+2. In **Loop**, replace `"echo: "` with `"received: "`. Run **Test draft** again. The failed assertion shows the old expectation and the new reply.
+3. Choose **Edit mock** in **Results**. Change the expected reply to `"received: hello"` and rerun the test. The draft now passes. The live agent still says `echo: hello`.
+4. Choose **Apply & save** for the agent and **Save scenario** for the test. Send `hello` again in **Playground** and check for `received: hello`.
+
+From the Runtime directory, run `./sandclave loop test first-agent/scenarios/echo.yaml` again. The CLI should print `received: hello`. It uses the same saved scenario and looks up the loop by agent name.
+
+## Add a command to a text assistant
+
+To build the example in the screenshot, choose **Overview → Start a draft**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.
+
+1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
+2. Choose **Review changes → Update draft**. In **Loop**, find the new `loops.onText` handler. It returns the fixed reply for `/help` and calls `loops.turn` for other text.
+3. Choose **Test draft** with `/help` selected. Switch to **Starter scenario** and test again to check the model path with simulated replies.
+
+For live model calls, [configure a model](docs/build-an-assistant.md) and select it in **Config**. A passing mock verifies the scripted behavior. A live turn checks provider access and may incur charges.
+
+## What changes when you run or save?
+
+| Action | Effect |
+| --- | --- |
+| **Test draft** | Tests the loop with simulated services. Check the source labels for model and instructions. Other unsaved settings stay out of the test. |
+| **Apply** | Updates the live definition on this instance. A restart loads the saved version. |
+| **Apply & save** | Updates the live definition and writes the agent to the deployment. Check the save result before restarting. |
+| **Save scenario** | Writes the test separately for a saved agent on a supported host. Review captured data first. |
+| **Send** in Playground | Sends a real message to the live agent with its configured services and permissions. |
+
+A **Stale** result belongs to an earlier draft or scenario. **Unasserted** means the scenario ran without checking an expectation.
+
+When Studio proposes a new source location, review both paths before saving. If someone else changed the scenario, use **Download YAML** to keep your edits before reloading. The download also works on connections without project scenario storage.
+
+## Explore the workbench
+
+| Task | Where to go |
+| --- | --- |
+| Split a loop into files or add history, routing and timers | **Projects → Files** and **Compose** · [Built-in loops](docs/built-in-loops.md) · [TypeScript guide](docs/loops.md) |
+| Add a tool and review the capabilities it needs | **Loop → Standard tools** · [Tools and presets](docs/standard-tools.md) |
+| Follow a live message through model and tool calls | **Playground → Trace** · [Read a trace](docs/testing.md#read-a-trace) |
+| Turn a conversation into a repeatable check | **Replay & Eval** and **Compare** · [Scenarios and assertions](docs/testing.md) |
+| Inspect model connections, channels, storage and limits | **Configuration** · [Configuration guide](docs/configuration.md) · [Deployment examples](examples/) |
+
+**Standard tools** can insert a registration into your draft or detach one into editable TypeScript. Review changes to grants separately. Use **Test draft** to exercise a customized handler. The catalog's **Test** action checks the built-in definition.
+
+Traces can contain operation metadata without message content. Scrubbing a trace shows recorded events. Running a scenario executes the loop with mocks. Review messages and tool data before exporting a regression test.
+
+## Connections and tokens
+
+Studio uses the Runtime's `/admin/api/` endpoints. The desktop app and the included web servers provide a local proxy for TCP, Unix sockets (`unix:///run/sandclave/admin.sock`) and Windows named pipes (`npipe://sandclave-admin`). For a direct browser connection from static hosting, add the exact Studio origin to `runtime.admin.cors_origins`.
+
+Keep the local starter on loopback. An admin token can change running code. Leave **Remember** off on shared devices. Session tokens use `sessionStorage`. Remembered tokens use the desktop OS keychain when available, or plaintext `localStorage` in the browser and as a desktop fallback. See [Setup and connections](docs/getting-started.md) for troubleshooting.
+
+## Development
+
+Run these commands from the Studio repository root. The [React web app](web/README.md) supplies the UI for both clients. The [Wails desktop shell](desktop/README.md) embeds the web build and adds native dialogs, keychain support and updates.
+
+| Task | Command |
+| --- | --- |
+| Install locked web dependencies | `make install` |
+| Build and serve the web app on loopback port 4173 | `make web && npm --prefix web start` |
+| Build the desktop app | `make desktop` |
+| Check web types, examples and unit tests | `npm --prefix web run check` |
+| Run web checks and desktop Go tests | `make test` |
+| Run browser tests against the mock admin API | `npm --prefix web run test:e2e` |
+
+Desktop builds require Go 1.27.2+ and the [platform dependencies](desktop/README.md#build). Browser tests require Chromium. With web dependencies installed, run `(cd web && npx playwright install chromium)` or set `PLAYWRIGHT_CHROME_PATH` to a compatible executable.
+
+### Test with a Runtime checkout
+
+Place compatible checkouts in sibling directories named `studio` and `sandclave`, or set `SANDCLAVE_DIR` to the Runtime source directory. Use the Go version specified in the Runtime's `go.mod` or later.
+
+```sh
+make test-runtime SANDCLAVE_DIR=../sandclave
 ```
 
-### Desktop App
+This builds both projects, checks the scenario operations and loop descriptor, runs starter and recipe scenarios, then [drives a browser against a temporary Runtime](web/scripts/check-workflow.mjs). It covers both configuration layouts, source migration, separate saves, restart and live chat.
 
-Requires **Go 1.27+** and **Node.js 22+** (Linux also requires `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`; macOS requires Xcode Command Line Tools; Windows requires no extra C toolchain):
+Studio checks library digests before enabling guided edits. If a loop or tool action is unavailable, check the connected Runtime version. When changing the shared contracts, run `make docs-sync SANDCLAVE_DIR=../sandclave`, review the generated changes and repeat the paired test. The [sync script](web/scripts/docs-sync.mjs) imports the Runtime's declarations, catalogs, scenario operations and user API schema.
 
-```bash
-make desktop    # installs web dependencies, builds web/, compiles desktop/sandclave-studio
-```
+## License and contributions
 
-For Windows cross-compilation (`make -C desktop windows`) and platform installers, see [`desktop/README.md`](desktop/README.md).
-
-### Tests & Contract Sync
-
-```bash
-make test       # runs web typecheck + Vitest and desktop Go tests
-make docs-sync  # syncs openapi/users.yaml and af/standard_tools/standard_loops .d.ts + generated TS from ../sandclave
-```
-
-## Connecting to a Runtime
-
-Studio talks to a Sandclave runtime's `/admin/api/` endpoints using a runtime address and an admin token (`ADMIN_TOKEN`, an operator token, or the per-boot token printed at startup):
-
-- Supported transports: TCP (`http://127.0.0.1:8080`), Unix socket (`unix:///run/sandclave/admin.sock`), and Windows named pipe (`npipe://sandclave-admin`).
-- Proxy behavior: both `npm run dev` / `npm start` and the desktop app proxy `/admin/` over loopback so no runtime CORS configuration is required. Serving `web/dist` as static files without the proxy requires `runtime.admin.cors_origins` on the runtime.
-- Credential persistence: remembered tokens are saved in the OS keychain on desktop (Credential Manager, macOS Keychain, Linux Secret Service) or `localStorage` in the browser; session-only logins stay in memory or `sessionStorage`.
-
-## License & Contributing
-
-Sandclave Studio is licensed under **FSL-1.1-ALv2** (Functional Source License, Version 1.1, Apache-2.0 Future License), converting to Apache-2.0 two years after each release. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-
-Contributors must agree to the CLA in [`.github/CLA.md`](.github/CLA.md).
+Studio is source-available under [FSL-1.1-ALv2](LICENSE). Each version becomes available under Apache-2.0 two years after its release. The [Runtime and self-hosted worker](https://github.com/sandclave/sandclave) are Apache-2.0 projects. See [third-party notices](THIRD_PARTY_NOTICES.md). Contributors must agree to the [CLA](.github/CLA.md).
