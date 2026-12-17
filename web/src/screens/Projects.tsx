@@ -1,10 +1,10 @@
 // Projects Workbench: IDE-style explorer + multi-tab cross-resource editor
 // for managing multi-file loops, static agents, spawn profiles, and shared packages.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { EditorView } from '@codemirror/view'
 import { startCompletion } from '@codemirror/autocomplete'
-import { Cable, X, PanelLeft, Trash2, BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, FolderKanban, Info, List, Play, Plus, RefreshCw, RotateCcw, Save, Search, Settings, Sparkles, Star } from 'lucide-react'
+import { Cable, X, PanelLeft, Trash2, BookOpen, Check, ChevronDown, ChevronRight, FilePlus2, FlaskConical, FolderKanban, Info, List, Play, Plus, RefreshCw, RotateCcw, Save, Search, Settings, SlidersHorizontal, Sparkles, Star } from 'lucide-react'
 import { ApiError, errorMessage } from '@/api/client'
 import type { AgentRow, PluginsList, ScriptPackage, StudioProject } from '@/api/types'
 import { SplitButton, AsyncView, Banner, Button, Chip, CopyButton, Dot, EmptyState, IconButton, Segmented, Select, Spinner, cx, toneText, type Option, type Tone } from '@/components/ui'
@@ -84,6 +84,8 @@ export default function Projects() {
   const { project: paramProject = '', name: routeAgent } = useParams()
   const location = useLocation()
   const creating = location.pathname === '/new-agent'
+  const composeId = useId()
+  const composeToggle = useRef<HTMLButtonElement>(null)
   const [composeOpen, setComposeOpen] = useStored('sandclave-studio:projects.composeOpen', true)
   const [filesPreference, setFilesPreference] = useState<boolean>()
   const [persist, setPersist] = useStored('sandclave-studio:builder.persist', true)
@@ -1653,9 +1655,18 @@ export default function Projects() {
       analyze(source, { capabilities: [], requireLoop: false, preludeVersion: catalog.prelude_version || 2 })
         .some(issue => issue.code === 'capability.missing' && issue.capability === 'llm.chat'))
   }, [composeDraft, catalog.models, catalog.prelude_version])
+  const compose = activeStaticAgent && activeTab?.kind === 'agent-loop' && composeDraft ? {
+    id: composeId,
+    open: composeOpen,
+    panel: composePanel,
+    onCollapse: () => {
+      composeToggle.current?.focus()
+      setComposeOpen(false)
+    },
+  } : null
   const agentBody = composeDraft && activeTab && activeTab.kind !== 'package-file' ? (
     <AgentEditor canEditRawConfig={canEditRawConfig} key={composeTargetKey} draft={composeDraft} tab={activeTab} workspace={workspace}
-      compose={composePanel} composeOpen={composeOpen} onToggleCompose={() => setComposeOpen(!composeOpen)} lastFile={file}
+      compose={compose} lastFile={file}
       onSelect={tab => void handleSelectTab(tab)}>
       {editorBody}
     </AgentEditor>
@@ -1807,20 +1818,31 @@ export default function Projects() {
   )
 
   const workspaceHeader = (
-    <header className="shrink-0 border-b border-line">
+    <header className="@container shrink-0 border-b border-line">
       <div className="flex min-h-11 flex-wrap items-center gap-2 px-4 py-1.5">
         <Button size="sm" icon={PanelLeft} aria-pressed={filesOpen} onClick={() => setFilesPreference(!filesOpen)}>
           {t('projects.files')}
         </Button>
-        <FolderKanban className="size-4 shrink-0 text-accent" />
+        {compose && (
+          <Button
+            ref={composeToggle} size="sm" icon={SlidersHorizontal}
+            aria-expanded={compose.open} aria-controls={compose.id}
+            title={t(compose.open ? 'projects.compose.collapse' : 'projects.compose.expand')}
+            className="aria-expanded:border-accent/60 aria-expanded:bg-accent-dim/40"
+            onClick={() => setComposeOpen(!compose.open)}
+          >
+            {t('projects.compose.button')}
+          </Button>
+        )}
+        <FolderKanban className="size-4 shrink-0 text-accent @max-[30rem]:hidden" />
         <Select
           value={selectedProject}
           onChange={selectProject}
           options={projectOptions}
           className="min-w-0 max-w-56"
         />
-        <Button size="sm" icon={Plus} onClick={() => setNewProjOpen(true)}>
-          {t('projects.newProject')}
+        <Button size="sm" icon={Plus} title={t('projects.newProject')} className="@max-[30rem]:size-7 @max-[30rem]:p-0" onClick={() => setNewProjOpen(true)}>
+          <span className="@max-[30rem]:sr-only">{t('projects.newProject')}</span>
         </Button>
         {activeProjectObj && (
           <IconButton icon={Settings} label={t('projects.settings')} onClick={() => setSettingsOpen(true)} />

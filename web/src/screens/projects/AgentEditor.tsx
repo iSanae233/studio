@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
-import { Braces, FileCode2, FileText, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Braces, FileCode2, FileText, PanelLeftClose, Settings } from 'lucide-react'
 import { Banner, Button, IconButton, Tabs, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
@@ -10,22 +10,18 @@ import type { useProjectsWorkspace } from './useProjectsWorkspace'
 type Section = 'agent-loop' | 'agent-config' | 'agent-prompt' | 'agent-yaml'
 
 export function AgentEditor({
-  canEditRawConfig, draft, tab, workspace, compose, children, composeOpen, onToggleCompose, onSelect, lastFile,
+  canEditRawConfig, draft, tab, workspace, compose, children, onSelect, lastFile,
 }: {
   canEditRawConfig: boolean
   draft: AgentDraft
   tab: Exclude<ProjectTab, { kind: 'package-file' }>
   workspace: ReturnType<typeof useProjectsWorkspace>
-  compose: ReactNode
+  compose: { id: string; open: boolean; onCollapse: () => void; panel: ReactNode } | null
   children: ReactNode
-  composeOpen: boolean
-  onToggleCompose: () => void
   onSelect: (tab: ProjectTabInput) => void
   lastFile?: string
 }) {
   const [mockOpen, setMockOpen] = useState(false)
-  const composeId = useId()
-  const composeToggle = useRef<HTMLButtonElement>(null)
   const { name, spawn, loopEntry, form } = draft
   const sections: TabDef<Section>[] = [
     { id: 'agent-config', icon: Settings, label: t('builder.tabConfig') },
@@ -40,30 +36,15 @@ export function AgentEditor({
   const active = workspace.getActiveScenario(name)
   const scenarioValue = (s: typeof active) => s.id.startsWith('command-') ? '/' + s.id.slice(8) : s.id
   const prompt = draft.detail?.agent?.instructions_prompt
-  const loop = tab.kind === 'agent-loop'
-  const showCompose = loop && !form.spawn
   return (
     <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-line px-3">
-        <Tabs className="flex-1 border-b-0" tabs={tab.kind === 'agent-scenario'
-          ? [...sections, { id: 'agent-scenario', label: tab.scenarioId + '.yaml' }]
-          : sections} value={tab.kind} onChange={kind => { if (kind !== 'agent-scenario') select(kind) }} />
-        {showCompose && (
-          <Button
-            ref={composeToggle} size="sm" icon={composeOpen ? PanelLeftClose : PanelLeftOpen}
-            aria-expanded={composeOpen} aria-controls={composeId}
-            title={t(composeOpen ? 'projects.compose.collapse' : 'projects.compose.expand')}
-            className="aria-expanded:border-accent/60 aria-expanded:bg-accent-dim/40 @max-[44rem]:[&>svg]:rotate-90"
-            onClick={onToggleCompose}
-          >
-            {t('projects.compose.button')}
-          </Button>
-        )}
-      </div>
+      <Tabs className="px-3" tabs={tab.kind === 'agent-scenario'
+        ? [...sections, { id: 'agent-scenario', label: tab.scenarioId + '.yaml' }]
+        : sections} value={tab.kind} onChange={kind => { if (kind !== 'agent-scenario') select(kind) }} />
       {tab.kind === 'agent-prompt' && prompt && <Banner tone="accent">{t('builder.instructionsPromptActive', { key: prompt })}</Banner>}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @min-[44rem]:flex-row">
-        {showCompose && (
-          <aside id={composeId} hidden={!composeOpen} aria-label={t('projects.compose.button')}
+        {compose && (
+          <aside id={compose.id} hidden={!compose.open} aria-label={t('projects.compose.button')}
             className="min-h-0 shrink-0 overflow-y-auto border-line bg-surface/60 @max-[44rem]:h-[clamp(9rem,42%,18rem)] @max-[44rem]:border-b @min-[44rem]:w-[clamp(18rem,34%,24rem)] @min-[44rem]:border-r">
             <div className="space-y-2 border-b border-line p-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -73,10 +54,7 @@ export function AgentEditor({
                     <IconButton
                       size="sm" icon={PanelLeftClose} label={t('projects.compose.collapse')}
                       className="@max-[44rem]:rotate-90"
-                      onClick={() => {
-                        composeToggle.current?.focus()
-                        onToggleCompose()
-                      }}
+                      onClick={compose.onCollapse}
                     />
                   </div>
                   <p className="text-xs text-muted">{t('builder.tryHint')}</p>
@@ -111,7 +89,7 @@ export function AgentEditor({
               {mockOpen && <CodeEditor key={active.id} language="yaml" value={active.yaml}
                 onChange={val => workspace.updateScenarioYaml(name, active.id, val)} className="h-48 rounded border border-line" />}
             </div>
-            {compose}
+            {compose.panel}
           </aside>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col @max-[44rem]:min-h-64">{children}</div>
