@@ -24,6 +24,27 @@ test('offline Quick start, guide links, search, and API file return', async ({ p
   await expect(article.locator('#shellrun')).toBeInViewport()
 })
 
+test('Agent development links to both loop guides and searches open the method definition', async ({ page }) => {
+  await page.goto('/#/docs')
+  const sidebar = page.getByRole('complementary', { name: 'Documentation' })
+  const article = page.locator('article')
+  await expect(sidebar.getByRole('button', { name: 'Agent development' })).toHaveAttribute('aria-expanded', 'true')
+  await sidebar.getByRole('link', { name: 'Standard loops', exact: true }).click()
+  await expect(article.locator('h1')).toHaveText('Standard loops')
+  await article.getByRole('link', { name: 'workflow helper' }).click()
+  await expect(article.locator('#loopsworkflow')).toBeInViewport()
+  await expect(sidebar.getByRole('link', { name: 'Composable helpers' })).toHaveAttribute('aria-current', 'page')
+  const search = sidebar.getByPlaceholder('Search documentation…')
+  await search.fill('loops.turn()')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/docs\/composable-helpers\?h=loopsturn$/)
+  await expect(article.locator('#loopsturn')).toBeInViewport()
+  await search.fill('loops.onText')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/docs\/standard-loops\?h=loopsontext$/)
+  await expect(article.locator('#loopsontext')).toBeInViewport()
+})
+
 test('narrow translated docs land on the selected section and keep the outline reachable', async ({ page }) => {
   await page.setViewportSize({ width: 580, height: 720 })
   await page.addInitScript(() => localStorage.setItem('sandclave-studio:language', 'zh-Hans'))

@@ -39,6 +39,8 @@
   "docs.page.architecture": "Architecture",
   "docs.page.multiRegion": "Multi-region",
   "docs.page.loops": "Write a loop",
+  "docs.page.standardLoops": "Standard loops",
+  "docs.page.composableHelpers": "Composable helpers",
   "docs.page.standardTools": "Standard tools",
   "docs.assetStandardTools": "Standard tool types",
   "docs.assetStandardLoops": "Standard loop types",

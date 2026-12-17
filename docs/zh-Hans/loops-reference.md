@@ -682,6 +682,8 @@ function loop() {
 
 ## 标准循环包（`sandclave:loops/v1`）
 
+完整入口文件见[标准循环](standard-loops.md)。串联操作、处理失败和控制回复发送的示例见[可组合辅助函数](composable-helpers.md)。
+
 ### 内置行为与单次操作
 
 每个入口只运行一个收件循环。请在同步处理函数中调用单次操作。

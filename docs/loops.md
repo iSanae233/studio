@@ -4,7 +4,9 @@
 
 A loop decides what to do with each message. The runtime checks permissions, handles I/O and delivers replies. Start with the [local echo agent](quick-start.md) and open its loop in **Projects → Editor**.
 
-For a specific task, jump to [worked patterns](#7-patterns), [error handling](#8-resilience) or [standard loops](#14-composing-loops-with-sandclaveloopsv1). For signatures and examples, use the [operation index](ops-reference.md) or [TypeScript declarations](ts/af.d.ts).
+To start from a complete example, choose an entry point in [Standard loops](standard-loops.md). Use [Composable helpers](composable-helpers.md) to add steps like planning, revision or delegation.
+
+This guide covers [worked patterns](#7-patterns), [error handling](#8-resilience) and [who sends the reply](#14-composing-loops-with-sandclaveloopsv1). For signatures and examples, see the [operation index](ops-reference.md) or [TypeScript declarations](ts/af.d.ts).
 
 ## 1. The smallest loop
 

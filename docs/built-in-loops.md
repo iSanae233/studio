@@ -2,6 +2,8 @@
 
 A loop tells your assistant what to do when a message arrives. Start with the built-in chat loop. It waits for a message, asks the model for a reply, sends it and waits again.
 
+For TypeScript, use [Standard loops](standard-loops.md) to choose what receives messages and [Composable helpers](composable-helpers.md) to combine steps inside a handler.
+
 ## Try it without writing code
 
 1. In **Overview**, choose **Start a draft**. Studio opens a Text assistant. You can leave the name and model alone for this test.

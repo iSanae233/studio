@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useI18n } from '@/i18n'
+import { standardLoopsDescriptor } from '@/script/standardLoops.generated'
 import { assetFor, docHeadings, docPages, readAsset, readDoc, searchDocs, slugFor } from './library'
 
 describe('bundled documentation navigation', () => {
@@ -14,9 +16,10 @@ describe('bundled documentation navigation', () => {
       ['ShellJobOpts', 'types-reference', 'shelljobopts'],
       ['files.read', 'ops-reference', 'filesread'],
       ['files_read', 'standard-tools', 'filesread'],
-      ['loops.chat', 'built-in-loops', 'loopschat'],
-      ['loops.onText', 'built-in-loops', 'loopsontext'],
-      ['loops.turn', 'built-in-loops', 'loopsturn'],
+      ['loops.chat', 'standard-loops', 'loopschat'],
+      ['loops.onText', 'standard-loops', 'loopsontext'],
+      ['loops.turn', 'composable-helpers', 'loopsturn'],
+      ['loops.workflow()', 'composable-helpers', 'loopsworkflow'],
       ['Quick start', 'quick-start', ''],
     ]) {
       expect(searchDocs(query, 1)).toMatchObject([{ page: { slug }, anchor }])
@@ -42,6 +45,35 @@ describe('bundled documentation navigation', () => {
         }
       }
       expect([...new Set(broken)]).toEqual([])
+    })
+  }
+})
+
+describe('Agent development loop guides', () => {
+  afterEach(() => useI18n.getState().setLang('en'))
+
+  it('lists the two guides together in Agent development', () => {
+    const slugs = docPages().filter(p => p.sectionKey === 'docs.sectionBuild').map(p => p.slug)
+    const start = slugs.indexOf('standard-loops')
+    expect(slugs.slice(start, start + 2)).toEqual(['standard-loops', 'composable-helpers'])
+  })
+
+  for (const lang of ['en', 'zh-Hans'] as const) {
+    it(`documents, demonstrates and indexes each Runtime method in ${lang}`, () => {
+      useI18n.getState().setLang(lang)
+      // The Workflow preset uses onText to receive messages and workflow for a single input.
+      const inbox = new Set<string>(standardLoopsDescriptor.behaviors.map(b => b.id).filter(id => id !== 'workflow'))
+      for (const slug of ['standard-loops', 'composable-helpers']) {
+        const source = readDoc(slug)!
+        const sections = docHeadings(source).filter(h => h.level === 3 && h.text.startsWith('loops.'))
+        const methods = standardLoopsDescriptor.methods.filter(name => inbox.has(name) === (slug === 'standard-loops'))
+        expect(sections.map(h => h.text).sort()).toEqual(methods.map(name => 'loops.' + name).sort())
+        const examples = Array.from(source.matchAll(/^```ts\n([\s\S]*?)^```/gm), match => match[1]).join('\n')
+        for (const { text, id } of sections) {
+          expect(examples).toContain(text + '(')
+          expect(searchDocs(text, 1)).toMatchObject([{ page: { slug }, anchor: id }])
+        }
+      }
     })
   }
 })

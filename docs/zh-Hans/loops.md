@@ -4,7 +4,9 @@
 
 循环决定如何处理每条消息，运行时负责校验权限、执行 I/O 和投递回复。先运行[本地回显智能体](quick-start.md)，再从**项目工作台 → 编辑器**打开它的循环。
 
-有具体任务时，可以直接查看[实用模式](#7-patterns)、[错误处理](#8-resilience)或[标准循环](#14-composing-loops-with-sandclaveloopsv1)。要查找签名和示例，请看[操作索引](ops-reference.md)或 [TypeScript 声明](../ts/af.d.ts)。
+想从完整示例开始，可以先在[标准循环](standard-loops.md)中选择入口，再用[可组合辅助函数](composable-helpers.md)添加规划、修改或委派等步骤。
+
+本指南涵盖[实用模式](#7-patterns)、[错误处理](#8-resilience)和[由谁发送回复](#14-composing-loops-with-sandclaveloopsv1)。要查找签名和示例，请看[操作索引](ops-reference.md)或 [TypeScript 声明](../ts/af.d.ts)。
 
 ## 1. 最小的循环
 

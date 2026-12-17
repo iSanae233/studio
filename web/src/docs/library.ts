@@ -84,6 +84,8 @@ const groups = [
   ] },
   { key: 'docs.sectionBuild', pages: [
     { slug: 'loops', title: 'Write a loop', titleKey: 'docs.page.loops' },
+    { slug: 'standard-loops', title: 'Standard loops', titleKey: 'docs.page.standardLoops' },
+    { slug: 'composable-helpers', title: 'Composable helpers', titleKey: 'docs.page.composableHelpers' },
     { slug: 'standard-tools', title: 'Standard tools', titleKey: 'docs.page.standardTools' },
     { slug: 'memory', title: 'Memory', titleKey: 'docs.page.memory' },
     { slug: 'shell-jobs', title: 'Shell jobs and files', titleKey: 'docs.page.shellJobs' },
@@ -220,14 +222,16 @@ export function sectionForMatch(source: string, query: string, ids?: string[]): 
 export function searchDocs(query: string, limit = 20): DocResult[] {
   if (!query.trim() || limit <= 0) return []
   const out: (DocResult & { score: number })[] = []
+  // A method copied from the editor can include the empty argument list.
+  const term = query.trim().replace(/^(loops\.\w+)\(\)$/i, '$1')
   for (const page of available) {
-    const hit = matchGuide(readDoc(page.slug) ?? '', query, docHeadingIDs(page.slug), docTitle(page))
+    const hit = matchGuide(readDoc(page.slug) ?? '', term, docHeadingIDs(page.slug), docTitle(page))
     if (!hit) continue
-    // files.read names both an operation and a registration. The dotted
-    // spelling favors the host API, the model spelling favors the tool.
-    const tie = page.slug === 'ops-reference' && hit.score === 7 ? 0.5
-      : page.slug === 'standard-tools' && hit.score === 6 ? 0.5 : 0
-    out.push({ page, ...hit, score: hit.score + tie })
+    // Prefer the dedicated reference over tutorials with the same heading.
+    // For files_read, prefer the model-facing registration over files.read.
+    const definition = hit.score === 7 && ['ops-reference', 'standard-loops', 'composable-helpers'].includes(page.slug)
+    const registration = hit.score === 6 && page.slug === 'standard-tools'
+    out.push({ page, ...hit, score: hit.score + (definition || registration ? 0.5 : 0) })
   }
   return out.sort((a, b) => b.score - a.score || a.page.order - b.page.order).slice(0, limit)
 }

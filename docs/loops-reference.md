@@ -686,6 +686,8 @@ function loop() {
 
 Import `{ loops }` using ES named import syntax (`import { loops } from "sandclave:loops/v1"`). See [ts/standard_loops.d.ts](ts/standard_loops.d.ts) for the exact TypeScript contract.
 
+For complete entry files, see [Standard loops](standard-loops.md). For examples of chaining operations, handling failures and controlling delivery, see [Composable helpers](composable-helpers.md).
+
 ### Built-in behaviors and single-message helpers
 
 Call only one inbox owner in `loop()`. Use a single-message helper inside a handler. All calls use the synchronous Prelude API. Callbacks must return synchronously.

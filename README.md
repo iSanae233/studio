@@ -97,6 +97,7 @@ When Studio proposes a new source location, review both paths before saving. If 
 | Task | Where to go |
 | --- | --- |
 | Split a loop into files or add history, routing and timers | **Projects → Files** and **Compose** · [Built-in loops](docs/built-in-loops.md) · [TypeScript guide](docs/loops.md) |
+| Choose a TypeScript loop or combine helpers in a handler | **Documentation → Agent development** · [Standard loops](docs/standard-loops.md) · [Composable helpers](docs/composable-helpers.md) |
 | Add a tool and review the capabilities it needs | **Loop → Standard tools** · [Tools and presets](docs/standard-tools.md) |
 | Follow a live message through model and tool calls | **Playground → Trace** · [Read a trace](docs/testing.md#read-a-trace) |
 | Turn a conversation into a repeatable check | **Replay & Eval** and **Compare** · [Scenarios and assertions](docs/testing.md) |

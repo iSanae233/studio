@@ -39,6 +39,8 @@
   "docs.page.architecture": "架构",
   "docs.page.multiRegion": "多区域部署",
   "docs.page.loops": "编写循环",
+  "docs.page.standardLoops": "标准循环",
+  "docs.page.composableHelpers": "可组合辅助函数",
   "docs.page.standardTools": "标准工具",
   "docs.assetStandardTools": "标准工具类型",
   "docs.assetStandardLoops": "标准循环类型",
