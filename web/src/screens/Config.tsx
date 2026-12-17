@@ -4,7 +4,7 @@
 // media, net, usage, audit, runtime.*) is edited here, through the runtime's
 // boot-equivalent validation and its atomic, backed-up save.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Check, Eye, Pencil, RotateCcw, RotateCw, Save, Undo2 } from 'lucide-react'
 import { EditorView } from '@codemirror/view'
 import { ApiError, errorMessage } from '@/api/client'
@@ -17,6 +17,7 @@ import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
 import { MOD } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
+import { stageIdentity, type IdentityMode } from './config/identity'
 import { EditorFrame, baseName, errorLine, renderView, stamp, type ViewFormat } from './config/parts'
 
 /** The file as it was last read from (or written to) disk. */
@@ -57,6 +58,8 @@ const FRAGMENT_SCREENS = [
 export default function Config() {
   const client = useClient()
   const navigate = useNavigate()
+  const location = useLocation()
+  const proposed = useRef<IdentityMode | undefined>(location.state?.identityMode)
   const configDir = useSession((s) => s.runtime?.config_path ?? '')
   const runtimeState = useSession((s) => s.runtime)
   const restartingRuntime = useSession((s) => s.restartingRuntime)
@@ -89,7 +92,20 @@ export default function Config() {
     const raw = (data.raw ?? '').replace(/\r\n?/g, '\n')
     setDoc({ path: data.path, file: data.file, mtime: data.mtime, original: raw, view: data.view })
     setText(raw)
-  }, [data])
+    if (proposed.current) {
+      const mode = proposed.current
+      proposed.current = undefined
+      navigate('/configuration/yaml', { replace: true, state: null })
+      try {
+        if (data.mode === 'configdir' && data.file !== 'system.yaml') throw new Error('missing system.yaml')
+        const next = stageIdentity(raw, mode)
+        setText(next)
+        setNotice({ tone: 'neutral', key: next === raw ? 'identity.unchanged' : 'identity.staged', params: { mode: t('identity.' + mode) } })
+      } catch {
+        setNotice({ tone: 'warning', key: 'identity.manual' })
+      }
+    }
+  }, [data, navigate])
 
   const dirty = doc !== null && text.replace(/\r\n?/g, '\n') !== doc.original.replace(/\r\n?/g, '\n')
   useUnsavedGuard(dirty)

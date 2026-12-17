@@ -5,6 +5,7 @@ import { ExternalLink, FileCode2 } from 'lucide-react'
 import { Banner, Button, Checkbox, Chip, Field, Input, MultiSelect, Panel, Section, Select, Textarea, csvToList, listToCsv, type Option } from '@/components/ui'
 import type { AgentRow, Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
+import { AgentMemory } from './AgentMemory'
 import { CapabilitiesPicker } from './CapabilitiesPicker'
 import {
   AGENT_NAME_RE,
@@ -234,18 +235,6 @@ export function ConfigTab({
           <Field
             label={
               <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                <span>{t('builder.memoryProfile')}</span>
-                {onNavigate && <ManageLink onClick={() => goTo('/configuration/memory')} />}
-              </span>
-            }
-            error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
-            hint={t('builder.memoryHint')}
-          >
-            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
-          </Field>
-          <Field
-            label={
-              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                 <span>{t('builder.safetyProfile')}</span>
                 {onNavigate && <ManageLink onClick={() => goTo('/configuration/safety')} />}
               </span>
@@ -306,6 +295,24 @@ export function ConfigTab({
               </Field>
             </>
           )}
+        </div>
+      </Section>
+
+      <Section title={t('identity.memory')}>
+        <div className="flex flex-col gap-3">
+          <Field
+            label={
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <span>{t('builder.memoryProfile')}</span>
+                {onNavigate && <ManageLink onClick={() => goTo('/configuration/memory')} />}
+              </span>
+            }
+            error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
+            hint={t('builder.memoryHint')}
+          >
+            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
+          </Field>
+          <AgentMemory key={form.memory} form={form} onNavigate={onNavigate} />
         </div>
       </Section>
 

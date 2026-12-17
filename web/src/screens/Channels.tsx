@@ -10,6 +10,7 @@ import { AsyncView, Banner, Button, Chip, CopyButton, EmptyState, IconButton, Pa
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import { openFolder, useDesktopShell } from '@/lib/desktop'
 import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
+import { isPathVisible } from '@/nav'
 import { useClient, useSession } from '@/state/session'
 import { confirm, info, toast } from '@/state/ui'
 import { t } from '@/i18n'
@@ -641,6 +642,8 @@ export default function Channels() {
               </StatusChip>
             </>
           )}
+          {isPathVisible('/configuration/identity', runtimeState) &&
+            <Button onClick={() => navigate('/configuration/identity')}>{t('nav.identity')}</Button>}
           <IconButton icon={RotateCw} label={t('common.refresh')} onClick={refresh} loading={refreshing} />
           {/* While the list is empty the empty state carries this action. */}
           {channels.length > 0 && (

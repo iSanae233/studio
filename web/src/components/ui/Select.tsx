@@ -39,6 +39,7 @@ export interface ComboInputProps extends InputHTMLAttributes<HTMLInputElement> {
   mono?: boolean
   invalid?: boolean
   options: ReadonlyArray<ComboOption>
+  labelFirst?: boolean
 }
 
 export interface DropdownPosition {
@@ -423,6 +424,7 @@ export function Select({
 /** A text input that suggests from a list but accepts anything (ids, uuids). */
 export function ComboInput({
   options,
+  labelFirst,
   mono,
   invalid,
   className,
@@ -648,9 +650,9 @@ export function ComboInput({
                 >
                   <Check className={cx('size-3.5 shrink-0 text-accent', selected ? 'opacity-100' : 'opacity-0')} />
                   <span className="min-w-0 flex-1 truncate">
-                    <span className={cx(mono && 'font-mono text-xs')}>{opt.value}</span>
+                    <span className={cx(mono && 'font-mono text-xs')}>{labelFirst && opt.label ? opt.label : opt.value}</span>
                     {opt.label && opt.label !== opt.value && (
-                      <span className="ml-2 text-xs text-muted">{opt.label}</span>
+                      <span className="ml-2 text-xs text-muted">{labelFirst ? opt.value : opt.label}</span>
                     )}
                   </span>
                 </button>

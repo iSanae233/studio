@@ -1,7 +1,8 @@
 // What both halves of the Tenancy screen (groups, memory pools) work from.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Keyboard, Users } from 'lucide-react'
 import type { Group, Pool } from '@/api/types'
-import { Button, CopyButton, Modal, Banner } from '@/components/ui'
+import { Button, CopyButton, IconButton, Input, Select, Modal, Banner } from '@/components/ui'
 import { t } from '@/i18n'
 import type { Notice } from '../users/helpers'
 
@@ -9,14 +10,41 @@ import type { Notice } from '../users/helpers'
 export interface Directory {
   groups: Group[]
   pools: Pool[]
-  /** Known profile ids, offered as suggestions; any uuid can still be typed. */
-  userIDs: string[]
   /** Known profile ids with display names alongside UUIDs for datalist pickers. */
   userOptions: Array<{ value: string; label: string }>
   /** Configured (non-spawn) agent names. */
   agents: string[]
   /** A tenant uuid with its display name when one is known. */
   who: (id: string | undefined) => string
+}
+
+/** Keep the stable ID as the value, even if people have identical names.
+ * Direct entry is still available without an identity directory. */
+export function UserPicker({ dir, value, onChange, label, disabled, everyone }: {
+  dir: Directory
+  value: string
+  onChange: (id: string) => void
+  label: string
+  disabled?: boolean
+  everyone?: string
+}) {
+  const [manual, setManual] = useState(false)
+  const options = everyone ? [{ value: '*', label: everyone }, ...dir.userOptions] : dir.userOptions
+  const typing = manual || !options.length
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <div className="min-w-0 flex-1">
+        {typing ? (
+          <Input aria-label={label} placeholder={t('identity.enterID')} value={value} disabled={disabled}
+            onChange={e => onChange(e.target.value.replaceAll('*', ''))} />
+        ) : (
+          <Select aria-label={label} placeholder={everyone ? t('tenancy.pools.audience') : label} options={options} value={value} onChange={onChange} disabled={disabled} />
+        )}
+      </div>
+      {options.length > 0 && <IconButton icon={typing ? Users : Keyboard} disabled={disabled}
+        label={t(typing ? 'identity.pick' : 'identity.enterID')} onClick={() => { onChange(''); setManual(!typing) }} />}
+    </div>
+  )
 }
 
 export interface PaneProps {

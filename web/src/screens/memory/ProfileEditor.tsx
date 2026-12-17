@@ -6,6 +6,8 @@ import type { Client } from '@/api/client'
 import type { MemoryList, MemoryProfile } from '@/api/types'
 import { Button, Checkbox, ComboInput, Field, IconButton, Input, Modal, Select } from '@/components/ui'
 import { t } from '@/i18n'
+import { useAsync } from '@/lib/hooks'
+import { isPathVisible } from '@/nav'
 import { useSession } from '@/state/session'
 import { EditorFooter, EditorNotice, useEditorActions } from '../safety/parts'
 import { STORE_SCOPES, buildProfileDraft, profileForm, storeRow, type ProfileForm, type StoreRow } from './helpers'
@@ -28,6 +30,8 @@ export function ProfileEditor({
 }) {
   const creating = existing === null
   const isVirtualCell = useSession((s) => s.runtime?.cell?.mode === 'virtual')
+  const sharing = useSession(s => isPathVisible('/shared-memory', s.runtime))
+  const pools = useAsync(signal => client.pools(signal), [client], { enabled: sharing })
   const backends = (list.backends ?? []).map((b) => b.name)
   const [form, setForm] = useState<ProfileForm>(() => profileForm(existing, backends))
   const set = <K extends keyof ProfileForm>(key: K, value: ProfileForm[K]) => setForm((f) => ({ ...f, [key]: value }))
@@ -119,8 +123,8 @@ export function ProfileEditor({
                   />
                   {!isVirtualCell && (
                     <>
-                      <Input
-                        mono
+                      <ComboInput
+                        options={sharing ? (pools.data ?? []).map(p => p.name) : []}
                         className="w-[150px]"
                         value={s.pool}
                         onChange={(e) => setStore(i, { pool: e.target.value })}

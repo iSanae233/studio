@@ -839,6 +839,14 @@ export interface State {
   sessions_active: number
   sessions_idle: number
   credentials_enabled: boolean
+  /** Running host services. Older runtimes and virtual cells omit this. */
+  administration?: {
+    identity: boolean
+    users_api: boolean
+    registration: 'open' | 'invite'
+    tenancy: boolean
+    bundles: boolean
+  }
   storage?: StateStorage
   cell?: StateCell
 }

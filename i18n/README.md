@@ -103,7 +103,9 @@ Use these terms on every screen.
 | log | 日志 |
 | config (the runtime's) | 配置 |
 | configuration (Studio hub) | 配置中心 |
-| access & tenancy (Studio hub) | 访问与租户 |
+| Administration | 管理 |
+| User identities | 用户身份 |
+| Shared memory | 共享记忆 |
 | settings (Studio's) | 设置 |
 | documentation | 文档 |
 | file | 文件 |

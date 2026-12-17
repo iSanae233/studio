@@ -140,7 +140,7 @@
   "memory.store.scopeTitle": "Rows are kept per user by default; whole agent shares one set across users",
   "memory.store.poolPlaceholder": "shared pool",
   "memory.store.poolAria": "Pool",
-  "memory.store.poolTitle": "A named shared pool from Tenancy; replaces the scope",
+  "memory.store.poolTitle": "Choose a named pool from Shared memory to replace the scope.",
   "memory.store.localityOk": "instance-local is fine",
   "memory.store.add": "Add store",
   "memory.choice.builtin": "conversational (built-in)",

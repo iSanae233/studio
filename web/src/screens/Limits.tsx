@@ -58,7 +58,7 @@ export default function Limits() {
   const catalog = useCatalog()
   const isVirtualCell = runtime?.cell?.mode === 'virtual'
   const canViewYaml = isPathVisible('/configuration/yaml', runtime)
-  const canViewUsers = isPathVisible('/access/users', runtime)
+  const canViewUsers = isPathVisible('/users', runtime)
   const [updatingUser, setUpdatingUser] = useState('')
 
   const { data, refreshing, reload } = useAsync<LimitsData>(
@@ -210,7 +210,7 @@ export default function Limits() {
       render: (u) => (
         <button
           type="button"
-          onClick={() => navigate('/access/users/' + encodeURIComponent(u.user_id))}
+          onClick={() => navigate('/users/' + encodeURIComponent(u.user_id))}
           className="flex w-full min-w-0 max-w-full flex-col text-left hover:text-accent"
         >
           <span className="truncate font-medium text-text" title={u.display_name || u.email || u.user_id}>{u.display_name || u.email || u.user_id}</span>
@@ -259,7 +259,7 @@ export default function Limits() {
           <IconButton
             icon={ArrowRight}
             label={t('limits.openUser')}
-            onClick={() => navigate('/access/users/' + encodeURIComponent(u.user_id))}
+            onClick={() => navigate('/users/' + encodeURIComponent(u.user_id))}
           />
         </div>
       ),

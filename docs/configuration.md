@@ -302,7 +302,7 @@ The runtime itself ships no embedded browser UI or terminal dashboard — it exp
 
 | Route | Does |
 | --- | --- |
-| `GET /admin/api/state` | Instance identity, uptime, config epoch, live sessions, agents and channels. |
+| `GET /admin/api/state` | Instance identity, uptime, config epoch, live sessions, agents and channels. Host responses also report `identity`, `users_api`, `registration`, `tenancy` and `bundles` under `administration`. Virtual cells omit these fields. |
 | `GET /admin/api/config` | The raw config text, a masked structured view, and the file's mtime. |
 | `POST /admin/api/config/validate` | Boot-equivalent validation of posted text (strict fields, env expansion, cross-references). |
 | `POST /admin/api/config/save` | Validate, back up to `.bak`, atomically replace. Refuses with 409 if the file changed under you. |
@@ -340,7 +340,8 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 - **Playground** — three-pane workspace with session list on the left, the main **Trace / Flow CFG / Replay & Eval / Compare** inspection pane in the center (rendering `loops.chat` / `loops.onText` / `loops.turn` flow nodes and marking 0-assertion runs `Unasserted`), and the **Chat** prompt on the right. Each thread is its own session (`<agent>|studio:<thread>`), with optional *act as user* UUID scoping.
 - **Channels** — manage `webhook`, `telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`, `onebot11`, `onebot12`, `email`, `github`, and `openai` channels; secrets stay write-only. Polling, WebSocket, Gateway, Socket, and Email channels hot-reload on save; HTTP webhook routes bind at the next restart.
 - **Configuration** — unified hub covering **Models** (`sandclave` Router, `anthropic`, `openai`, `openai-responses`, `gemini`, `rerank`, `openai-decisions`, `gemini-decisions`, `systemone`), **Memory** (`memory.backends` and `profiles.memory`), **Safety** (`profiles.safety`, `safety.classifiers`, and `safety.script_filters`), **Credentials** (engine-wide and per-user), **Limits & Presets**, **Plugins** (TypeScript plugin packages & overrides at `/admin/api/studio/plugins*`), and **Raw YAML** (`/admin/api/config*`).
-- **Access & Tenancy** — unified hub for **Users** (quotas, invites, linked handles, per-user model/instructions, privacy export/purge at `/admin/api/users/*`), **Groups** (`/admin/api/groups`), and **Memory Pools** (`/admin/api/pools`).
+- **Configuration → User identities** lets you choose how people obtain profiles. Choose **Review YAML changes**, check and save the draft, then restart the runtime. **Profiles only** keeps the public user API off.
+- Under **Administration**, **Users** manages linked accounts, quotas and migration for people using your agents. **Invite** appears for invite-only API registration. **Groups** manages membership and ownership. **Shared memory** controls which agents can read and write pools for each user. Studio operator credentials are configured separately.
 - **Event Center** — inbound and outbound channel events (`received`, `answered`, `ignored` via `session.skip()`, `dropped`, `failed`) with per-turn op drill-down (`/admin/api/studio/events`).
 - **Usage** — daily token, sandbox CPU / memory-time / bandwidth, storage ceiling vs usage, and micro-USD cost ledger grouped by tenant, agent, model, or `slice` (`/admin/api/usage`).
 - **Workers** — monitor remote worker nodes (`sandclave worker`), capability labels, active jobs, and mint/revoke worker bearer tokens (`/admin/api/workers*`).

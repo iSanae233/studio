@@ -14,7 +14,7 @@ import { useClient } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { byText, parseWhole, useAlive } from '../users/helpers'
 import { PaneNote, RailRow } from '../users/rail'
-import { FormModal, Ident, type Directory, type PaneProps } from './shared'
+import { FormModal, Ident, UserPicker, type Directory, type PaneProps } from './shared'
 
 const MODES = [
   { value: 'rw', labelKey: 'tenancy.pools.modeOptRW' },
@@ -134,13 +134,14 @@ function PoolDetail({
   const [busy, setBusy] = useState('')
   const [agent, setAgent] = useState('')
   const [tenant, setTenant] = useState('')
-  const [mode, setMode] = useState('rw')
+  const [mode, setMode] = useState('r')
 
   const grants = useMemo(() => [...(data ?? [])].sort((a, b) => byText(a.agent, b.agent) || byText(a.tenant ?? '', b.tenant ?? '')), [data])
 
   const { who } = dir
   const ownerGroup = p.owner?.group ?? ''
   const ownerTenant = p.owner?.tenant ?? ''
+  const everyone = t(ownerGroup ? 'tenancy.pools.everyMember' : 'identity.ownerOnly')
   let owner = who(ownerTenant)
   if (ownerGroup !== '') {
     const g = dir.groups.find((x) => x.uuid === ownerGroup)
@@ -171,12 +172,13 @@ function PoolDetail({
       notify({ text: t('tenancy.pools.chooseAgent'), tone: 'warning' })
       return
     }
-    // An empty tenant is the member wildcard.
-    void run('grant', () => client.setGrant(p.uuid, ag, tenant.trim(), mode), t('tenancy.pools.grantSaved'), 'success').then((ok) => {
+    // Only an explicit audience selection can create a wildcard permission.
+    if (!tenant.trim()) return
+    void run('grant', () => client.setGrant(p.uuid, ag, tenant === '*' ? '' : tenant.trim(), mode), t('tenancy.pools.grantSaved'), 'success').then((ok) => {
       if (ok && alive.current) {
         setAgent('')
         setTenant('')
-        setMode('rw')
+        setMode('r')
       }
     })
   }
@@ -215,7 +217,7 @@ function PoolDetail({
           <span className="truncate text-md font-semibold">{p.name}</span>
           <Chip tone="accent">{ownerGroup !== '' ? t('tenancy.pools.kindGroup') : t('tenancy.pools.kindTenant')}</Chip>
           <span className="flex-1" />
-          <CopyButton text={'pool: ' + p.name} what={t('tenancy.pools.whatBinding')} size="md" />
+          <CopyButton text={'pool: ' + JSON.stringify(p.name)} what={t('tenancy.pools.whatBinding')} size="md" />
           <Button variant="danger" size="sm" icon={Trash2} loading={busy === 'delete'} disabled={busy !== ''} onClick={() => void deletePool()}>
             {t('common.delete')}
           </Button>
@@ -229,7 +231,7 @@ function PoolDetail({
         <p className="break-words text-xs leading-snug text-faint">
           {tr(
             'tenancy.pools.bindStore',
-            { binding: `stores: { shared: { backend: <name>, table: <table>, pool: ${p.name} } }` },
+            { binding: p.name },
             { code: (c) => <code className="font-mono text-muted">{c}</code> },
           )}
         </p>
@@ -258,7 +260,7 @@ function PoolDetail({
               {
                 key: 'tenant',
                 title: t('tenancy.colTenant'),
-                render: (g) => (everyMember(g.tenant) ? <span className="text-muted">{t('tenancy.pools.everyMember')}</span> : <Ident label={who(g.tenant)} id={g.tenant} what={t('tenancy.whatTenantUuid')} />),
+                render: (g) => (everyMember(g.tenant) ? <span className="text-muted">{everyone}</span> : <Ident label={who(g.tenant)} id={g.tenant} what={t('tenancy.whatTenantUuid')} />),
               },
               { key: 'mode', title: t('tenancy.pools.colMode'), width: 104, render: (g) => (g.mode === 'r' ? <Chip>{t('tenancy.pools.modeR')}</Chip> : <Chip tone="success">{t('tenancy.pools.modeRW')}</Chip>) },
               {
@@ -289,16 +291,10 @@ function PoolDetail({
           }}
         >
           <ComboInput aria-label={t('tenancy.pools.agentAria')} options={dir.agents} placeholder={t('tenancy.pools.agentPlaceholder')} value={agent} onChange={(e) => setAgent(e.target.value)} />
-          <ComboInput
-            mono
-            aria-label={t('tenancy.pools.tenantAria')}
-            options={dir.userOptions}
-            placeholder={t('tenancy.pools.tenantPlaceholder')}
-            value={tenant}
-            onChange={(e) => setTenant(e.target.value)}
-          />
+          <UserPicker dir={dir} label={t('tenancy.pools.tenantAria')} everyone={everyone}
+            value={tenant} onChange={setTenant} disabled={busy !== ''} />
           <Select aria-label={t('tenancy.pools.modeAria')} value={mode} onChange={setMode} options={MODES.map((m) => ({ value: m.value, label: t(m.labelKey) }))} />
-          <Button type="submit" icon={Check} loading={busy === 'grant'} disabled={busy !== ''}>
+          <Button type="submit" icon={Check} loading={busy === 'grant'} disabled={busy !== '' || !tenant.trim() || !agent.trim()}>
             {t('tenancy.pools.grant')}
           </Button>
         </form>
@@ -312,8 +308,8 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
   const alive = useAlive()
   const [name, setName] = useState('')
   const [retention, setRetention] = useState('90')
-  const [creator, setCreator] = useState(() => dir.userIDs[0] ?? '')
-  const [kind, setKind] = useState<'tenant' | 'group'>('group')
+  const [creator, setCreator] = useState('')
+  const [kind, setKind] = useState<'tenant' | 'group'>(() => dir.groups.some(g => !g.disbanded_at) ? 'group' : 'tenant')
   const [ownerGroup, setOwnerGroup] = useState('')
   const [ownerTenant, setOwnerTenant] = useState('')
   const [busy, setBusy] = useState(false)
@@ -380,7 +376,7 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
         </Field>
       </div>
       <Field label={t('tenancy.creator')}>
-        <ComboInput mono options={dir.userOptions} placeholder={t('tenancy.pools.creatorPlaceholder')} value={creator} onChange={(e) => setCreator(e.target.value)} disabled={busy} />
+        <UserPicker dir={dir} label={t('tenancy.pools.creatorPlaceholder')} value={creator} onChange={setCreator} disabled={busy} />
       </Field>
       <Field label={t('tenancy.pools.owner')}>
         <Segmented
@@ -402,15 +398,7 @@ function NewPoolDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: (
             disabled={busy}
           />
         ) : (
-          <ComboInput
-            mono
-            aria-label={t('tenancy.pools.ownerTenantAria')}
-            options={dir.userOptions}
-            placeholder={t('tenancy.pools.ownerTenantPlaceholder')}
-            value={ownerTenant}
-            onChange={(e) => setOwnerTenant(e.target.value)}
-            disabled={busy}
-          />
+          <UserPicker dir={dir} label={t('tenancy.pools.ownerTenantAria')} value={ownerTenant} onChange={setOwnerTenant} disabled={busy} />
         )}
       </Field>
       <p className="text-xs leading-snug text-faint">{t('tenancy.pools.namesNote')}</p>

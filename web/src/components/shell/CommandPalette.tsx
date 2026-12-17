@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { Bot, FlaskConical, Keyboard, Lock, Moon, PanelLeft, Plus, RotateCcw, RotateCw, Search, Send, X, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react'
 import { Kbd, cx } from '@/components/ui'
 import { canRestartRuntime, requestRuntimeRestart } from '@/lib/restartRuntime'
-import { ACCESS_TABS, ALT, CONFIG_TABS, MOD, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
+import { canInvite, ALT, CONFIG_TABS, MOD, digitShortcut, visibleHubTabs, visibleNav } from '@/nav'
 import { useAppearance } from '@/state/appearance'
 import { useSession } from '@/state/session'
 import { confirmDiscardIfDirty, useUI } from '@/state/ui'
@@ -74,7 +74,7 @@ export function CommandPalette() {
       icon: it.icon,
       run: () => navigate(it.path),
     }))
-    for (const tab of [...visibleHubTabs(CONFIG_TABS, runtime), ...visibleHubTabs(ACCESS_TABS, runtime)]) {
+    for (const tab of visibleHubTabs(CONFIG_TABS, runtime)) {
       out.push({
         title: t('shell.palette.goTo', { screen: t(tab.labelKey) }),
         hint: t(tab.hintKey),
@@ -87,7 +87,6 @@ export function CommandPalette() {
       out.push({ title: t('shell.palette.chatWith', { name }), hint: t('shell.palette.chatWithHint', { name }), icon: FlaskConical, run: () => navigate('/playground?agent=' + encodeURIComponent(name)) })
     }
     const cloudManaged = useUI.getState().embedded || Boolean(useUI.getState().cloudSession)
-    const hideInvite = runtime?.cell?.hidden_screens?.includes('users') ?? false
     out.push(
       { title: t('shell.newAgent'), hint: t('shell.palette.newAgentHint'), shortcut: `${ALT}+N`, icon: Plus, run: () => useUI.getState().setNewAgent(true) },
       { title: t('shell.palette.refresh'), hint: t('shell.palette.refreshHint'), shortcut: `${ALT}+R`, icon: RotateCw, run: () => useUI.getState().actions.refresh?.() },
@@ -107,7 +106,7 @@ export function CommandPalette() {
             },
           ]
         : []),
-      ...(hideInvite ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/access/users?invite=1') }]),
+      ...(!canInvite(runtime) ? [] : [{ title: t('shell.palette.invite'), hint: t('shell.palette.inviteHint'), icon: Send, run: () => navigate('/users', { state: { issueInvite: true } }) }]),
       ...(cloudManaged
         ? []
         : [

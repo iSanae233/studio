@@ -136,6 +136,42 @@ async function exercise(browser, layout, web) {
     await page.goto(web + '/#/configuration/limits')
     await page.getByText(/Unlimited \(resolved\)/).first().waitFor()
     await page.getByText(/30m \(default\)/).first().waitFor()
+    if (!migrate) {
+      // Exercise the real file and directory editors on the disposable
+      // loopback instance. Saving must not change live registration policy.
+      const invite = layout === 'dir'
+      await page.goto(web + '/#/users')
+      await page.waitForURL(/configuration\/identity$/)
+      const previous = readFileSync(config, 'utf8')
+      await page.getByRole('radio', { name: invite ? /Invite only/ : /Profiles only/ }).check()
+      await button('Review YAML changes').click()
+      await page.getByText(/Draft · /).first().waitFor()
+      assert.equal(readFileSync(config, 'utf8'), previous)
+      await button('Save').click()
+      const [saved] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith('/admin/api/config/save')),
+        page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click(),
+      ])
+      assert.equal((await saved.json()).restart_required, true)
+      const administration = async () => {
+        const state = await fetch('http://' + api + '/admin/api/state', { headers: { Authorization: 'Bearer ' + token } })
+        return (await state.json()).administration
+      }
+      assert.equal((await administration()).identity, false)
+      await stop(runtime)
+      runtime = start()
+      await ready(runtime, 'http://' + api)
+      const active = await administration()
+      assert.equal(active.identity, true)
+      assert.equal(active.users_api, invite)
+      assert.equal(active.registration, invite ? 'invite' : 'open')
+      await page.reload()
+      await page.setViewportSize({ width: 1366, height: 768 })
+      await page.goto(web + '/#/users')
+      await button('Import user…').waitFor()
+      assert.equal(await button('Invite').count(), invite ? 1 : 0)
+      console.log(layout + ' identity review, save, restart and registration visibility passed')
+    }
     if (layout === 'dir') {
       await page.setViewportSize({ width: 1366, height: 768 })
       await page.goto(web + '/#/new-agent?template=standard-researcher-v1')

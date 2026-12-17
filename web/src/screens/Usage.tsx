@@ -1,5 +1,7 @@
 // Usage: the token ledger's rollup for one UTC day, folded by tenant, agent or
 // model. It is the figure quotas and agent budgets are enforced against.
+import { Link } from 'react-router-dom'
+import { isPathVisible } from '@/nav'
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, RotateCw } from 'lucide-react'
 import { AsyncView, Button, EmptyState, IconButton, Input, Meter, Page, Panel, Segmented, StatTile, Table, type Column } from '@/components/ui'
@@ -8,6 +10,7 @@ import { useAsync, useScreenActions, useStored } from '@/lib/hooks'
 import { downloadText, humanBytes, humanCPUMS, humanCount, humanMBMin, humanUSD, localDate, utcDay } from '@/lib/format'
 import { useClient, useSession } from '@/state/session'
 import { toast } from '@/state/ui'
+import { userTitle } from './users/helpers'
 import { COLUMN_TITLE_KEY, GROUP_LABEL_KEY, buildTable, extraTotals, sharePercent, toCSV, type GroupBy, type UsageLine } from './usage/aggregate'
 
 const GROUPS: GroupBy[] = ['tenant', 'agent', 'model', 'slice']
@@ -38,7 +41,12 @@ export default function Usage() {
   const [stored, setGroupBy] = useStored<GroupBy>('sandclave-studio:usage-group', 'tenant')
   const groupBy = GROUPS.includes(stored) ? stored : 'tenant'
   const { data, error, loading, reload } = useAsync((signal) => client.usage(day, signal), [client, day])
-  useScreenActions({ refresh: () => reload() })
+  const showPeople = (groupBy === 'tenant' || groupBy === 'slice') && isPathVisible('/users', runtime)
+  const people = useAsync(async signal => {
+    const directory = await client.users(signal)
+    return new Map((directory.users ?? []).map(user => [user.user_id, userTitle(user)]))
+  }, [client], { enabled: showPeople })
+  useScreenActions({ refresh: () => { reload(); if (showPeople) people.reload() } })
 
   // The answer on screen must be the picked day's: a previous day's rollup is
   // not shown while the next one loads.
@@ -84,7 +92,12 @@ export default function Usage() {
       width: slice ? [undefined, 130, 170][i] : undefined,
       // Agent names read as prose; tenant ids and model names are identifiers.
       mono: h !== 'agent',
-      render: (l) => <span title={l.labels[i]}>{l.labels[i] === '' ? '—' : l.labels[i]}</span>,
+      render: (l) => {
+        const id = l.labels[i]
+        const name = h === 'tenant' && showPeople && people.data?.get(id)
+        return name ? <Link className="font-sans text-accent hover:underline" title={id} to={'/users/' + encodeURIComponent(id)}>{name}</Link>
+          : <span title={id}>{id || '—'}</span>
+      },
     }))
     const num = (key: 'input' | 'output' | 'billable' | 'calls', width: number): Column<UsageLine> => ({
       key,
@@ -161,7 +174,7 @@ export default function Usage() {
       render: (l) => <span className={l.failed > 0 ? 'text-danger' : undefined}>{humanCount(l.failed)}</span>,
     })
     return cols
-  }, [table.headers, groupBy, total, hasCost, lang])
+  }, [table.headers, groupBy, total, hasCost, lang, people.data, showPeople])
 
   const download = () => {
     const name = `sandclave-usage-${day}-${groupBy === 'slice' ? 'slices' : 'by-' + groupBy}.csv`

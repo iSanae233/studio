@@ -7,7 +7,7 @@ import { billable, type Identity, type JournalEntry, type UsageEvent, type UserD
 import { Avatar, Button, Chip, Chips, CopyButton, IconButton, Meter, Panel, Section, StatTile, Table, type Tone } from '@/components/ui'
 import { hasMessage, t } from '@/i18n'
 import { downloadText, humanBytes, humanCount, orDash, relTime, shortID } from '@/lib/format'
-import { useClient } from '@/state/session'
+import { useClient, useSession } from '@/state/session'
 import { confirm, prompt, toast } from '@/state/ui'
 import { ExportBundleDialog, SettingsDialog } from './dialogs'
 import { parseWhole, useAlive, type Notice } from './helpers'
@@ -44,6 +44,7 @@ export function UserDetail({
   onNotice: (notice: Notice) => void
 }) {
   const client = useClient()
+  const bundles = useSession(s => s.runtime?.administration?.bundles !== false)
   const alive = useAlive()
   const [busy, setBusy] = useState('')
   const [editing, setEditing] = useState(false)
@@ -187,9 +188,9 @@ export function UserDetail({
           <Button icon={Download} loading={busy === 'export'} disabled={busy !== ''} onClick={exportProfile}>
             {t('users.export')}
           </Button>
-          <Button icon={Download} loading={busy === 'bundle'} disabled={busy !== ''} onClick={exportBundle}>
+          {bundles && <Button icon={Download} loading={busy === 'bundle'} disabled={busy !== ''} onClick={exportBundle}>
             {t('users.migrationBundle')}
-          </Button>
+          </Button>}
           <IconButton icon={Trash2} label={t('users.deleteProfile')} tone="danger" loading={busy === 'delete'} disabled={busy !== ''} onClick={remove} />
         </div>
       </Panel>

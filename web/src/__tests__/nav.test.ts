@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { State } from '@/api/types'
 import {
-  ACCESS_TABS,
+  canInvite,
   CONFIG_TABS,
   NAV,
   canonicalPath,
@@ -42,6 +42,23 @@ describe('visibleNav', () => {
     expect(visibleNav(baseState())).toEqual(NAV)
   })
 
+  it('keeps sharing independent and only offers invites when redeemable', () => {
+    const admin = { identity: false, users_api: false, registration: 'invite' as const, tenancy: true, bundles: false }
+    const state = baseState({ administration: admin })
+    const destinations = () => visibleNav(state).filter(it => it.section === 'Administration').map(it => it.id)
+    expect(destinations()).toEqual(['groups', 'shared-memory'])
+    expect(isPathVisible('/configuration/identity', state)).toBe(true)
+    expect(canInvite(state)).toBe(false)
+    admin.identity = true
+    admin.tenancy = false
+    expect(destinations()).toEqual(['users'])
+    expect(canInvite(state)).toBe(false)
+    admin.users_api = true
+    expect(canInvite(state)).toBe(true)
+    expect(canInvite(baseState({ administration: { ...admin, registration: 'open' } }))).toBe(false)
+    expect(canInvite(baseState())).toBe(false)
+  })
+
   it('filters hidden_screens in virtual cell mode and hides empty hubs', () => {
     const hidden = ['config', 'logs', 'workers', 'users', 'tenancy']
     const cellState = baseState({
@@ -64,8 +81,7 @@ describe('visibleNav', () => {
     const ids = items.map((it) => it.id)
     expect(ids).not.toContain('logs')
     expect(ids).not.toContain('workers')
-    // Access hub has only users + tenancy, both hidden -> hub is hidden too.
-    expect(ids).not.toContain('access')
+    expect(items.some(it => it.section === 'Administration')).toBe(false)
     // Configuration hub still has models, memory, safety, credentials, limits, plugins.
     expect(ids).toContain('configuration')
     for (const kept of ['overview', 'projects', 'playground', 'channels', 'configuration', 'events', 'usage', 'docs', 'settings']) {
@@ -74,7 +90,9 @@ describe('visibleNav', () => {
 
     const configTabs = visibleHubTabs(CONFIG_TABS, cellState).map((t) => t.tab)
     expect(configTabs).toEqual(['models', 'memory', 'safety', 'credentials', 'limits', 'plugins'])
-    expect(visibleHubTabs(ACCESS_TABS, cellState)).toEqual([])
+    for (const path of ['/configuration/identity', '/groups', '/shared-memory', '/users']) {
+      expect(isPathVisible(path, cellState)).toBe(false)
+    }
 
     expect(isPathVisible('/config', cellState)).toBe(false)
     expect(isPathVisible('/configuration/yaml', cellState)).toBe(false)
@@ -96,15 +114,15 @@ describe('canonicalPath, navForPath, and projectLoopPath', () => {
     expect(canonicalPath('/credentials')).toBe('/configuration/credentials')
     expect(canonicalPath('/plugins')).toBe('/configuration/plugins')
     expect(canonicalPath('/config')).toBe('/configuration/yaml')
-    expect(canonicalPath('/users')).toBe('/access/users')
-    expect(canonicalPath('/users/u-123')).toBe('/access/users/u-123')
-    expect(canonicalPath('/tenancy')).toBe('/access/tenancy')
+    expect(canonicalPath('/access/users')).toBe('/users')
+    expect(canonicalPath('/access/users/u-123')).toBe('/users/u-123')
+    expect(canonicalPath('/tenancy')).toBe('/groups')
 
     expect(canonicalPath('/agents')).toBe('/projects')
     expect(canonicalPath('/agents/helper')).toBe('/agents/helper')
 
     expect(navForPath('/models')?.id).toBe('configuration')
-    expect(navForPath('/users/u-123')?.id).toBe('access')
+    expect(navForPath('/users/u-123')?.id).toBe('users')
     expect(navForPath('/new-agent')?.id).toBe('projects')
     expect(navForPath('/agents')?.id).toBe('projects')
     expect(navForPath('/agents/helper')?.id).toBe('projects')

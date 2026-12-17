@@ -114,7 +114,7 @@ bound to a physical table on a backend.
 | `window` | The most records kept per table, trimmed by a periodic sweep. Key-value backends only; the vector backends do not trim. |
 | `requires` | Features the backend must have: `kv`, `text_search`, `vector`. Checked at boot, so a store on the wrong backend fails then rather than at the first recall. |
 | `scope` | `user` (the default) keeps rows per user; `agent` shares one set across every user of the agent. |
-| `pool` | Binds the store to a named shared pool from Tenancy instead. Grants decide who reads and writes it. A pool-bound store takes no `scope`. |
+| `pool` | Binds the store to a named shared pool from **Administration → Shared memory**. Grants decide who reads and writes it. A pool-bound store takes no `scope`. |
 | `locality_ok` | In a regional cell, accept a durable store on an instance-local backend. |
 
 The built-in plugins look for three store names:
@@ -239,7 +239,7 @@ search on `facts`. Time bounds are RFC3339 strings.
   turns do not show up in another's recall. `scope: agent` turns that off for a
   store, for knowledge every user should see.
 - **Shared on purpose.** `pool: <name>` binds a store to a pool created on the
-  **Access → Tenancy** screen. Grants decide which tenants may read or write it.
+  **Administration → Shared memory** screen. Select the agent, audience and read-only or read/write permission. An explicit user permission takes priority over the group default. Check **Projects → Config → Memory** to see the selected profile’s stores, retention and permissions for the agent.
 
 ## Retention, window and bounds
 

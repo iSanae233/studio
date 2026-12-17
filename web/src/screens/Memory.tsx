@@ -5,6 +5,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { BookOpen, Pencil, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { isPathVisible } from '@/nav'
 import { docPath } from './docs/helpers'
 import { ApiError, errorMessage } from '@/api/client'
 import type { MemoryBackend, MemoryList, MemoryProfile } from '@/api/types'
@@ -32,6 +33,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 export default function Memory() {
   const client = useClient()
+  const sharing = useSession(s => isPathVisible('/shared-memory', s.runtime))
   const navigate = useNavigate()
   const mounted = useMounted()
   const { data: list, error, loading, refreshing, reload, setData } = useAsync<MemoryList>(
@@ -122,6 +124,7 @@ export default function Memory() {
       subtitle={t('memory.subtitle')}
       actions={
         <>
+          {sharing && <Button onClick={() => navigate('/shared-memory')}>{t('nav.sharedMemory')}</Button>}
           <Button icon={BookOpen} onClick={() => navigate(docPath('memory'))}>
             {t('memory.guide')}
           </Button>

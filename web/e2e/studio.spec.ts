@@ -315,13 +315,13 @@ test('agent switches isolate the pending chat draft, identity and scenario', asy
   await page.goto('/#/playground?agent=helper')
   const message = page.getByLabel('Message the agent')
   await message.fill('private draft')
-  await page.getByPlaceholder('profile uuid').fill('test-user')
+  await page.getByLabel('Act as user', { exact: true }).fill('test-user')
   await page.getByRole('tab', { name: 'Replay & Eval' }).click()
   await expect(page.getByText('Scenario agent · helper')).toBeVisible()
   await page.goto('/#/playground?agent=other')
   await expect(page.getByText('Scenario agent · other')).toBeVisible()
   await expect(message).toHaveValue('')
-  await expect(page.getByPlaceholder('profile uuid')).toHaveValue('')
+  await expect(page.getByLabel('Act as user', { exact: true })).toHaveValue('')
 })
 
 test('Projects distinguishes unavailable services from empty lists and retries them', async ({ page }) => {
@@ -685,7 +685,7 @@ test('saved workspace keeps bundle edits across tabs and only writes on Apply', 
   await editor.press('Control+End')
   await page.keyboard.insertText(' // changed')
   await page.getByRole('tab', { name: 'Config' }).click()
-  await expect(page.getByText('Identity', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible()
   await page.getByRole('tab', { name: 'Instructions' }).click()
   const bundle = { loop_entry: 'main.ts', loop_files: { 'main.ts': entry, 'lib.ts': helper + ' // changed' } }
   const request = page.waitForRequest(req => req.url().endsWith('/admin/api/studio/loop/test'))
@@ -865,7 +865,7 @@ test('custom code, compatibility guidance and large tool groups share the same e
   await page.getByRole('button', { name: 'Compose', exact: true }).click()
   await expect(compose.getByText('files.checkout')).toBeVisible()
   await page.getByRole('tab', { name: 'Config' }).click()
-  await expect(page.getByText('Identity', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'General', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Apply & save', exact: true })).toHaveCount(1)
   await page.getByRole('tab', { name: 'Loop' }).click()
   await expect(page.locator('.cm-content')).toContainText('tool.use("files")')
@@ -1037,4 +1037,113 @@ test('Compose keeps history when a text draft grows a custom command', async ({ 
   await dialog.getByRole('button', { name: 'Update draft', exact: true }).click()
   await expect(page.getByLabel(/Recent turns/)).toHaveValue('6')
   await expect(page.getByRole('button', { name: 'Edit reply' })).toBeVisible()
+})
+
+async function administration(page: Page, identity: boolean, registration: 'invite' | 'open' = 'invite') {
+  await page.route('**/admin/api/state', async route => {
+    const response = await route.fetch()
+    const state = await response.json()
+    await route.fulfill({ response, json: { ...state, administration: {
+      identity, registration, users_api: identity, bundles: identity, tenancy: true,
+    } } })
+  })
+  await page.route('**/admin/api/groups', route => route.fulfill({ json: { groups: [] } }))
+  await page.route('**/admin/api/pools', route => route.fulfill({ json: { pools: [
+    { uuid: 'p1', name: 'engineering', owner: { group: 'g1' }, retention_days: 30, created_at: 12345, created_by: 'alice' },
+  ] } }))
+  await page.route('**/admin/api/pools/p1/grants', route => route.fulfill({ json: { grants: [
+    { pool: 'p1', agent: 'helper', tenant: '*', mode: 'r' },
+  ] } }))
+}
+
+test('identity off keeps independent registries available and stages a reviewed setup', async ({ page }) => {
+  await administration(page, false)
+  let writes = 0
+  await page.route('**/admin/api/config*', route => route.fulfill({ json: {
+    ok: true, mode: 'configdir', file: 'system.yaml', files: ['system.yaml'], path: '/mock/system.yaml',
+    mtime: 123, raw: 'runtime:\n  identity: { enabled: false }\n  users: { enabled: false }\n', view: {},
+  } }))
+  page.on('request', request => {
+    if (/admin\/api\/(users|config|runtime)/.test(request.url()) && request.method() !== 'GET') writes++
+  })
+  await connectToMock(page)
+  await expect(page.locator('a[href="#/users"]')).toHaveCount(0)
+  await page.goto('/#/access/tenancy')
+  await expect(page.getByRole('heading', { name: 'Groups', exact: true })).toBeVisible()
+  await page.goto('/#/shared-memory')
+  await expect(page.getByText('engineering', { exact: true })).toBeVisible()
+  await page.goto('/#/access/users?invite=1')
+  await expect(page).toHaveURL(/configuration\/identity$/)
+  await expect(page.getByRole('button', { name: /Invite|Import user/ })).toHaveCount(0)
+  await page.getByRole('radio', { name: /Invite only/ }).check()
+  await page.getByRole('button', { name: 'Review YAML changes' }).click()
+  await expect(page.locator('.cm-content')).toContainText('registration: invite')
+  await expect(page.getByText(/Draft · Invite only/)).toBeVisible()
+  expect(writes).toBe(0)
+})
+
+test('registration policy controls user actions and old links never mint invites', async ({ page }) => {
+  await administration(page, true, 'open')
+  let invitations = 0
+  page.on('request', request => { if (request.url().includes('/users/invites')) invitations++ })
+  await connectToMock(page)
+  await page.goto('/#/access/users?invite=1')
+  await expect(page.getByRole('button', { name: /Import user/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Invite' })).toHaveCount(0)
+  expect(invitations).toBe(0)
+})
+
+test('agent memory links to its configured pool and keeps permission changes explicit', async ({ page }) => {
+  await administration(page, true)
+  await page.route('**/admin/api/studio/agents/helper*', async route => {
+    const response = await route.fetch()
+    const data = await response.json()
+    await route.fulfill({ response, json: { ...data, agent: { ...data.agent, memory: 'team', capabilities: ['memory'] } } })
+  })
+  await page.route('**/admin/api/studio/memory', route => route.fulfill({ json: { profiles: [
+    { name: 'team', live: true, stores: [{ name: 'notes', backend: 'main', pool: 'engineering' }] },
+  ] } }))
+  await connectToMock(page)
+  await page.getByRole('button', { name: 'Edit helper', exact: true }).click()
+  await page.getByRole('tab', { name: 'Config', exact: true }).click()
+  await expect(page.getByText(/every active member · read only/i)).toBeVisible()
+  await page.getByRole('button', { name: 'engineering', exact: true }).click()
+  await expect(page).toHaveURL(/shared-memory\?id=p1$/)
+  await expect(page.getByRole('button', { name: 'Save permission' })).toBeDisabled()
+  await page.goto('/#/users')
+  await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeVisible()
+})
+
+test('a shared-memory permission uses the selected user ID and starts read-only', async ({ page }) => {
+  await administration(page, true)
+  await page.route('**/admin/api/users', route => route.fulfill({ json: {
+    users: [{ user_id: 'person-1', display_name: 'Alice' }],
+  } }))
+  const permissions: unknown[] = []
+  await page.route('**/admin/api/pools/p1/grants', async route => {
+    if (route.request().method() === 'PUT') permissions.push(route.request().postDataJSON())
+    await route.fulfill({ json: { ok: true, grants: permissions } })
+  })
+  await connectToMock(page)
+  await page.goto('/#/shared-memory?id=p1')
+  await page.getByPlaceholder('agent', { exact: true }).fill('helper')
+  const save = page.getByRole('button', { name: 'Save permission' })
+  await expect(save).toBeDisabled()
+  await page.getByRole('combobox', { name: 'Choose a user or audience' }).click()
+  await page.getByRole('option', { name: /Alice/ }).click()
+  await save.click()
+  await expect.poll(() => permissions).toEqual([{ agent: 'helper', tenant: 'person-1', mode: 'r' }])
+  await expect(save).toBeDisabled()
+})
+
+test('an older runtime with identity off shows setup instead of dead actions', async ({ page }) => {
+  await page.route('**/admin/api/users', route => route.fulfill({
+    status: 503, json: { error: 'the identity layer is not enabled (runtime.identity.enabled)' },
+  }))
+  await connectToMock(page)
+  await page.goto('/#/users')
+  await expect(page.getByRole('button', { name: /Import user|Invite/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Configure identity' }).click()
+  await expect(page).toHaveURL(/configuration\/identity$/)
+  await expect(page.getByRole('button', { name: 'Review YAML changes' })).toBeDisabled()
 })

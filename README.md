@@ -101,6 +101,8 @@ When Studio proposes a new source location, review both paths before saving. If 
 | Add a tool and review the capabilities it needs | **Loop → Standard tools** · [Tools and presets](docs/standard-tools.md) |
 | Follow a live message through model and tool calls | **Playground → Trace** · [Read a trace](docs/testing.md#read-a-trace) |
 | Turn a conversation into a repeatable check | **Replay & Eval** and **Compare** · [Scenarios and assertions](docs/testing.md) |
+| Configure registration and linked profiles | **Configuration → User identities** · [User API](docs/configuration.md#user-api) |
+| Manage users, group membership and shared stores | **Administration** · [Memory guide](docs/memory.md) |
 | Inspect model connections, channels, storage and limits | **Configuration** · [Configuration guide](docs/configuration.md) · [Deployment examples](examples/) |
 
 **Standard tools** can insert a registration into your draft or detach one into editable TypeScript. Review changes to grants separately. Use **Test draft** to exercise a customized handler. The catalog's **Test** action checks the built-in definition.

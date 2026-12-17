@@ -7,6 +7,9 @@ import { errorMessage, type Client } from '@/api/client'
 import type { Credential, CredentialDraft, CredentialList } from '@/api/types'
 import { Banner, Button, Chip, ComboInput, Field, Input, Modal, Select } from '@/components/ui'
 import { t } from '@/i18n'
+import { isPathVisible } from '@/nav'
+import { useSession } from '@/state/session'
+import { userTitle } from '../users/helpers'
 import { DEFAULT_HEADER, DEFAULT_SCHEME, KINDS, bucketPhrase, buildCredentialDraft, credentialForm, type CredentialForm } from './helpers'
 
 /** True until the component unmounts, so a late answer is not applied. */
@@ -162,20 +165,22 @@ export function CredentialEditor({
 export function BucketDialog({ client, onClose, onOpen }: { client: Client; onClose: () => void; onOpen: (user: string) => void }) {
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
-  const [ids, setIDs] = useState<string[]>([])
+  const [ids, setIDs] = useState<{ value: string; label: string }[]>([])
+  const visible = useSession(s => isPathVisible('/users', s.runtime))
 
   // Suggestions only: a runtime without the identity layer yields none and
   // the field stays free text.
   useEffect(() => {
+    if (!visible) return
     const ctl = new AbortController()
     client
       .users(ctl.signal)
       .then((l) => {
-        if (!ctl.signal.aborted) setIDs((l.users ?? []).map((u) => u.user_id))
+        if (!ctl.signal.aborted) setIDs((l.users ?? []).map(u => ({ value: u.user_id, label: userTitle(u) })))
       })
       .catch(() => {})
     return () => ctl.abort()
-  }, [client])
+  }, [client, visible])
 
   const choose = () => {
     const user = value.trim()
@@ -206,7 +211,8 @@ export function BucketDialog({ client, onClose, onOpen }: { client: Client; onCl
         <ComboInput
           mono
           autoFocus
-          options={ids}
+          labelFirst
+          options={visible ? ids : []}
           value={value}
           invalid={error !== ''}
           placeholder={t('credentials.bucketDialog.placeholder')}

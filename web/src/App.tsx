@@ -28,7 +28,8 @@ const Projects = lazy(() => import('@/screens/Projects'))
 const Playground = lazy(() => import('@/screens/Playground'))
 const Channels = lazy(() => import('@/screens/Channels'))
 const Configuration = lazy(() => import('@/screens/Configuration'))
-const Access = lazy(() => import('@/screens/Access'))
+const Users = lazy(() => import('@/screens/Users'))
+const Sharing = lazy(() => import('@/screens/Sharing'))
 const Events = lazy(() => import('@/screens/Events'))
 const Workers = lazy(() => import('@/screens/Workers'))
 const Usage = lazy(() => import('@/screens/Usage'))
@@ -92,13 +93,16 @@ function RedirectWithSearch({ to }: { to: string }) {
 function RedirectUserDetail() {
   const { id = '' } = useParams<{ id: string }>()
   const location = useLocation()
-  return <Navigate to={`/access/users/${encodeURIComponent(id)}${location.search}`} replace />
+  return <Navigate to={`/users/${encodeURIComponent(id)}${location.search}`} replace />
 }
 
 function VisibleRoute({ id, children }: { id: string; children: ReactNode }) {
   const runtime = useSession((s) => s.runtime)
   const visible = visibleNav(runtime)
   if (visible.some((it) => it.id === id)) return <>{children}</>
+  if (id === 'users' && isPathVisible('/configuration/identity', runtime)) {
+    return <Navigate to="/configuration/identity" replace />
+  }
   return <Navigate to={visible[0]?.path ?? '/docs'} replace />
 }
 
@@ -278,9 +282,13 @@ export default function App() {
               <Route path="/channels" element={<VisibleRoute id="channels"><Channels /></VisibleRoute>} />
               <Route path="/configuration" element={<VisibleRoute id="configuration"><Configuration /></VisibleRoute>} />
               <Route path="/configuration/:tab" element={<VisibleRoute id="configuration"><Configuration /></VisibleRoute>} />
-              <Route path="/access" element={<VisibleRoute id="access"><Access /></VisibleRoute>} />
-              <Route path="/access/users/:id" element={<VisibleRoute id="access"><Access forcedTab="users" /></VisibleRoute>} />
-              <Route path="/access/:tab" element={<VisibleRoute id="access"><Access /></VisibleRoute>} />
+              <Route path="/users/:id?" element={<VisibleRoute id="users"><Users /></VisibleRoute>} />
+              <Route path="/groups" element={<VisibleRoute id="groups"><Sharing key="groups" kind="groups" /></VisibleRoute>} />
+              <Route path="/shared-memory" element={<VisibleRoute id="shared-memory"><Sharing key="pools" kind="pools" /></VisibleRoute>} />
+              <Route path="/access" element={<RedirectWithSearch to="/users" />} />
+              <Route path="/access/users" element={<RedirectWithSearch to="/users" />} />
+              <Route path="/access/users/:id" element={<RedirectUserDetail />} />
+              <Route path="/access/tenancy" element={<RedirectWithSearch to="/groups" />} />
               {/* Legacy routes preserved as query-preserving redirects into the consolidated hubs. */}
               <Route path="/models" element={<RedirectWithSearch to="/configuration/models" />} />
               <Route path="/memory" element={<RedirectWithSearch to="/configuration/memory" />} />
@@ -288,9 +296,7 @@ export default function App() {
               <Route path="/credentials" element={<RedirectWithSearch to="/configuration/credentials" />} />
               <Route path="/plugins" element={<RedirectWithSearch to="/configuration/plugins" />} />
               <Route path="/config" element={<RedirectWithSearch to="/configuration/yaml" />} />
-              <Route path="/users" element={<RedirectWithSearch to="/access/users" />} />
-              <Route path="/users/:id" element={<RedirectUserDetail />} />
-              <Route path="/tenancy" element={<RedirectWithSearch to="/access/tenancy" />} />
+              <Route path="/tenancy" element={<RedirectWithSearch to="/groups" />} />
               <Route path="/events" element={<VisibleRoute id="events"><Events /></VisibleRoute>} />
               <Route path="/workers" element={<VisibleRoute id="workers"><Workers /></VisibleRoute>} />
               <Route path="/usage" element={<VisibleRoute id="usage"><Usage /></VisibleRoute>} />

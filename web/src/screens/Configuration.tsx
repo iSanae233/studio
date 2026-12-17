@@ -11,6 +11,7 @@ const Models = lazy(() => import('@/screens/Models'))
 const Memory = lazy(() => import('@/screens/Memory'))
 const Safety = lazy(() => import('@/screens/Safety'))
 const Credentials = lazy(() => import('@/screens/Credentials'))
+const Identity = lazy(() => import('@/screens/Identity'))
 const Limits = lazy(() => import('@/screens/Limits'))
 const Plugins = lazy(() => import('@/screens/Plugins'))
 const Config = lazy(() => import('@/screens/Config'))
@@ -44,6 +45,9 @@ export default function Configuration() {
       break
     case 'credentials':
       pane = <Credentials />
+      break
+    case 'identity':
+      pane = <Identity />
       break
     case 'limits':
       pane = <Limits />

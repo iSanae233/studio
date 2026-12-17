@@ -119,18 +119,21 @@ switcher live in the connection pill in the command bar.
   attachments, and inline tool approval prompts.
 - **Channels** — structured channel editors with write-only secrets, live
   testing, token rotation, and explicit `live` / `restart required` indicators.
-- **Configuration** — tabbed hub (`/configuration/{models,memory,safety,credentials,limits,plugins,yaml}`):
+- **Configuration** — tabbed hub (`/configuration/{models,memory,safety,credentials,identity,limits,plugins,yaml}`):
   - **Models**, **Memory**, **Safety** (including custom `script_filters`),
     and **Credentials**;
+  - **User identities** stages identity and registration settings for YAML review.
+    Save and restart to apply them.
   - **Limits & Presets** (virtual-cell quotas, instance & per-tenant storage
     usage vs cap meters, named presets, runtime limit groups, per-user caps);
   - **Plugins** (built-in plugin overrides and shared TypeScript packages);
   - **Raw YAML** (boot-equivalent validate, mtime-guarded save, config-directory
     fragment picker, and masked JSON/YAML parsed view).
-- **Access & Tenancy** — tabbed hub (`/access/{users,tenancy}`): **Users**
-  (profiles, daily quotas, storage usage vs cap meter, linked handles, invites,
-  encrypted migration bundles, purge) and **Tenancy** (groups, memory pools,
-  and grants).
+- **Administration** gives application users, groups and shared memory separate pages.
+  **Users** (`/users`) manages profiles, limits, linked accounts and migration.
+  Invite codes are available when the public API requires them. **Groups**
+  (`/groups`) manages membership and ownership. **Shared memory**
+  (`/shared-memory`) manages pools and agent permissions.
 - **Event Center** — inbound/outbound channel outcomes (`received` included)
   with channel/agent/chat/outcome filters, auto-refresh, and aggregated
   `op.start`/`op.end` trace drill-down.
@@ -182,7 +185,7 @@ switch panes.
 | Shortcut | Action |
 |---|---|
 | `Ctrl/⌘+K` (or `Ctrl/⌘+Shift+P`) | Go to: screens, agents and actions |
-| `Alt+1` … `Alt+9` | Overview, Projects, Playground, Channels, Configuration, Access & Tenancy, Event Center, Usage, Logs |
+| `Alt+1` … `Alt+9` | Overview, Projects, Playground, Channels, Configuration, Users (when enabled), Event Center, Usage, Logs |
 | `Alt+N` | New agent |
 | `Alt+R` | Refresh the current screen |
 | `Ctrl/⌘+S` | Save dirty tabs in Projects; apply in Builder; save in Plugins; validate and save in Config |

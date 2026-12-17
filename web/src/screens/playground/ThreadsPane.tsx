@@ -30,7 +30,7 @@ export function ThreadsPane({
   onOpen: (thread: string) => void
   actAs: string
   onActAs: (v: string) => void
-  userIDs: string[]
+  userIDs: { value: string; label: string }[]
   showActAs?: boolean
 }) {
   return (
@@ -70,7 +70,7 @@ export function ThreadsPane({
       {showActAs && (
         <div className="border-t border-line pt-2">
           <Field label={t('playground.actAs')} hint={t('playground.actAsHint')}>
-            <ComboInput aria-label={t('playground.actAs')} mono options={userIDs} value={actAs} onChange={(e) => onActAs(e.target.value)} placeholder={t('playground.actAsPlaceholder')} />
+            <ComboInput aria-label={t('playground.actAs')} labelFirst options={userIDs} value={actAs} onChange={(e) => onActAs(e.target.value)} placeholder={t('playground.actAsPlaceholder')} />
           </Field>
         </div>
       )}

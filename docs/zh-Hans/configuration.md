@@ -259,7 +259,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 | 路由 | 作用 |
 | --- | --- |
-| `GET /admin/api/state` | 实例身份、运行时长、配置世代、活跃会话、智能体和渠道。 |
+| `GET /admin/api/state` | 实例身份、运行时长、配置世代、活跃会话、智能体和渠道。主机响应还包含 `administration` 下的 `identity`、`users_api`、`registration`、`tenancy` 和 `bundles`。虚拟单元不返回这些字段。 |
 | `GET /admin/api/config` | 原始配置文本、脱敏的结构化视图，以及文件的 mtime。 |
 | `POST /admin/api/config/validate` | 对提交的文本做与启动等价的校验（严格字段、环境变量展开、交叉引用）。 |
 | `POST /admin/api/config/save` | 校验、备份成 `.bak`、原子替换。文件在你背后被改过就返回 409。 |
@@ -297,7 +297,8 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 - **演练场** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
 - **配置中心** —— 统一配置中心，涵盖**模型**（`sandclave` Router、`anthropic`、`openai`、`openai-responses`、`gemini`、`rerank`、`openai-decisions`、`gemini-decisions`、`systemone`）、**记忆**（`memory.backends` 与 `profiles.memory`）、**安全**（`profiles.safety`、`safety.classifiers` 与 `safety.script_filters`）、**凭据**（全局与按用户）、**限额与预设**、**插件**（`/admin/api/studio/plugins*` 自定义 TypeScript 插件包与覆写）以及**原始 YAML**（`/admin/api/config*`）。
-- **访问与租户** —— 统一管理**用户**（配额、邀请、关联账号、按用户模型与指令、隐私导出/清除 `/admin/api/users/*`）、**群组**（`/admin/api/groups`）与**记忆池**（`/admin/api/pools`）。
+- **配置中心 → 用户身份**用于设置个人资料和注册策略。点击**检查 YAML 更改**，确认并保存，再重启运行时。只启用个人资料不会开放公开用户 API。
+- **管理**下的**用户**用于管理智能体用户的配额、关联账号和迁移。仅在公开 API 设置为邀请注册时显示**邀请**。**群组**管理成员和群主，**共享记忆**控制智能体可以为哪些用户读写记忆池。Studio 管理员凭据单独配置。
 - **事件中心** —— 展示入站与出站渠道事件（`received`、`answered`、`session.skip()` 的 `ignored`、`dropped`、`failed`）并支持按轮次下钻查看操作耗时（`/admin/api/studio/events`）。
 - **用量** —— 按租户、智能体、模型或 `slice` 分组的每日 Token、沙箱 CPU/内存时间/带宽、存储上限与用量及微美元成本账本（`/admin/api/usage`）。
 - **工作节点** —— 监控远程 Worker 节点（`sandclave worker`）、能力标签、活跃作业，以及签发/吊销 Worker Bearer 令牌（`/admin/api/workers*`）。

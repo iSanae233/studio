@@ -9,6 +9,8 @@ import { Button, Page, Panel, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import type { TopologyJumpTarget } from '@/lib/topology'
+import { isPathVisible } from '@/nav'
+import { userTitle } from '../users/helpers'
 import { useCatalog, useSession } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { ChatPane, type ChatPaneHandle } from './ChatPane'
@@ -32,7 +34,7 @@ type MainTab = 'trace' | 'flow' | 'replay' | 'compare'
 export function Workspace({ client, agents, reloadAgents }: { client: Client; agents: string[]; reloadAgents: () => void }) {
   const navigate = useNavigate()
   const catalog = useCatalog()
-  const isCellMode = useSession((s) => s.runtime?.cell?.mode === 'virtual')
+  const showUsers = useSession(s => isPathVisible('/users', s.runtime))
   const [params, setParams] = useSearchParams()
   const wanted = params.get('agent') ?? ''
 
@@ -42,7 +44,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const [filter, setFilter] = useState<TraceFilter>('All events')
   const scope = JSON.stringify([agent, s.thread])
   const [composers, setComposers] = useState<Partial<Record<string, Composer>>>({})
-  const { draft, attachments, actAs } = composers[scope] ?? { draft: '', attachments: [], actAs: '' }
+  const { draft, attachments, actAs: acting } = composers[scope] ?? { draft: '', attachments: [], actAs: '' }
+  const actAs = showUsers ? acting : ''
   const patch = (change: Partial<Composer>) => setComposers((prev) => ({
     ...prev, [scope]: { draft: '', attachments: [], actAs: '', ...prev[scope], ...change },
   }))
@@ -63,16 +66,10 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   )
 
   // A runtime without the identity layer (or in virtual cell mode) offers no act-as picker.
-  const users = useAsync(
-    (signal) =>
-      isCellMode
-        ? Promise.resolve([] as string[])
-        : client.users(signal).then(
-            (l) => (l.users ?? []).map((u) => u.user_id),
-            () => [] as string[],
-          ),
-    [client, isCellMode],
-  )
+  const users = useAsync(async signal => {
+    const directory = await client.users(signal)
+    return (directory.users ?? []).map(u => ({ value: u.user_id, label: userTitle(u) }))
+  }, [client], { enabled: showUsers })
 
   // The address bar can change under the open screen (a "chat with" link, the
   // back button); follow it like a pick from the select.
@@ -216,7 +213,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             actAs={actAs}
             onActAs={(actAs) => patch({ actAs })}
             userIDs={users.data ?? []}
-            showActAs={!isCellMode}
+            showActAs={showUsers}
           />
         }
         center={

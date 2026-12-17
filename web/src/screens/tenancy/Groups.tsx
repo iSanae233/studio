@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Plus, Trash2, Users, X } from 'lucide-react'
 import { errorMessage } from '@/api/client'
 import type { Group, Membership } from '@/api/types'
-import { Banner, Button, Chip, ComboInput, EmptyState, Field, IconButton, Input, KV, Loading, Panel, SearchBox, Section, StatusChip, Table } from '@/components/ui'
+import { Banner, Button, Chip, EmptyState, Field, IconButton, Input, KV, Loading, Panel, SearchBox, Section, StatusChip, Table } from '@/components/ui'
 import { Split } from '@/components/ui/Split'
 import { useAsync } from '@/lib/hooks'
 import { t } from '@/i18n'
@@ -13,7 +13,7 @@ import { useClient } from '@/state/session'
 import { confirm, toast } from '@/state/ui'
 import { useAlive } from '../users/helpers'
 import { PaneNote, RailRow } from '../users/rail'
-import { FormModal, Ident, type Directory, type PaneProps } from './shared'
+import { FormModal, Ident, UserPicker, type Directory, type PaneProps } from './shared'
 
 const disbandedAt = (g: Group) => g.disbanded_at ?? 0
 
@@ -238,14 +238,7 @@ function GroupDetail({ id, dir, rev, reloadAll, notify }: { id: string; dir: Dir
             }}
           >
             <div className="min-w-0 flex-1">
-              <ComboInput
-                mono
-                aria-label={t('tenancy.groups.addAria')}
-                options={dir.userOptions}
-                placeholder={t('tenancy.groups.addPlaceholder')}
-                value={adding}
-                onChange={(e) => setAdding(e.target.value)}
-              />
+              <UserPicker dir={dir} label={t('tenancy.groups.addAria')} value={adding} onChange={setAdding} disabled={busy !== ''} />
             </div>
             <Button type="submit" icon={Plus} loading={busy === 'add'} disabled={busy !== ''}>
               {t('tenancy.groups.addMember')}
@@ -301,14 +294,7 @@ function NewGroupDialog({ dir, onClose, onCreated }: { dir: Directory; onClose: 
         <Input autoFocus placeholder="design-team" value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       </Field>
       <Field label={t('tenancy.creator')} hint={t('tenancy.groups.creatorHint')}>
-        <ComboInput
-          mono
-          options={dir.userOptions}
-          placeholder={t('tenancy.groups.creatorPlaceholder')}
-          value={creator}
-          onChange={(e) => setCreator(e.target.value)}
-          disabled={busy}
-        />
+        <UserPicker dir={dir} label={t('tenancy.groups.creatorPlaceholder')} value={creator} onChange={setCreator} disabled={busy} />
       </Field>
     </FormModal>
   )

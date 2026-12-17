@@ -140,7 +140,7 @@
   "memory.store.scopeTitle": "默认按用户分别保存数据行；选择“整个智能体”后所有用户共用一份",
   "memory.store.poolPlaceholder": "共享记忆池",
   "memory.store.poolAria": "记忆池",
-  "memory.store.poolTitle": "来自“租户”的命名共享记忆池，设置后会取代作用域",
+  "memory.store.poolTitle": "选择共享记忆中的记忆池以替代作用域。",
   "memory.store.localityOk": "允许仅存放在当前实例",
   "memory.store.add": "添加存储区",
   "memory.choice.builtin": "conversational（内置）",
