@@ -996,6 +996,36 @@ test('catalog scrolling stays inside the tool list and recipe preview', async ({
   expect(await bounds()).toBe(recipeTop)
 })
 
+test('Models fits at desktop width and keeps narrow table scrolling separate from the editor', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 })
+  await page.route('**/admin/api/models', route => route.fulfill({ json: {
+    models: ['default', 'second'].map(name => ({
+      name, provider: 'openai', model: 'gpt-4o-mini', in_runtime: true, in_file: true,
+    })),
+  } }))
+  await connectToMock(page)
+  await page.goto('/#/configuration/models')
+  const table = page.locator('main .overflow-x-auto').filter({ has: page.getByText('second', { exact: true }) })
+  await expect(table).toBeVisible()
+  expect(await table.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+
+  await page.setViewportSize({ width: 1120, height: 480 })
+  await table.evaluate(el => { el.scrollLeft = 60 })
+  await page.getByRole('button', { name: 'New model' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New model' })
+  await expect(dialog).toBeVisible()
+  // Non-auto values disable the styled scrollbars and let WebKitGTK paint
+  // its native overlay above the dialog, regardless of the dialog's z-index.
+  await expect(table).toHaveCSS('scrollbar-width', 'auto')
+  await expect(table).toHaveCSS('scrollbar-color', 'auto')
+  const form = dialog.locator('.overflow-y-auto').first()
+  await form.evaluate(el => { el.scrollTop = 100 })
+  expect(await form.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await table.evaluate(el => el.scrollLeft)).toBe(60)
+})
+
 test('Settings adapts to available width and keeps preferences and connection details accessible', async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 })
   await connectToMock(page)

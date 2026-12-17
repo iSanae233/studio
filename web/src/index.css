@@ -226,10 +226,14 @@
   samp {
     font-family: var(--font-mono);
   }
-  /* Thin, quiet scrollbars that match the shell. */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--af-line) transparent;
+  /* WebKitGTK paints native overlay scrollbars above dialogs. Prefer the
+     styled scrollbars below where supported. Non-auto scrollbar properties
+     would override those styles and restore the native overlay. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--af-line) transparent;
+    }
   }
   ::-webkit-scrollbar {
     width: 8px;

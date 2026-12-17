@@ -247,7 +247,7 @@ export default function Models() {
           />
         ) : (
           <Panel flush className="overflow-x-auto">
-            <div className="min-w-[65rem]">
+            <div className="min-w-[64rem]">
               <div className={`${GRID} border-b border-line px-3 py-1.5 text-xs font-semibold text-faint`}>
                 <span className="truncate">{t('models.col.model')}</span>
                 <span className="truncate">{t('models.col.endpoint')}</span>

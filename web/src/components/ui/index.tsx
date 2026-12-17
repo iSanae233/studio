@@ -1056,7 +1056,7 @@ export function Tabs<V extends string>({
   className?: string
 }) {
   return (
-    <div className={cx('flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto border-b border-line', className)} role="tablist">
+    <div className={cx('flex min-w-0 shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-line', className)} role="tablist">
       {tabs.map((tab, i) => {
         const active = tab.id === value
         // The first tab starts on the content edge, so its label lines up
