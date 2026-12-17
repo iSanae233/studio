@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { DialogComparison, DialogPreview, catalogRow } from './DialogPreview'
 import { Button, Chip, Modal } from '@/components/ui'
 import { t } from '@/i18n'
+import { standardLoopsDescriptor } from '@/script/standardLoops.generated'
 import { LOOP_RECIPES, type LoopRecipe } from '@/script/starters'
 
 export function RecipesDialog({
   open,
   preludeVersion,
-  compatibleLoops,
+  compatibleLoops, available, granted,
   currentCode,
   targetLabel,
   onClose,
@@ -16,6 +17,8 @@ export function RecipesDialog({
   open: boolean
   preludeVersion: number
   compatibleLoops: boolean
+  available: readonly string[]
+  granted: readonly string[]
   currentCode?: string
   targetLabel?: string
   onClose: () => void
@@ -25,8 +28,14 @@ export function RecipesDialog({
   const [filter, setFilter] = useState('')
   const [previewing, setPreviewing] = useState(false)
   const recipes = LOOP_RECIPES.filter(r => !r.standard || compatibleLoops)
+  const topics = (r: LoopRecipe) => {
+    const source = r.code(preludeVersion)
+    return Object.entries(standardLoopsDescriptor.groups)
+      .filter(([, methods]) => methods.some(m => source.includes('loops.' + m + '(')))
+      .map(([group]) => t('projects.topic.' + group))
+  }
   const matches = recipes.filter(r =>
-    [r.id, t(r.titleKey), t(r.summaryKey)].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+    [r.id, t(r.titleKey), t(r.summaryKey), ...topics(r), ...r.requiredCapabilities].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
   const recipe = matches.find(r => r.id === selected) ?? matches[0] ?? LOOP_RECIPES[0]
   const code = recipe.code(preludeVersion)
   const close = () => {
@@ -64,6 +73,7 @@ export function RecipesDialog({
       <section className="space-y-5">
         <div className="space-y-2 leading-relaxed">
           <h3 className="text-lg font-semibold">{t(recipe.titleKey)}</h3>
+          {topics(recipe).length > 0 && <p className="text-xs text-accent">{topics(recipe).join(' · ')}</p>}
           <p>{t(recipe.summaryKey)}</p>
           <p className="text-muted">{t(recipe.teachesKey)}</p>
         </div>
@@ -71,7 +81,12 @@ export function RecipesDialog({
           <span className="text-sm text-muted">{t('projects.recipes.grants')}</span>
           {recipe.requiredCapabilities.length === 0
             ? <Chip tone="neutral">{t('projects.recipes.noGrants')}</Chip>
-            : recipe.requiredCapabilities.map(c => <Chip key={c} tone="accent">{c}</Chip>)}
+            : recipe.requiredCapabilities.map(c => (
+              <Chip key={c} tone={granted.includes(c) ? 'accent' : 'neutral'}>
+                {c} · {t(!available.includes(c) ? 'projects.grantUnavailable' :
+                  granted.includes(c) ? 'projects.granted' : 'projects.grantNeeded')}
+              </Chip>
+            ))}
         </div>
         {previewing && hasExisting ? (
           <DialogComparison before={currentCode ?? ''} after={code} />

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Client } from '@/api/client'
 import { errorMessage } from '@/api/client'
-import type { State } from '@/api/types'
+import type { Catalog, State } from '@/api/types'
 import { t } from '@/i18n'
-import { defaultEchoScenarioYaml, defaultScenarioForSource } from '@/script/starters'
+import { defaultScenarioForSource } from '@/script/starters'
 import { findLoopCommands } from '@/script/composition'
-import { lf } from '../builder/model'
+import { toast, toastError } from '@/state/ui'
+import { buildYAML, initialForm, lf } from '../builder/model'
 import {
   buildDraftLoopTestRequest,
   commandScenarioYaml,
@@ -13,7 +14,7 @@ import {
   supportsDraftLoopTest,
 } from '../playground/draftTest'
 import {
-  NEW_DRAFT,
+  NEW_DRAFT, tryDraftSnapshot,
   agentDraftKey,
   type AgentDraft,
   type DraftTestRun,
@@ -29,8 +30,9 @@ export function useProjectsWorkspace({
   client,
   runtime,
   drafts,
-  pkgDrafts,
+  pkgDrafts, catalog,
 }: {
+  catalog: Catalog
   client: Client
   runtime: State | null
   drafts: Record<string, AgentDraft>
@@ -61,6 +63,8 @@ export function useProjectsWorkspace({
     (agent: string): ScenarioDraft => {
       const d = drafts[agentDraftKey(agent, false)]
       const src = d ? (d.loopFiles?.[d.loopEntry] ?? d.loop) : ''
+      const starter = d?.detail?.scenarios?.find(s => s.id === 'starter')
+      if (starter) return { ...starter, name: starter.path.split('/').pop()! }
       const seeded = defaultScenarioForSource(src)
       return { id: seeded.id, name: `${seeded.id}.yaml`, yaml: seeded.yaml }
     },
@@ -80,8 +84,12 @@ export function useProjectsWorkspace({
           defaults.push({ id, name: `${id}.yaml`, yaml: commandScenarioYaml(command, reply), generatedFromCommand: true })
         }
       }
+      const saved = draft?.detail?.scenarios ?? []
       const edited = scenariosByAgent[agent] ?? []
       const combined = new Map(defaults.map((scenario) => [scenario.id, scenario]))
+      for (const sc of saved) {
+        if (sc.id !== 'starter') combined.set(sc.id, { ...sc, name: sc.id + '.yaml' })
+      }
       for (const scenario of edited) {
         // Running a generated scenario records its status. Only a manual YAML
         // edit should detach the expected reply from its source command.
@@ -118,16 +126,20 @@ export function useProjectsWorkspace({
 
   const addScenario = useCallback(
     (agent: string, idRaw: string, yaml?: string): ScenarioDraft => {
-      const id = idRaw.trim().replace(/\.ya?ml$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-') || `scenario-${Date.now()}`
+      const base = idRaw.trim().replace(/\.ya?ml$/i, '').replace(/[^A-Za-z0-9_-]+/g, '-') || `scenario-${Date.now()}`
+      const taken = new Set(getScenarios(agent).map(s => s.id))
+      let id = base.slice(0, 64)
+      for (let n = 2; taken.has(id); n++) id = base.slice(0, 58) + '-' + n
       const draft: ScenarioDraft = {
         id,
         name: `${id}.yaml`,
-        yaml: yaml ?? defaultEchoScenarioYaml(),
+        yaml: yaml ?? defaultScenarioForSource('').yaml,
+        dirty: true,
       }
       upsertScenario(agent, draft)
       return draft
     },
-    [upsertScenario],
+    [getScenarios, upsertScenario],
   )
 
   const updateScenarioYaml = useCallback((agent: string, scenarioId: string, yaml: string) => {
@@ -135,7 +147,7 @@ export function useProjectsWorkspace({
     if (!seed || seed.yaml === yaml) return
     setScenariosByAgent((prev) => {
       const cur = new Map((prev[agent] ?? []).map((sc) => [sc.id, sc]))
-      cur.set(scenarioId, { ...seed, yaml, generatedFromCommand: false, lastStatus: undefined })
+      cur.set(scenarioId, { ...seed, yaml, dirty: true, generatedFromCommand: false, lastStatus: undefined })
       return { ...prev, [agent]: [...cur.values()] }
     })
   }, [getScenarios])
@@ -151,13 +163,16 @@ export function useProjectsWorkspace({
         ? getScenarios(agent).find((s) => s.id === scenarioId) ?? getActiveScenario(agent)
         : getActiveScenario(agent)
       if (!d) return ''
+      const snapshot = tryDraftSnapshot(d)
+      if (!snapshot) return ''
       return computeDraftDigest({
         yaml: sc.yaml,
-        loop: d.loop,
+        loop: snapshot.request.loop,
         loopFiles: d.loopFiles ?? undefined,
         loopEntry: d.loopEntry,
         instructions: d.instructions,
-        model: d.form.model,
+        model: snapshot.model,
+        agentYaml: snapshot.request.agent_yaml,
       })
     },
     [drafts, getActiveScenario, getScenarios],
@@ -172,34 +187,25 @@ export function useProjectsWorkspace({
       if (!d) {
         return { blockedReason: t('projects.draftTest.noDraft') }
       }
-      const sc = scenarioId ? getScenarios(agent).find((s) => s.id === scenarioId) ?? getActiveScenario(agent) : getActiveScenario(agent)
-      const hasOtherConfigEdits = (() => {
-        if (d.rawDirty) return true
-        if (!d.dirty || !d.detail) return false
-        const base = d.detail
-        return (
-          JSON.stringify(d.form.capabilities) !== JSON.stringify(base.capabilities ?? []) ||
-          JSON.stringify(d.form.skills) !== JSON.stringify(base.skills ?? []) ||
-          d.form.safety !== (base.agent?.safety ?? '') ||
-          d.form.memory !== (base.agent?.memory ?? '') ||
-          d.form.shell !== (base.agent?.shell ?? '') ||
-          d.form.ssh !== (base.agent?.ssh ?? '') ||
-          d.form.net !== (base.agent?.net ?? '') ||
-          d.form.project !== (base.project ?? '') ||
-          d.form.history !== String(base.agent?.history_budget ?? '')
-        )
-      })()
-
+      const sc = scenarioId ? getScenarios(agent).find((s) => s.id === scenarioId) : getActiveScenario(agent)
+      if (!sc) return { blockedReason: t('projects.draftTest.stale') }
+      const snapshot = tryDraftSnapshot(d)
+      if (!snapshot) return { blockedReason: t('projects.invalidConfig') }
+      const base = d.detail && initialForm(d.name, d.detail, null, catalog)
+      const hasOtherConfigEdits = d.rawDirty
+        ? d.dirty && d.yaml !== d.detail?.agent_yaml
+        : !!base && d.dirty && buildYAML({ ...d.form, model: base.model }, d.detail) !== buildYAML(base, d.detail)
       const built = buildDraftLoopTestRequest({
         agent: d.form.name,
         isNew: d.name === NEW_DRAFT,
         spawn: d.form.spawn,
         yaml: sc.yaml,
-        loop: d.loop,
+        loop: snapshot.request.loop,
         loopFiles: d.loopFiles ?? undefined,
         loopEntry: d.loopEntry,
         instructions: d.instructions,
-        model: d.form.model,
+        model: snapshot.model,
+        agentYaml: snapshot.request.agent_yaml,
         savedInstructions: d.detail ? lf(d.detail.instructions) : undefined,
         savedModel: d.detail?.model ?? d.detail?.agent?.model,
         dirtyPackages,
@@ -235,7 +241,7 @@ export function useProjectsWorkspace({
         }
         setScenariosByAgent((prev) => {
           const cur = prev[agent]?.length ? prev[agent] : [sc]
-          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: result.ok ? 'pass' : 'fail' } : item)) }
+          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id && item.yaml === sc.yaml ? { ...item, lastStatus: result.ok ? 'pass' : 'fail' } : item)) }
         })
         setDraftRunsByAgent((prev) => ({
           ...prev,
@@ -260,7 +266,7 @@ export function useProjectsWorkspace({
         }
         setScenariosByAgent((prev) => {
           const cur = prev[agent]?.length ? prev[agent] : [sc]
-          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id ? { ...item, lastStatus: 'fail' } : item)) }
+          return { ...prev, [agent]: cur.map((item) => (item.id === sc.id && item.yaml === sc.yaml ? { ...item, lastStatus: 'fail' } : item)) }
         })
         setDraftRunsByAgent((prev) => ({
           ...prev,
@@ -272,8 +278,37 @@ export function useProjectsWorkspace({
         if (runSeqRef.current === seq) setTestingAgent('')
       }
     },
-    [client, dirtyPackages, drafts, getActiveScenario, getScenarios, runtime],
+    [client, dirtyPackages, drafts, getActiveScenario, getScenarios, runtime, catalog],
   )
+
+  const [savingScenario, setSavingScenario] = useState(false)
+  const saveScenario = async (agent: string, sc: ScenarioDraft) => {
+    const identity = identityRef.current
+    setSavingScenario(true)
+    try {
+      const saved = await client.saveScenario(agent, sc.id, sc.yaml, sc.revision)
+      if (identity !== identityRef.current) return
+      setScenariosByAgent(prev => {
+        const current = new Map((prev[agent] ?? []).map(v => [v.id, v]))
+        const latest = current.get(sc.id) ?? sc
+        current.set(sc.id, {
+          ...latest, path: saved.path, revision: saved.revision,
+          generatedFromCommand: false, dirty: latest.yaml !== sc.yaml,
+        })
+        return { ...prev, [agent]: [...current.values()] }
+      })
+      toast(t('projects.scenarioSaved', { path: saved.path }), 'success')
+    } catch (err) {
+      if (identity === identityRef.current) toastError(err)
+    } finally { setSavingScenario(false) }
+  }
+
+  const resetScenarios = (agent: string) => {
+    setScenariosByAgent(prev => ({ ...prev, [agent]: [] }))
+    setActiveScenarioByAgent(prev => ({ ...prev, [agent]: '' }))
+    runSeqRef.current++
+    setTestingAgent('')
+  }
 
   // Keep authored mock YAML and selection on first apply. Runs from the
   // anonymous draft are not evidence about the installed definition.
@@ -294,6 +329,9 @@ export function useProjectsWorkspace({
   }
 
   return {
+    saveScenario, savingScenario, resetScenarios,
+    hasScenarioEdits: (name: string) => scenariosByAgent[name]?.some(s => s.dirty) ?? false,
+    dirtyScenarios: Object.values(scenariosByAgent).some(list => list.some(s => s.dirty)),
     clearNewDraft: () => adoptScenarios(NEW_DRAFT),
     adoptScenarios,
     getScenarios,

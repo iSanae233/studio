@@ -2,6 +2,12 @@
 
 在这里查找 YAML 配置项、默认值和部署设置。需要一份可运行的配置时，请从[快速入门](quick-start.md)开始。
 
+## 查看生效设置
+
+运行 `sandclave config explain -config .` 查看会话数与出站请求限制。添加 `-agent helper` 可查看模型、历史记录预算、权限、Shell 配置和持久化标志。使用 `-field runtime.sessions.idle_unload` 选择单个设置。运行 `sandclave config diff -config . -against ../staging -agent helper` 对比两个配置。报告仅包含上述字段。来源为 `resolved` 表示解析后无法区分省略字段与显式零值。
+
+Studio 的“限制和预设”分别显示主机启动时的限制和已保存的 YAML。省略 `runtime.limits.ephemeral_per_tenant` 时默认值为 16，省略 `runtime.sessions.idle_unload` 时默认为 30 分钟。显式零值会禁用相应的上限或空闲卸载。虚拟单元有独立限制。
+
 ## 配置指南
 
 在 `sandclave.yaml` 或[配置目录](#config-directories--config-dir)中定义智能体和连接。省略 `agents` 可以启动空实例。渠道或触发器引用的智能体必须存在。

@@ -6,6 +6,10 @@
 
 Web and desktop UI, offline documentation, and runnable examples for the [Sandclave](https://github.com/sandclave/sandclave) runtime. Manage multi-file TypeScript loops and live Project/Loop topologies in the Projects Workbench, interact with agents alongside a live auto-following Loop Flow CFG, Trace, Replay & Eval, and Compare in Playground, configure models, channels, memory, safety, limits, and access, and inspect Event Center outcomes and storage usage.
 
+## Check a matching Runtime checkout
+
+Run `make docs-sync SANDCLAVE_DIR=../sandclave` when updating the bundled contracts. Install Chromium with `cd web && npx playwright install chromium` or set `PLAYWRIGHT_CHROME_PATH`. From the Studio root run `make test-runtime SANDCLAVE_DIR=../sandclave` to build that runtime, compare the loop descriptor and execute the offline starters and recipe scenarios. It also opens the built app against a temporary Runtime for each config layout and checks draft testing, persistence, restart and live chat. Standard loop authoring uses the paired descriptor digest. Rebuild Studio after syncing a changed runtime.
+
 ## Standard tools
 
 In Projects, open a loop and select **Standard tools**. Search by operation, select several tools or add a preset. Inspect schema details and configure individual definitions with JSON options such as `{"fixed":{"workspace":"app"},"defaults":{"limit":50}}` for `files.read`. Studio updates only the draft. Review capabilities and the skill allowlist before applying it.

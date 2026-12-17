@@ -208,16 +208,17 @@ export function ConfigTab({
             />
           </Field>
           <Field label={t('builder.projectLabel')}>
-            <Select value={form.project} onChange={(project) => patch({ project })} options={projectOptions} />
+            <Select disabled={rawDirty} value={form.project} onChange={(project) => patch({ project })} options={projectOptions} />
           </Field>
           {!form.spawn && (
             <div className="flex items-end pb-1.5">
-              <Checkbox checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
+              <Checkbox disabled={rawDirty} checked={form.persistent} onChange={(persistent) => patch({ persistent })} label={t('builder.persistent')} />
             </div>
           )}
         </div>
       </Section>
 
+      <fieldset disabled={rawDirty} inert={rawDirty} className="flex min-w-0 flex-col gap-3 disabled:opacity-60">
       <Section title={t('builder.presetsSection')} subtitle={t('builder.presetsSubtitle')}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field
@@ -257,6 +258,7 @@ export function ConfigTab({
               placeholder={form.safety === '' ? t('builder.selectOne') : undefined}
             />
           </Field>
+          {!isVirtualCell && (
           <Field
             label={
               <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -267,13 +269,13 @@ export function ConfigTab({
           >
             <Select value={form.net} onChange={(net) => patch({ net })} options={netOptions(catalog, form.net)} />
           </Field>
-          {!isVirtualCell && (
-            <>
+          )}
+          {(!isVirtualCell || !!catalog.shell_profiles?.length) && (
               <Field
                 label={
                   <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span>{t('builder.shellProfile')}</span>
-                    {onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
+                    {!isVirtualCell && onNavigate && canEditRawConfig && <ManageLink onClick={() => goTo('/configuration/yaml')} />}
                   </span>
                 }
               >
@@ -284,6 +286,9 @@ export function ConfigTab({
                   options={namedProfileOptions(catalog.shell_profiles, form.shell)}
                 />
               </Field>
+          )}
+          {!isVirtualCell && (
+            <>
               <Field
                 label={
                   <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -492,6 +497,7 @@ export function ConfigTab({
           </Field>
         </div>
       </Section>
+      </fieldset>
     </div>
   )
 }

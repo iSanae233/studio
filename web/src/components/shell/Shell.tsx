@@ -212,7 +212,7 @@ function ConnectionMenu() {
   )
 }
 
-function TopBar() {
+function TopBar({ toggleMobile }: { toggleMobile: () => void }) {
   const crumb = useBreadcrumb()
   const navigate = useNavigate()
   const mode = useResolvedMode()
@@ -234,13 +234,13 @@ function TopBar() {
       <div className={cx('flex h-11 min-w-0 items-center gap-2 pl-2.5', frameless ? 'pr-0' : 'pr-3')}>
         <button
           type="button"
-          onClick={toggleRail}
+          onClick={() => window.matchMedia('(min-width: 48rem)').matches ? toggleRail() : toggleMobile()}
           title={t('shell.toggleRail')}
           aria-label={t('shell.toggleRail')}
           className="group relative flex size-[1.875rem] shrink-0 items-center justify-center rounded-ctl hover:bg-hover"
         >
-          <Logo size={22} className="transition-opacity group-hover:opacity-0" />
-          <PanelLeft className="absolute size-4 text-muted opacity-0 transition-opacity group-hover:opacity-100" />
+          <Logo size={22} className="hidden transition-opacity group-hover:opacity-0 md:block" />
+          <PanelLeft className="absolute size-4 text-muted transition-opacity group-hover:opacity-100 md:opacity-0" />
         </button>
         <nav aria-label={t('shell.location')} className="flex min-w-0 items-center gap-1.5 text-base">
           {crumb.map((part, i) => {
@@ -348,11 +348,11 @@ function TopBar() {
 // The rail lists screens and nothing else: creating an agent lives on the
 // Projects screen, in the command palette and on Alt+N, and each screen's
 // shortcut is in its tooltip rather than on every row.
-function Rail() {
+function Rail({ mobileClose }: { mobileClose?: () => void }) {
   const collapsed = useUI((s) => s.railCollapsed)
   const runtime = useSession((s) => s.runtime)
   const activeID = navForPath(useLocation().pathname)?.id
-  if (collapsed) return null
+  if (collapsed && !mobileClose) return null
   const visible = visibleNav(runtime)
   return (
     <nav className="flex w-[12.5rem] shrink-0 flex-col border-r border-line bg-float px-2 pb-2 pt-1" aria-label={t('shell.screens')}>
@@ -370,7 +370,7 @@ function Rail() {
                 return (
                   <Link
                     key={it.id}
-                    to={it.path}
+                    to={it.path} onClick={mobileClose}
                     aria-current={active ? 'page' : undefined}
                     title={
                       it.digit
@@ -457,9 +457,18 @@ function StatusBar() {
 export function Shell({ children }: { children: ReactNode }) {
   const cloudSession = useUI((s) => s.cloudSession)
   const embedded = useUI((s) => s.embedded)
+  const [open, setOpen] = useState(false)
+  const location = useLocation()
+  useEffect(() => setOpen(false), [location])
+  useEffect(() => {
+    if (!open) return
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [open])
   return (
     <div className="flex h-full flex-col bg-bg">
-      <TopBar />
+      <TopBar toggleMobile={() => setOpen(v => !v)} />
       {cloudSession && !embedded && cloudSession.scope === 'cell_inspect' && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/30 bg-tone-warning px-3 py-1.5 text-xs text-warning">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -472,8 +481,12 @@ export function Shell({ children }: { children: ReactNode }) {
           </a>
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
-        <Rail />
+      <div className="relative flex min-h-0 flex-1">
+        <div className="hidden md:flex"><Rail /></div>
+        {open && <div className="absolute inset-0 z-50 flex md:hidden">
+          <Rail mobileClose={() => setOpen(false)} />
+          <button className="flex-1 bg-black/30" aria-label={t('shell.toggleRail')} onClick={() => setOpen(false)} />
+        </div>}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{children}</main>
       </div>
       <StatusBar />

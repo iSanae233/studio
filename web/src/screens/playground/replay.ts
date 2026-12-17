@@ -1,9 +1,12 @@
 // Pure helpers for time-travel scrubbing, `sandclave loop test` scenario
 // export, and side-by-side run comparison in the Playground.
-import { parse } from 'yaml'
+import { parse, stringify } from 'yaml'
 import type { LoopTestAssertion, TraceEvent } from '@/api/types'
 import { lex } from '@/script/lexer'
 import type { Message } from './model'
+import scenarioOps from '@/script/scenario-ops.generated.json'
+
+const observable = new Set(scenarioOps)
 
 export interface PlaygroundRun {
   id: string
@@ -194,6 +197,17 @@ export function starterScenarioYAML(agent: string): string {
   ].join('\n')
 }
 
+// The CLI has no access to an agent registry. Export a reference to the
+// user's local source without embedding the deployed loop or package paths.
+export function portableScenario(yaml: string, loop: string): string {
+  const scenario = parse(yaml)
+  if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) throw new Error('Expected a YAML mapping')
+  delete scenario.loop_source
+  delete scenario.packages
+  scenario.loop = loop.trim()
+  return stringify(scenario)
+}
+
 function yamlStr(raw: string): string {
   return JSON.stringify(raw)
 }
@@ -357,7 +371,7 @@ export function exportTraceScenario(agent: string, messages: Message[], events: 
   }
 
   const userTexts = buckets.map((b) => redact(b.userText))
-  const missingInput = userTexts.length === 0 || userTexts.every((u) => !u.trim())
+  const missingInput = userTexts.length === 0 || userTexts.some((u) => !u.trim())
   if (userTexts.length === 0) {
     userTexts.push('')
   }
@@ -415,7 +429,11 @@ export function exportTraceScenario(agent: string, messages: Message[], events: 
     incomplete = true
     warnings.push('repeated_tool_calls')
   }
-  const opsUsed = events.filter((ev) => ev.kind === 'op.end' && ev.op).map((ev) => ev.op!)
+  const opsUsed = events.flatMap(ev => {
+    if (ev.kind === 'turn.skip') return ['session.skip']
+    if (ev.kind !== 'op.end' || !ev.op || ev.op === 'session.skip') return []
+    return observable.has(ev.op) ? [ev.op] : []
+  })
 
   const lines = [
     '# Generated draft. Review mock outputs, redactions, and message matching before running.',
@@ -451,7 +469,7 @@ export function exportTraceScenario(agent: string, messages: Message[], events: 
       lines.push(`  ${JSON.stringify(name)}:`)
       const failed = events.some((ev) => ev.kind === 'op.end' && ev.tool === name && !ev.ok)
       if ((toolCounts.get(name) ?? 0) > 1) {
-        lines.push(`    # TODO: tool ${name} was called ${toolCounts.get(name)} times; mock returns a single static value.`)
+        lines.push(`    # TODO: tool ${JSON.stringify(name)} was called ${toolCounts.get(name)} times; mock returns a single static value.`)
       } else {
         lines.push('    # TODO: generated tool mock. Replace with expected output.')
       }

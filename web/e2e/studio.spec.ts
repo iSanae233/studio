@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-const MOCK_URL = 'http://127.0.0.1:18089'
+const MOCK_URL = `http://127.0.0.1:${process.env.MOCK_ADMIN_PORT || '18089'}`
 const VALID_TOKEN = 'test-admin-token'
 
 async function connectToMock(page: Page) {
@@ -271,7 +271,7 @@ test('250% scale keeps Chat, Docs and project actions accessible', async ({ page
   await expect(chat).toBeInViewport()
 })
 
-test('Projects confirms only the active draft before sending and never repeats implicitly', async ({ page }) => {
+test('Projects separates live sends from explicit apply and send', async ({ page }) => {
   await connectToMock(page)
   const calls: string[] = []
   page.on('request', (request) => {
@@ -289,15 +289,19 @@ test('Projects confirms only the active draft before sending and never repeats i
   await page.keyboard.insertText('\n// edit')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const composer = page.getByLabel('Message the agent')
-  await composer.fill('try this')
+  await composer.fill('live only')
   await composer.press('Control+Enter')
+  await expect(page.getByText('Echo (helper): live only')).toBeVisible()
+  expect(calls).toEqual(['chat'])
+  await composer.fill('try this')
+  await page.getByRole('button', { name: 'Apply, save and send', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('agent:helper')
-  expect(calls).toEqual([])
+  expect(calls).toEqual(['chat'])
   await page.getByRole('dialog').getByRole('button', { name: 'Apply, save and send' }).click()
   await expect(page.getByText('Echo (helper): try this')).toBeVisible()
   await composer.press('Control+Enter')
   await expect(composer).toHaveValue('')
-  expect(calls).toEqual(['save', 'chat'])
+  expect(calls).toEqual(['chat', 'save', 'chat'])
 })
 
 test('agent switches isolate the pending chat draft, identity and scenario', async ({ page }) => {
@@ -649,6 +653,8 @@ test('Overview leads to a mock draft with no agents, model or channel', async ({
   await expect(page.locator('article h1')).toHaveText('Built-in loops')
   await start.click()
   await expect(page).toHaveURL(/new-agent\?template=standard-chat-v1/)
+  await expect(page.getByText('Live chat needs a model.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Configure models', exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Test draft', exact: true }).click()
   await expect(page.getByText('Passed', { exact: true })).toBeInViewport()
   expect(writes).toEqual([])

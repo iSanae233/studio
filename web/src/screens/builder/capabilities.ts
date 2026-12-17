@@ -11,12 +11,12 @@ export interface CapabilityGroup {
 export const CAPABILITY_GROUPS: ReadonlyArray<{ id: Exclude<CapabilityGroupId, 'other'>; items: readonly string[] }> = [
   { id: 'core', items: ['llm.chat', 'tools'] },
   { id: 'storage', items: ['memory', 'session.state', 'files'] },
-  { id: 'network', items: ['net.http', 'net.search', 'net.browser', 'net.mail'] },
+  { id: 'network', items: ['net.http', 'net.search', 'net.browser', 'net.mail', 'os.env'] },
   { id: 'compute', items: ['shell.exec', 'net.ssh'] },
-  { id: 'coordination', items: ['agent.send', 'agent.request', 'agent.spawn', 'channel.push', 'users'] },
+  { id: 'coordination', items: ['scheduler', 'agent.send', 'agent.request', 'agent.spawn', 'channel.push', 'users'] },
 ]
 
-export const ELEVATED_CAPABILITIES = new Set(['shell.exec', 'net.ssh', 'files', 'channel.push'])
+export const ELEVATED_CAPABILITIES = new Set(['shell.exec', 'net.ssh', 'files', 'channel.push', 'os.env'])
 
 export function isElevatedCapability(name: string): boolean {
   return ELEVATED_CAPABILITIES.has(name)

@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react'
 import { CheckCircle2, FileCode2, Play, Sparkles, XCircle } from 'lucide-react'
 import { errorMessage, type Client } from '@/api/client'
 import { parse } from 'yaml'
+import { downloadText } from '@/lib/format'
+import { prompt } from '@/state/ui'
 import { useAsync } from '@/lib/hooks'
 import type { LoopTestResult } from '@/api/types'
 import { Banner, Button, Chip, cx } from '@/components/ui'
@@ -11,7 +13,7 @@ import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
 import type { TraceFilter } from './model'
 import { buildSavedLoopTestRequest } from './draftTest'
-import { starterScenarioYAML, traceDurationMs, type PlaygroundRun } from './replay'
+import { portableScenario, starterScenarioYAML, traceDurationMs, type PlaygroundRun } from './replay'
 import { TracePane } from './TracePane'
 
 export function ReplayPane({
@@ -52,6 +54,16 @@ export function ReplayPane({
   const [traceFilter, setTraceFilter] = useState<TraceFilter>('All events')
 
   const noChecks = result?.ok && result.assertions.length === 0
+  const exportCLI = async () => {
+    const path = await prompt({
+      title: t('projects.exportScenario'), label: t('projects.loopPath'),
+      subtitle: t('projects.exportHelp'), initial: './loop.ts', okLabel: t('projects.exportScenario'),
+    })
+    if (!path?.trim()) return
+    try {
+      await downloadText('scenario.yaml', portableScenario(yaml, path), 'application/yaml')
+    } catch (err) { setError(errorMessage(err)); setSubmitted(yaml); setResult(null) }
+  }
   const onRun = async () => {
     if (running) return
     setRunning(true)
@@ -91,6 +103,9 @@ export function ReplayPane({
         </Button>
         <Button size="sm" icon={FileCode2} disabled={running} onClick={() => onReplace(starterScenarioYAML(agent))}>
           {t('playground.replayTemplate')}
+        </Button>
+        <Button size="sm" disabled={running || !yaml.trim()} onClick={() => void exportCLI()}>
+          {t('projects.exportScenario')}
         </Button>
         <div className="flex-1" />
         <Button variant="primary" size="sm" icon={Play} loading={running} onClick={() => void onRun()}>

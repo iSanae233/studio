@@ -60,9 +60,21 @@ expect:
 
 Check the captured replies in order. A mismatch on the second reply can point to an extra send in the first turn. **Unasserted** means no assertions ran. **Stale** means the draft or scenario has changed since the run.
 
-Keep `loop:` out of draft scenarios. The editor supplies the source. Check the source label and any warnings about unsaved YAML or shared packages. Draft testing requires a compatible runtime and leaves the live definition unchanged.
+Keep `loop:` and `loop_source:` out of draft scenarios. The editor supplies the source. Check the source label and any warnings about unsaved YAML or shared packages. Draft testing requires a compatible runtime and leaves the live definition unchanged.
+
+## Run the same scenario locally
+
+In a project created by `sandclave init`, **Edit mock** opens the managed starter at `scenarios/echo.yaml`. **Test draft** uses your editor contents. **Apply & save** updates the agent. Review any captured messages or tool results before choosing **Save scenario** to write the test separately. Run `sandclave loop test scenarios/echo.yaml` from the project directory. The test follows the configured agent even if its loop becomes a directory.
+
+Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads only marked files and refuses stale revisions. Download your edits before reloading a conflict. On connections without project scenario storage, use **Download YAML** and run `sandclave loop test -config . -agent echo downloaded.yaml` against the saved agent.
+
+In **Replay & Eval**, choose **Export for CLI** and supply a loop path relative to the downloaded file. Check captured data, mocked tools, and missing inputs before sharing it. Restore local package references if needed. Run `sandclave loop test scenario.yaml` or `sandclave loop test -json scenario.yaml`.
+
+Each file contains one YAML document. Unknown fields, uncaught errors and per-message timeouts fail the test. An explicit `expect: []` checks for silence. Omit it to allow any replies. Use `expect_contains` for ordered substrings, `expect_ops` for an ordered subsequence or `expect_ops_exact` for the entire recorded operation list. Use `forbid_ops: [llm.chat]` to verify a local command avoids model calls. Use `expect_error` to require an uncaught error containing a particular string. Send operations are checked through replies. Mocked scenarios cannot verify live provider access, grants or sandbox availability.
 
 ## Choose the right run
+
+**Send** targets the live version of an existing agent. **Apply, save and send** confirms the active draft before writing. Creating an agent requires that first apply. **Test draft** uses mock services and leaves deployment state alone.
 
 | Question | Where to look |
 | --- | --- |

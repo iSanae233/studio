@@ -1,4 +1,9 @@
 {
+  "limits.off": "Disabled",
+  "limits.fromDefault": "default",
+  "limits.fromConfig": "configured",
+  "limits.resolved": "resolved",
+  "limits.effective": "Effective at startup",
   "limits.title": "Limits & Presets",
   "limits.subtitle": "All deployment quotas, named preset profiles, runtime limits, and per-user daily token caps in one view.",
   "limits.cellSection": "Virtual cell quotas",
@@ -6,7 +11,7 @@
   "limits.presetsSection": "Presets & profiles directory",
   "limits.presetsSubtitle": "Reusable named configurations available to agents and channels.",
   "limits.runtimeSection": "Runtime & sandbox limits",
-  "limits.runtimeSubtitle": "Active limits read from runtime configuration; edit in Raw YAML.",
+  "limits.runtimeSubtitle": "Startup values include defaults. Other sections show saved YAML and may differ until restart.",
   "limits.usersSection": "User daily quotas",
   "limits.usersSubtitle": "Per-user daily token caps and current consumption.",
   "limits.unlimited": "Unlimited",

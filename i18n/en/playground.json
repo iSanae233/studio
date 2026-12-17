@@ -1,4 +1,6 @@
 {
+  "playground.noTranscript": "Transcript unavailable",
+  "playground.noContent": "Trace events exist, but no messages are available. Open Trace to inspect operations.",
   "playground.title": "Playground",
   "playground.subtitle": "Chat with an agent turn by turn. Each thread is its own session, with every operation traced.",
   "playground.loadingAgents": "Loading agents…",

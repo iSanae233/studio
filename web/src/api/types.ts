@@ -37,6 +37,7 @@ export interface Template {
 }
 
 export interface Catalog {
+  runtime_limits?: Record<string, { value: string | number; source: string; unit?: string }>
   models: string[] | null
   tools: string[] | null
   capabilities: string[] | null
@@ -109,7 +110,18 @@ export interface AgentFiles {
   project?: string
 }
 
+export interface SavedScenario {
+  id: string
+  path: string
+  yaml: string
+  revision: string
+}
+
 export interface AgentDetail {
+  scenarios?: SavedScenario[]
+  source_path?: string
+  managed_file?: string
+  managed_dir?: string
   ok: boolean
   name: string
   source: string

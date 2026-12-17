@@ -2,6 +2,12 @@
 
 Use this reference to look up YAML keys, defaults and deployment settings. For a working configuration, start with the [Quick start](quick-start.md).
 
+## Inspect effective settings
+
+Run `sandclave config explain -config .` for session and egress limits. Add `-agent helper` for the model, history budget, capability list, shell profile and persistent flag. Select one setting with `-field runtime.sessions.idle_unload`. Compare two configurations with `sandclave config diff -config . -against ../staging -agent helper`. Reports deliberately include only these fields. A source of `resolved` means the decoded value cannot distinguish omission from an explicit zero value.
+
+In Studio, **Limits & Presets** shows host startup limits separately from saved YAML. Omitting `runtime.limits.ephemeral_per_tenant` selects 16 and omitting `runtime.sessions.idle_unload` selects 30 minutes. Explicit zero disables the corresponding cap or unload timer. Virtual cells have separate limits.
+
 ## Configuration Guide
 
 Define agents and their connections in `sandclave.yaml` or a [configuration directory](#config-directories--config-dir). Leave out `agents` to start with an empty instance. Every agent referenced by a channel or trigger must exist.

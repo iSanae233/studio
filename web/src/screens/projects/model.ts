@@ -1,3 +1,4 @@
+import { parse } from 'yaml'
 import type { AgentDetail, Catalog, Template, LoopTestResult, Mtime } from '@/api/types'
 import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
@@ -20,6 +21,9 @@ export type ProjectTabInput =
   | { kind: 'package-file'; pkg: string; file: string }
 
 export interface ScenarioDraft {
+  dirty?: boolean
+  revision?: string
+  path?: string
   generatedFromCommand?: boolean
   id: string
   name: string
@@ -56,6 +60,37 @@ export interface AgentDraft {
   liveOnly?: boolean
   revision?: string
   mtime: number
+}
+
+// One source of truth for editor diagnostics, tests, validation and writes.
+// Do not fall back to stale form data when raw YAML is invalid.
+export function draftSnapshot(d: AgentDraft) {
+  const agent_yaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
+  const config = parse(agent_yaml)
+  if (!config || typeof config !== 'object' || Array.isArray(config) ||
+      (config.model != null && typeof config.model !== 'string') ||
+      (config.project != null && typeof config.project !== 'string') ||
+      (config.capabilities != null && (!Array.isArray(config.capabilities) ||
+        config.capabilities.some((v: unknown) => typeof v !== 'string')))) {
+    return null
+  }
+  return {
+    model: String(config.model ?? ''),
+    capabilities: (config.capabilities ?? []) as string[],
+    request: {
+      agent_yaml,
+      loop: d.loopFiles ? (d.loopFiles[d.loopEntry] ?? '') : d.loop,
+      loop_files: d.loopFiles ?? undefined,
+      loop_entry: d.loopFiles ? d.loopEntry : undefined,
+      instructions: d.instructions,
+      spawn: d.form.spawn,
+      project: String(config.project ?? '').trim() || undefined,
+    },
+  }
+}
+
+export function tryDraftSnapshot(d: AgentDraft) {
+  try { return draftSnapshot(d) } catch { return null }
 }
 
 export interface PackageFileDraft {

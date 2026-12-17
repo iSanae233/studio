@@ -61,6 +61,28 @@ try {
   fs.writeFileSync(startersMod, jsSrc, 'utf8')
   const mod = await import(startersMod)
 
+  // Pair the Studio checkout with an explicit Runtime binary. Keep normal
+  // standalone Studio builds independent of Go and sibling repositories.
+  if (process.env.SANDCLAVE_BIN) {
+    const bin = path.resolve(process.env.SANDCLAVE_BIN)
+    const descriptor = JSON.parse(execFileSync(bin, ['loop', 'catalog'], { encoding: 'utf8' }))
+    const generated = fs.readFileSync(path.join(webRoot, 'src/script/standardLoops.generated.ts'), 'utf8')
+    if (!generated.includes('export const standardLoopsDescriptor = ' + JSON.stringify(descriptor, null, 2) + ' as const')) {
+      throw new Error('Runtime descriptor differs from Studio. Run make docs-sync.')
+    }
+    for (const r of [
+      { id: 'echo', code: mod.defaultEchoStarter, scenarioYaml: mod.defaultEchoScenarioYaml() },
+      { id: 'chat', code: mod.standardChatStarter, scenarioYaml: mod.standardChatScenarioYaml() },
+      { id: 'reader', code: mod.standardFileReaderStarter, scenarioYaml: mod.standardFileReaderScenarioYaml() },
+      ...mod.LOOP_RECIPES,
+    ]) {
+      const file = path.join(tmpDir, r.id + '.yaml')
+      fs.writeFileSync(file, 'loop_source: ' + JSON.stringify(r.code(2)) + '\n' + r.scenarioYaml)
+      execFileSync(bin, ['loop', 'test', file], { stdio: 'inherit', timeout: 30000 })
+      console.log('Passed recipe', r.id)
+    }
+  }
+
   const snippets = [
     ['echoStarter', mod.defaultEchoStarter(2)],
     ['chatStarter', mod.defaultChatStarter(2)],

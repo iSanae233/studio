@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  adoptTab, NEW_DRAFT, tabId,
+  draftSnapshot, tryDraftSnapshot, adoptTab, NEW_DRAFT, tabId,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
   closeTab,
@@ -12,7 +12,32 @@ import {
 } from './model'
 import { initialForm } from '../builder/model'
 
+const testForm = () => initialForm('a', null, null, {
+  models: [],
+  tools: [],
+  capabilities: [],
+  default_capabilities: [],
+  safety_profiles: [],
+  memory_profiles: [],
+  prompt_keys: [],
+  prelude_version: 2,
+  templates: [],
+})
+
 describe('projects/model', () => {
+  it('uses raw YAML for model, grants and project and rejects invalid overrides', () => {
+    const d = {
+      name: 'demo', detail: null, dirty: true, spawn: false, mtime: 0, instructions: '',
+      rawDirty: true, yaml: 'model: current\nproject: demo\ncapabilities: [scheduler]',
+      form: { ...testForm(), model: 'stale', project: 'old', spawn: false },
+      loop: 'stale', loopEntry: 'main.ts', loopFiles: { 'main.ts': 'current' },
+    } satisfies AgentDraft
+    expect(draftSnapshot(d)).toMatchObject({ model: 'current', capabilities: ['scheduler'],
+      request: { project: 'demo', loop: 'current', agent_yaml: d.yaml } })
+    expect(tryDraftSnapshot({ ...d, yaml: 'model: [' })).toBeNull()
+    expect(tryDraftSnapshot({ ...d, yaml: 'project: []' })).toBeNull()
+  })
+
   it('adopts only the new draft tabs and keeps each file identity', () => {
     const tab = openTab([], { kind: 'agent-loop', name: NEW_DRAFT, spawn: false, file: 'lib/reply.ts' }).tabs[0]
     const saved = adoptTab(tab, 'helper', true)
@@ -71,17 +96,7 @@ describe('projects/model', () => {
   })
 
   it('orders dirty drafts: packages -> spawn profiles -> static agents', () => {
-    const emptyForm = initialForm('a', null, null, {
-      models: [],
-      tools: [],
-      capabilities: [],
-      default_capabilities: [],
-      safety_profiles: [],
-      memory_profiles: [],
-      prompt_keys: [],
-      prelude_version: 2,
-      templates: [],
-    })
+    const emptyForm = testForm()
     const agents: AgentDraft[] = [
       {
         name: 'lead',

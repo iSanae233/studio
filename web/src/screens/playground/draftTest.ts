@@ -15,6 +15,7 @@ export interface DraftTestInput {
   loopEntry?: string
   instructions?: string
   model?: string
+  agentYaml?: string
   savedInstructions?: string
   savedModel?: string
   dirtyPackages?: string[]
@@ -52,6 +53,7 @@ export function computeDraftDigest(input: {
   loopEntry?: string
   instructions?: string
   model?: string
+  agentYaml?: string
 }): string {
   const files = input.loopFiles
     ? Object.keys(input.loopFiles)
@@ -59,7 +61,7 @@ export function computeDraftDigest(input: {
         .map((k) => `${k}\0${input.loopFiles![k]}`)
         .join('\0\0')
     : (input.loop ?? '')
-  return fnv1a([input.yaml, input.loopEntry ?? '', files, input.instructions ?? '', input.model ?? ''].join('\u0001'))
+  return fnv1a([input.yaml, input.loopEntry ?? '', files, input.instructions ?? '', input.model ?? '', input.agentYaml ?? ''].join('\u0001'))
 }
 
 export function supportsDraftLoopTest(runtime: State | null): boolean {
@@ -104,7 +106,7 @@ export function buildDraftLoopTestRequest(input: DraftTestInput): DraftTestBuild
     return { ok: false, blockedReason: 'projects.draftTest.blockedAgentMismatch' }
   }
   const yamlLoop = typeof parsed.loop === 'string' ? parsed.loop.trim() : ''
-  if (yamlLoop) {
+  if (yamlLoop || parsed.loop_source != null || parsed.packages != null) {
     return { ok: false, blockedReason: 'projects.draftTest.blockedYamlLoop' }
   }
 

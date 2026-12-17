@@ -4,7 +4,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ExternalLink, Plus } from 'lucide-react'
 import type { Client } from '@/api/client'
-import { IconButton } from '@/components/ui'
+import { Button, IconButton } from '@/components/ui'
 import { t } from '@/i18n'
 import { MOD } from '@/nav'
 import { ChatPane, type ChatPaneHandle } from '@/screens/playground/ChatPane'
@@ -28,11 +28,11 @@ export const RunPanel = forwardRef<
     /** The applied agent; '' before a new agent's first apply. */
     agent: string
     hint?: string
-    /** Ctrl+Enter and Send apply pending edits, then run. */
+    onApplyRun?: () => void
     onRun: () => void
     onOpenPlayground: () => void
   }
->(function RunPanel({ client, agent, hint, onRun, onOpenPlayground }, handle) {
+>(function RunPanel({ client, agent, hint, onRun, onApplyRun, onOpenPlayground }, handle) {
   const s = useChatSession(client, agent, { threads: false })
   const { switchAgent } = s
   const [draft, setDraft] = useState('')
@@ -79,7 +79,7 @@ export const RunPanel = forwardRef<
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex min-h-0 flex-[3] flex-col">
-        <ChatPane
+        <ChatPane historyUnavailable={!!s.events?.length}
           ref={chat}
           agent={agent === '' ? t('builder.notAppliedYet') : agent}
           thread={s.thread}
@@ -97,6 +97,7 @@ export const RunPanel = forwardRef<
           emptyHint={hint ?? t('builder.runEmptyHint')}
           actions={
             <>
+              {onApplyRun && <Button size="sm" disabled={!draft.trim() || s.busy()} onClick={onApplyRun}>{t('projects.saveRun')}</Button>}
               {last && !draft && <button type="button" className="text-xs text-accent" onClick={() => { setDraft(last); chat.current?.focusComposer() }}>{t('builder.reuse')}</button>}
               <IconButton icon={Plus} label={t('builder.newThread')} onClick={s.newThread} disabled={agent === ''} />
               <IconButton icon={ExternalLink} label={t('builder.openPlayground')} onClick={onOpenPlayground} disabled={agent === ''} />

@@ -263,6 +263,10 @@ export class Client {
     return this.json('POST', '/admin/api/studio/agents/validate', req, signal)
   }
 
+  saveScenario(agent: string, id: string, yaml: string, revision?: string): Promise<T.SavedScenario> {
+    return this.json('PUT', `/admin/api/studio/agents/${enc(agent)}/scenarios/${enc(id)}`, { yaml, revision })
+  }
+
   putAgent(name: string, req: T.AgentRequest, signal?: AbortSignal): Promise<T.ApplyResult> {
     return this.json('PUT', '/admin/api/studio/agents/' + enc(name), req, signal)
   }

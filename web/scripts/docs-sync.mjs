@@ -21,6 +21,7 @@ const studioRoot = path.resolve(scriptDir, '..', '..')
 const runtimeRoot = path.resolve(studioRoot, runtimeFlag(process.argv.slice(2)) || process.env.SANDCLAVE_DIR || '../sandclave')
 
 const PAIRS = [
+  ['api/scenario-ops.json', 'web/src/script/scenario-ops.generated.json'],
   ['api/openapi/users.yaml', 'docs/openapi/users.yaml'],
   ['api/ts/af.d.ts', 'docs/ts/af.d.ts'],
   ['api/ts/standard_tools.d.ts', 'docs/ts/standard_tools.d.ts'],

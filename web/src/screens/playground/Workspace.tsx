@@ -37,7 +37,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const wanted = params.get('agent') ?? ''
 
   const s = useChatSession(client, agents.includes(wanted) ? wanted : agents[0])
-  const { agent, switchAgent } = s
+  const { agent, switchAgent, openThread } = s
+  const wantedThread = params.get('thread')
   const [filter, setFilter] = useState<TraceFilter>('All events')
   const scope = JSON.stringify([agent, s.thread])
   const [composers, setComposers] = useState<Partial<Record<string, Composer>>>({})
@@ -76,8 +77,16 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   // The address bar can change under the open screen (a "chat with" link, the
   // back button); follow it like a pick from the select.
   useEffect(() => {
-    if (agents.includes(wanted)) switchAgent(wanted)
-  }, [wanted, agents, switchAgent])
+    if (!agents.includes(wanted)) return
+    switchAgent(wanted)
+    if (wantedThread) {
+      void openThread(wantedThread)
+      // Consume the handoff once. Refreshing the agent list must not reset a new chat.
+      const next = new URLSearchParams(params)
+      next.delete('thread')
+      setParams(next, { replace: true })
+    }
+  }, [wanted, wantedThread, agents, switchAgent, openThread, params, setParams])
 
   // A refresh can find the open agent deleted: move to one that still exists.
   useEffect(() => {
@@ -277,7 +286,7 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
           </Panel>
         }
         right={
-          <ChatPane
+          <ChatPane historyUnavailable={!!s.events?.length}
             key={scope}
             ref={chat}
             agent={agent}

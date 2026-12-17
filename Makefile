@@ -34,4 +34,11 @@ SANDCLAVE_DIR ?= ../sandclave
 docs-sync:
 	node web/scripts/docs-sync.mjs --runtime "$(SANDCLAVE_DIR)"
 
-.PHONY: install desktop web test docs-sync
+test-runtime: web
+	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
+	(cd "$(SANDCLAVE_DIR)" && CGO_ENABLED=0 go build -o "$$tmp/sandclave" ./cmd/sandclave); \
+	cmp "$(SANDCLAVE_DIR)/api/scenario-ops.json" web/src/script/scenario-ops.generated.json; \
+	SANDCLAVE_BIN="$$tmp/sandclave" node web/scripts/check-starters.mjs; \
+	SANDCLAVE_BIN="$$tmp/sandclave" node web/scripts/check-workflow.mjs
+
+.PHONY: install desktop web test docs-sync test-runtime

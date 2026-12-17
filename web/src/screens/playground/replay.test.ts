@@ -1,10 +1,11 @@
+import { parse } from 'yaml'
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
 import type { Message } from './model'
 import {
   buildRunFromLiveThread,
   compareRuns,
-  exportTraceScenario,
+  exportTraceScenario, portableScenario,
   findCandidateCallSites,
   sliceTraceAt,
   starterScenarioYAML,
@@ -23,6 +24,23 @@ const sampleEvents: TraceEvent[] = [
 ]
 
 describe('playground replay helpers', () => {
+  it('makes the local loop authoritative for CLI exports', () => {
+    const yaml = portableScenario('loop_source: private\npackages: {x: /private}\nexpect: [hi]', '../src/chat.ts')
+    expect(parse(yaml)).toEqual({ loop: '../src/chat.ts', expect: ['hi'] })
+  })
+
+  it('exports observable operations once and flags a missing turn input', () => {
+    const result = exportTraceScenario('helper', [], [
+      sampleEvents[0], sampleEvents[1], { ...sampleEvents[1], op: 'send' },
+      { ...sampleEvents[1], op: 'tools.declared' },
+      { ...sampleEvents[0], turn: 't2', text: '' },
+      { ...sampleEvents[1], turn: 't2', kind: 'turn.skip', op: 'session.skip' },
+      { ...sampleEvents[1], turn: 't2', op: 'session.skip' },
+    ])
+    expect(parse(result.yaml).expect_ops).toEqual(['llm.chat', 'session.skip'])
+    expect(result.warnings).toContain('missing_input')
+  })
+
   it('slices trace state accurately at any scrub step', () => {
     const mid = sliceTraceAt(sampleEvents, 2)
     expect(mid.step).toBe(2)

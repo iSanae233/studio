@@ -51,6 +51,7 @@ import { ComposeDiffDialog } from './projects/ComposeDiffDialog'
 import { ComposePanel } from './projects/ComposePanel'
 import { QuickOpenDialog, type QuickOpenItem } from './projects/QuickOpenDialog'
 import { StandardToolsDialog } from './projects/StandardToolsDialog'
+import { ScenarioActions } from './projects/ScenarioActions'
 import { RecipesDialog } from './projects/RecipesDialog'
 import { ResultsDrawer, type DrawerTab } from './projects/ResultsDrawer'
 import { TabBar } from './projects/TabBar'
@@ -58,7 +59,7 @@ import { TopologyView } from './projects/TopologyView'
 import { commandScenarioId, useProjectsWorkspace } from './projects/useProjectsWorkspace'
 import type { TopologyJumpTarget } from '@/lib/topology'
 import {
-  NEW_DRAFT, newAgentDraft, adoptTab,
+  NEW_DRAFT, newAgentDraft, adoptTab, draftSnapshot, tryDraftSnapshot,
   agentDraftKey,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
@@ -183,7 +184,7 @@ export default function Projects() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const workspace = useProjectsWorkspace({ client, runtime, drafts, pkgDrafts })
+  const workspace = useProjectsWorkspace({ client, runtime, drafts, pkgDrafts, catalog })
 
   const runPanel = useRef<RunPanelHandle>(null)
   const editorViewRef = useRef<EditorView | null>(null)
@@ -208,9 +209,9 @@ export default function Projects() {
     return a + p
   }, [drafts, pkgDrafts])
 
-  useUnsavedGuard(dirtyCount > 0, {
+  useUnsavedGuard(dirtyCount > 0 || workspace.dirtyScenarios, {
     title: t('common.discardTitle'),
-    message: t('projects.discardMessage'),
+    message: t(workspace.dirtyScenarios ? 'projects.scenarioDiscard' : 'projects.discardMessage'),
     confirmLabel: t('common.discard'),
     danger: true,
   })
@@ -412,13 +413,16 @@ export default function Projects() {
     const last = pkg || !tabs.some((other) => other.id !== id && other.kind !== 'package-file' &&
       other.name === tab.name && other.spawn === tab.spawn)
     if (last) {
-      const dirty = pkg ? pkgDrafts[key]?.dirty : drafts[key]?.dirty || drafts[key]?.liveOnly
+      const dirty = pkg ? pkgDrafts[key]?.dirty : drafts[key]?.dirty || drafts[key]?.liveOnly || (!tab.spawn && workspace.hasScenarioEdits(tab.name))
       if (dirty && !(await confirm({
         title: t('common.discardTitle'), message: t('projects.closeDraft', { key }),
         confirmLabel: t('common.discard'), danger: true,
       }))) return
       if (pkg) setPkgDrafts(({ [key]: removed, ...rest }) => rest)
-      else setDrafts(({ [key]: removed, ...rest }) => rest)
+      else {
+        if (!tab.spawn) workspace.resetScenarios(tab.name)
+        setDrafts(({ [key]: removed, ...rest }) => rest)
+      }
     }
     closeEditor(id)
     if (tabs.length === 1) backToAgents()
@@ -474,7 +478,8 @@ export default function Projects() {
       const draft = drafts[agentDraftKey(activeTab.name, activeTab.spawn)]
       if (!draft) return null
       const isMulti = !!draft.loopFiles && Object.keys(draft.loopFiles).length > 0
-      const caps = effectiveCapabilities(draft.form.capabilities, catalog)
+      const snapshot = tryDraftSnapshot(draft)
+      const caps = snapshot ? effectiveCapabilities(snapshot.capabilities, catalog) : []
       const src = isMulti ? (draft.loopFiles![activeTab.file] ?? '') : draft.loop
       return {
         kind: 'agent-loop',
@@ -578,7 +583,8 @@ export default function Projects() {
           savedCount++
         } else {
           const d = item.draft
-          const agentYaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
+          const snapshot = draftSnapshot(d)
+          if (!snapshot) throw new Error(t('projects.invalidConfig'))
           const first = d.name === NEW_DRAFT
           const name = first ? d.form.name.trim() : d.name
           const spawn = d.form.spawn
@@ -595,14 +601,37 @@ export default function Projects() {
             if (!await confirm({ title: t('builder.overwriteTitle'), message: t('builder.overwriteMessage', { name }),
               confirmLabel: t('builder.forceSave'), danger: true })) return false
           }
+          if (intent !== 'live' && d.detail?.source_path) {
+            const files = snapshot.request.loop_files
+            const single = !files || (Object.keys(files).length === 1 && d.detail.loop_mode === 'file' &&
+              d.detail.managed_file?.split(/[\\/]/).pop() === snapshot.request.loop_entry)
+            const destination = single ? d.detail.managed_file : d.detail.managed_dir
+            if (destination && destination !== d.detail.source_path && !await confirm({
+              title: t('projects.moveSource'),
+              message: t('projects.moveHelp', { source: d.detail.source_path, destination }),
+              confirmLabel: t('projects.moveConfirm'),
+            })) return false
+          }
+          const grants = effectiveCapabilities(snapshot.capabilities, catalog)
+          const files = snapshot.request.loop_files
+          const entry = snapshot.request.loop_entry ?? 'loop.ts'
+          const missing = new Set<string>()
+          for (const [file, source] of Object.entries(files ?? { [entry]: snapshot.request.loop })) {
+            const issues = analyze(source, {
+              preludeVersion: catalog.prelude_version || 2, capabilities: grants,
+              requireLoop: file === entry, bundleFiles: files, activeFile: files ? file : undefined, packageFiles,
+            })
+            for (const issue of issues) {
+              if (issue.code === 'capability.missing' && issue.capability) missing.add(issue.capability)
+            }
+          }
+          if (missing.size && !await confirm({
+            title: t('projects.grantsTitle'),
+            message: t('projects.grantsWarning', { name, grants: [...missing].sort().join(', ') }),
+            confirmLabel: t('projects.applyAnyway'),
+          })) return false
           const res = await client.putAgent(name, {
-            agent_yaml: agentYaml,
-            loop: d.loopFiles ? (d.loopFiles[d.loopEntry] ?? d.loop) : d.loop,
-            loop_files: d.loopFiles ?? undefined,
-            loop_entry: d.loopFiles ? d.loopEntry : undefined,
-            instructions: d.instructions,
-            spawn,
-            project: d.form.project || undefined,
+            ...snapshot.request,
             apply: true,
             persist: intent !== 'live',
             force: intent === 'force',
@@ -610,13 +639,10 @@ export default function Projects() {
             expect_revision: d.revision,
           })
           if (intent === 'live' && !res.applied) throw new Error(res.note || t('builder.notApplied'))
-          if (intent !== 'live' && (!res.persisted || res.persist_error)) {
-            throw new Error(res.applied
-              ? t('builder.persistFailed', { error: res.persist_error || res.note || name })
-              : res.note || t('builder.notApplied'))
-          }
+          const persistFailed = intent !== 'live' && (!res.persisted || !!res.persist_error)
+          if (persistFailed && !res.applied) throw new Error(res.note || t('builder.notApplied'))
           if (!res.applied) inactive.push(name)
-          const detail = first || d.rawDirty ? await client.agent(name, undefined, { spawn }).catch(() => null) : null
+          const detail = first || d.rawDirty || d.detail?.source_path ? await client.agent(name, undefined, { spawn }).catch(() => null) : null
           setDrafts(prev => {
             const cur = prev[akey]
             if (!cur) return prev
@@ -625,9 +651,9 @@ export default function Projects() {
             next[dest] = {
               ...cur, name, spawn, form: { ...cur.form, name, spawn },
               detail: detail ?? (cur.detail && { ...cur.detail, instructions: d.instructions,
-                model: d.form.model, persisted: !!res.persisted, agent_yaml: agentYaml }),
-              dirty: cur !== d, liveOnly: !res.persisted,
-              revision: res.persisted ? res.files?.revision : cur.revision,
+                model: snapshot.model, persisted: !!res.persisted, agent_yaml: snapshot.request.agent_yaml }),
+              dirty: cur !== d, liveOnly: persistFailed || !res.persisted,
+              revision: res.persisted ? res.files?.revision ?? detail?.files?.revision : cur.revision,
               mtime: res.persisted ? res.files?.mtime ?? detail?.files?.mtime ?? cur.mtime : cur.mtime,
             }
             return next
@@ -645,6 +671,7 @@ export default function Projects() {
               navigate('/agents/' + encodeURIComponent(name) + (spawn ? '?spawn=true' : ''), { replace: true, state: SKIP_GUARD })
             }
           }
+          if (persistFailed) throw new Error(t('builder.persistFailed', { error: res.persist_error || res.note || name }))
           savedCount++
         }
       }
@@ -676,7 +703,7 @@ export default function Projects() {
     const pkg = tab.kind === 'package-file'
     const key = pkg ? packageDraftKey(tab.pkg, tab.file) : agentDraftKey(tab.name, !!tab.spawn)
     const before = pkg ? pkgDrafts[key] : drafts[key]
-    if (!before || ((before.dirty || ('liveOnly' in before && before.liveOnly)) && !await confirm({
+    if (!before || (((!pkg && !tab.spawn && workspace.hasScenarioEdits(tab.name)) || before.dirty || ('liveOnly' in before && before.liveOnly)) && !await confirm({
       title: t('projects.reload'), message: t('projects.closeDraft', { key }),
       confirmLabel: t('common.discard'), danger: true,
     }))) return
@@ -693,6 +720,7 @@ export default function Projects() {
         } } : prev)
       } else {
         const fresh = draftFromDetail(await client.agent(tab.name, undefined, { spawn: !!tab.spawn }), catalog)
+        if (!tab.spawn) workspace.resetScenarios(tab.name)
         setDrafts((prev) => prev[key] === before ? { ...prev, [key]: fresh } : prev)
       }
     } catch (err) {
@@ -719,7 +747,8 @@ export default function Projects() {
       } else {
         const d = drafts[agentDraftKey(activeTab.name, !!activeTab.spawn)]
         if (!d) return
-        const agentYaml = d.rawDirty ? d.yaml : buildYAML(d.form, d.detail)
+        const snapshot = draftSnapshot(d)
+        if (!snapshot) throw new Error(t('projects.invalidConfig'))
         const invalid = nameError(d.form.name)
         if (invalid) {
           void handleSelectTab({ kind: 'agent-config', name: d.name, spawn: d.spawn })
@@ -727,16 +756,11 @@ export default function Projects() {
         }
         const res = await client.validateAgent({
           name: d.form.name.trim(),
-          agent_yaml: agentYaml,
-          loop: d.loopFiles ? (d.loopFiles[d.loopEntry] ?? d.loop) : d.loop,
-          loop_files: d.loopFiles ?? undefined,
-          loop_entry: d.loopFiles ? d.loopEntry : undefined,
-          instructions: d.instructions,
-          spawn: d.form.spawn,
-          project: d.form.project || undefined,
+          ...snapshot.request,
         })
         if (res.ok) {
-          setNotice({ text: t('projects.validationPassed'), tone: 'success' })
+          setNotice(res.warnings?.length ? { text: res.warnings.join('\n'), tone: 'warning' } :
+            { text: t('projects.validationPassed'), tone: 'success' })
         } else {
           setNotice({ text: (res.errors ?? []).join('\n'), tone: 'danger' })
         }
@@ -983,7 +1007,7 @@ export default function Projects() {
       rawDirty: composeDraft.rawDirty,
       configSource: composeDraft.rawDirty ? composeDraft.yaml : undefined,
       memory: composeDraft.form.memory,
-      capabilities: composeDraft.form.capabilities,
+      capabilities: tryDraftSnapshot(composeDraft)?.capabilities ?? [],
       skills: composeDraft.form.skills,
       defaultCapabilities: catalog.default_capabilities ?? [],
       catalogLoopsDigest: catalog.standard_loops_digest,
@@ -999,7 +1023,7 @@ export default function Projects() {
     return analyzeComposition(
       composeFiles,
       composeEntry,
-      { memory: composeDraft.form.memory, capabilities: composeDraft.form.capabilities, skills: composeDraft.form.skills, rawDirty: composeDraft.rawDirty },
+      { memory: composeDraft.form.memory, capabilities: tryDraftSnapshot(composeDraft)?.capabilities ?? [], skills: composeDraft.form.skills, rawDirty: composeDraft.rawDirty },
       catalog,
       (pluginsData?.packages ?? []).map((p) => p.name),
       composeCallId,
@@ -1167,7 +1191,7 @@ export default function Projects() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const runDraft = drafts[agentDraftKey(activeRunAgent, false)]
-  const run = async () => {
+  const run = async (apply = false) => {
     if (!activeRunAgent || !runDraft || busy || saving.current) return
     setDock('run')
     const panel = runPanel.current
@@ -1175,7 +1199,7 @@ export default function Projects() {
       requestAnimationFrame(() => runPanel.current?.focus())
       return
     }
-    if ((runDraft.dirty || runDraft.name === NEW_DRAFT) && !(await saveAll(runDraft, 'run'))) return
+    if ((apply || runDraft.name === NEW_DRAFT) && !(await saveAll(runDraft, 'run'))) return
     // React may replace the imperative handle on every render. Check the
     // actual target, thread and message before sending after an async save.
     const current = runPanel.current
@@ -1237,6 +1261,14 @@ export default function Projects() {
   const enableCapabilityInActive = (cap: string) => {
     if (!activeTab || activeTab.kind !== 'agent-loop') return
     const akey = agentDraftKey(activeTab.name, !!activeTab.spawn)
+    if (drafts[akey]?.rawDirty) {
+      void handleSelectTab({ kind: 'agent-yaml', name: activeTab.name, spawn: activeTab.spawn })
+      return
+    }
+    if (!catalog.capabilities?.includes(cap)) {
+      setNotice({ tone: 'warning', text: t('projects.unavailableGrant', { cap }) })
+      return
+    }
     patchAgentDraft(akey, (cur) => {
       const base = effectiveCapabilities(cur.form.capabilities, catalog)
       if (base.includes(cap)) return cur
@@ -1293,7 +1325,7 @@ export default function Projects() {
       if (!pd) return null
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
+          <div className="flex min-h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 py-1 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate font-mono text-muted">{`${activeTab.pkg}/${activeTab.file}`}</span>
               {activeLoopStatus && (
@@ -1377,7 +1409,7 @@ export default function Projects() {
               })
             }
             loopSummary={{
-              path: draft.detail?.files?.loop_path || draft.detail?.agent?.loop || draft.loopEntry,
+              path: draft.detail?.source_path || draft.detail?.files?.loop_path || draft.detail?.agent?.loop || draft.loopEntry,
               fileCount: Object.keys(composeFiles).length,
             }}
             hasToolDefs={Object.values(composeFiles).some(src => loopHasToolDefs(src))}
@@ -1421,7 +1453,7 @@ export default function Projects() {
       return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/20 px-3 text-xs">
-            <span className="font-mono text-muted">{sc?.name ?? `${activeTab.scenarioId}.yaml`}</span>
+            {sc && <ScenarioActions draft={draft} scenario={sc} workspace={workspace} />}
           </div>
           <CodeEditor
             key={activeTab.id}
@@ -1613,6 +1645,14 @@ export default function Projects() {
   const undo = composeUndo?.akey === composeTargetKey && composeSnapshot &&
     composeUndo.snapshot === computeCompositionSnapshotDigest(composeSnapshot) && composeDraft?.yaml === composeUndo.nextYaml
     ? <Button size="sm" onClick={handleUndoCompose}>{t('projects.compose.undo')}</Button> : null
+  const missingModel = useMemo(() => {
+    const snapshot = composeDraft && tryDraftSnapshot(composeDraft)
+    if (!snapshot || !catalog.models || catalog.models.includes(snapshot.model || 'default')) return false
+    const { loop, loop_files } = snapshot.request
+    return Object.values(loop_files ?? { loop }).some(source =>
+      analyze(source, { capabilities: [], requireLoop: false, preludeVersion: catalog.prelude_version || 2 })
+        .some(issue => issue.code === 'capability.missing' && issue.capability === 'llm.chat'))
+  }, [composeDraft, catalog.models, catalog.prelude_version])
   const agentBody = composeDraft && activeTab && activeTab.kind !== 'package-file' ? (
     <AgentEditor canEditRawConfig={canEditRawConfig} key={composeTargetKey} draft={composeDraft} tab={activeTab} workspace={workspace}
       compose={composePanel} composeOpen={composeOpen} onToggleCompose={() => setComposeOpen(open => !open)} lastFile={file}
@@ -1666,6 +1706,12 @@ export default function Projects() {
         onSelect={setActiveTabId}
         onClose={handleCloseTab}
       />}
+      {missingModel && composeDraft && <Banner tone="warning">
+        {t('projects.needsModel')}{' '}
+        {catalog.models?.length
+          ? <Button size="sm" onClick={() => void handleSelectTab({ kind: composeDraft.rawDirty ? 'agent-yaml' : 'agent-config', name: composeDraft.name, spawn: composeDraft.spawn })}>{t('projects.chooseModel')}</Button>
+          : <Button size="sm" onClick={() => navigate('/configuration/models')}>{t('projects.addModel')}</Button>}
+      </Banner>}
       {agentBody ?? editorBody}
       <ResultsDrawer
         open={issuesOpen}
@@ -1686,7 +1732,11 @@ export default function Projects() {
         currentDigest={activeStaticAgent ? workspace.digestForAgent(activeStaticAgent, activeTab?.kind === 'agent-scenario' ? activeTab.scenarioId : undefined) : ''}
         loopFiles={activeAgentLoopFiles}
         testing={workspace.testingAgent === activeStaticAgent && !!activeStaticAgent}
-        onRerunDraft={() => activeStaticAgent && void handleTestDraft(activeStaticAgent)}
+        onRerunDraft={() => {
+          if (!activeStaticAgent || !activeSelectedRun) return
+          workspace.selectScenario(activeStaticAgent, activeSelectedRun.scenarioId)
+          void handleTestDraft(activeStaticAgent, activeSelectedRun.scenarioId)
+        }}
         onEditMock={(scenarioId) => {
           if (!activeStaticAgent) return
           void handleSelectTab({ kind: 'agent-scenario', name: activeStaticAgent, scenarioId })
@@ -1864,8 +1914,12 @@ export default function Projects() {
             client={client}
             agent={activeRunAgent === NEW_DRAFT ? '' : activeRunAgent}
             onRun={() => void run()}
-            hint={runDraft?.dirty ? t('projects.saveRun') : t('projects.runLive', { name: activeRunAgent })}
-            onOpenPlayground={() => navigate('/playground?agent=' + encodeURIComponent(activeRunAgent))}
+            onApplyRun={activeRunAgent !== NEW_DRAFT && runDraft?.dirty ? () => void run(true) : undefined}
+            hint={activeRunAgent === NEW_DRAFT ? t('projects.saveRun') :
+              t(runDraft?.dirty ? 'projects.runApplied' : 'projects.runLive', { name: activeRunAgent })}
+            onOpenPlayground={() => navigate('/playground?' + new URLSearchParams({
+              agent: activeRunAgent, thread: runPanel.current?.thread ?? '',
+            }))}
           />
         ) : <p className="p-3 text-muted">{t('projects.pickRun')}</p>}
       </div>
@@ -1978,7 +2032,7 @@ export default function Projects() {
         <StandardToolsDialog
           key={composeTargetKey}
           digest={catalog.standard_tools_digest}
-          capabilities={effectiveCapabilities(composeDraft.form.capabilities, catalog)}
+          capabilities={effectiveCapabilities(tryDraftSnapshot(composeDraft)?.capabilities ?? [], catalog)}
           source={composeFiles[composeEntry] ?? ''}
           files={composeFiles}
           onClose={() => { setToolTarget(null); setStandardOpen(false) }}
@@ -2019,6 +2073,8 @@ export default function Projects() {
       )}
       <RecipesDialog
         compatibleLoops={!!composeAnalysis?.compatibleLoops}
+        available={catalog.capabilities ?? []}
+        granted={effectiveCapabilities(composeSnapshot?.capabilities ?? [], catalog)}
         open={recipesOpen}
         preludeVersion={catalog.prelude_version > 0 ? catalog.prelude_version : 2}
         currentCode={composeDraft ? (composeFiles[composeEntry] ?? composeDraft.loop) : undefined}

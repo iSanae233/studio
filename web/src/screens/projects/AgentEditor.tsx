@@ -4,6 +4,7 @@ import { Banner, Button, Tabs, type TabDef } from '@/components/ui'
 import { CodeEditor } from '@/components/ui/CodeEditor'
 import { t } from '@/i18n'
 import { NEW_DRAFT, type AgentDraft, type ProjectTab, type ProjectTabInput } from './model'
+import { ScenarioActions } from './ScenarioActions'
 import type { useProjectsWorkspace } from './useProjectsWorkspace'
 
 type Section = 'agent-loop' | 'agent-config' | 'agent-prompt' | 'agent-yaml'
@@ -85,7 +86,8 @@ export function AgentEditor({
                   <span>· {draft.rawDirty ? 'YAML' : form.model || t('builder.defaultModel')}</span>
                 </button>
               </div>
-              {draft.rawDirty && <p className="text-xs text-warning">{t('projects.draftTest.warnUnsavedConfig')}</p>}
+              {draft.rawDirty && draft.dirty && draft.yaml !== draft.detail?.agent_yaml && <p className="text-xs text-warning">{t('projects.draftTest.warnUnsavedConfig')}</p>}
+              {(mockOpen || active.dirty) && <ScenarioActions draft={draft} scenario={active} workspace={workspace} />}
               {mockOpen && <CodeEditor key={active.id} language="yaml" value={active.yaml}
                 onChange={val => workspace.updateScenarioYaml(name, active.id, val)} className="h-48 rounded border border-line" />}
             </div>

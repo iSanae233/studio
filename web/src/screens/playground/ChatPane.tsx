@@ -292,9 +292,10 @@ export const ChatPane = forwardRef<
     /** The line beside Send; defaults to the send shortcut. */
     hint?: string
     /** What the empty transcript suggests. */
+    historyUnavailable?: boolean
     emptyHint?: string
   }
->(function ChatPane({ agent, thread, status, messages, sending, stopping, draft, onDraft, attachments, onAttachments, onSend, onStop, onDecideApproval, loadMedia, actions, hint, emptyHint }, handle) {
+>(function ChatPane({ agent, thread, status, messages, sending, stopping, draft, onDraft, attachments, onAttachments, onSend, onStop, onDecideApproval, loadMedia, actions, hint, emptyHint, historyUnavailable }, handle) {
   const { ref, onScroll, pin } = useStickToBottom<HTMLDivElement>(messages, agent + '\n' + thread)
   const input = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -358,8 +359,8 @@ export const ChatPane = forwardRef<
       <div ref={ref} onScroll={onScroll} className="flex min-h-0 flex-1 flex-col overflow-y-auto py-3">
         {messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 py-8 text-center">
-            <div className="text-base font-medium">{t('playground.emptyTitle')}</div>
-            <div className="text-sm text-muted">{emptyHint ?? t('playground.emptyHint')}</div>
+            <div className="text-base font-medium">{historyUnavailable ? t('playground.noTranscript') : t('playground.emptyTitle')}</div>
+            <div className="text-sm text-muted">{historyUnavailable ? t('playground.noContent') : emptyHint ?? t('playground.emptyHint')}</div>
           </div>
         ) : (
           <div className="flex flex-col gap-2">

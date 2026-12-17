@@ -76,11 +76,25 @@ export default function Limits() {
   useScreenActions({ refresh: () => reload() })
 
   const runtimeLimitGroups = useMemo(() => {
-    const view = asRecord(data?.config?.view)
-    if (!view) return []
+    const view = asRecord(data?.config?.view) ?? {}
     const rt = asRecord(view.runtime)
-    const keys = ['sandbox', 'quotas', 'usage', 'scheduler', 'session', 'files', 'http', 'cluster']
+    const keys = ['sandbox', 'quotas', 'usage', 'scheduler', 'sessions', 'limits', 'files', 'http', 'cluster']
     const groups: { name: string; entries: { key: string; value: string }[] }[] = []
+    if (catalog.runtime_limits) {
+      groups.push({
+        name: t('limits.effective'),
+        entries: Object.entries(catalog.runtime_limits).map(([key, setting]) => ({
+          key: key.replace(/^runtime\./, ''),
+          value: [
+            key === 'runtime.sessions.idle_unload'
+              ? setting.value === '0s' ? t('limits.off') : String(setting.value).replace(/(m)0s$/, '$1')
+              : setting.value === 0 ? t('limits.unlimited') : [setting.value, setting.unit].filter(Boolean).join(' '),
+            '(' + (setting.source === 'default' ? t('limits.fromDefault') :
+              setting.source === 'configured' ? t('limits.fromConfig') : t('limits.resolved')) + ')',
+          ].join(' '),
+        })),
+      })
+    }
     if (rt) {
       for (const k of keys) {
         const block = asRecord(rt[k])
@@ -96,7 +110,7 @@ export default function Limits() {
       if (entries.length > 0) groups.push({ name: topKey, entries })
     }
     return groups
-  }, [data?.config?.view])
+  }, [data?.config?.view, catalog.runtime_limits])
 
   const presetRows = useMemo(
     () => [

@@ -96,7 +96,7 @@ export function ResultsDrawer({
     () => runs.find((r) => r.id === selectedRunId) ?? runs[0] ?? null,
     [runs, selectedRunId],
   )
-  const isStale = !!(selectedRun && currentDigest && selectedRun.digest !== currentDigest)
+  const isStale = !!(selectedRun && selectedRun.digest !== currentDigest)
   const [compareBaseId, setCompareBaseId] = useState('')
   const [compareCandId, setCompareCandId] = useState('')
   const playgroundRuns = useMemo(() => runs.map(toPlaygroundRun), [runs])

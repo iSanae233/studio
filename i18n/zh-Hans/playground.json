@@ -1,4 +1,6 @@
 {
+  "playground.noTranscript": "聊天记录不可用",
+  "playground.noContent": "存在追踪事件，但没有可显示的消息。请打开追踪查看操作。",
   "playground.title": "调试台",
   "playground.subtitle": "与智能体逐轮对话。每个对话线程都是独立会话，所有操作都会被追踪。",
   "playground.loadingAgents": "加载智能体中…",

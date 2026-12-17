@@ -140,10 +140,16 @@ expect_ops: [llm.chat, llm.chat]
   if (templateId === 'standard-file-reader-v1' || /\bfiles\.(?:read|meta)\b|\bfiles_read\b/.test(source)) {
     return { id: 'read', yaml: standardFileReaderScenarioYaml() }
   }
-  if (templateId === 'standard-chat-v1' || /\bsandclave:loops\/v1\b|\bllm\.chat\s*\(/.test(source)) {
+  if (templateId === 'standard-chat-v1' || /\.(?:chat|turn)\s*\(/.test(source)) {
     return { id: 'chat', yaml: standardChatScenarioYaml() }
   }
-  return { id: 'echo', yaml: defaultEchoScenarioYaml() }
+  if (source.trim() === defaultEchoStarter().trim()) return { id: 'echo', yaml: defaultEchoScenarioYaml() }
+  // Older CLI projects predate the managed scenario marker.
+  if (source.includes('session.send("echo: " + (msg.text || ""))')) {
+    return { id: 'echo', yaml: 'messages: [{text: hello}]\nexpect: ["echo: hello"]\n' }
+  }
+  // Unknown code has no trustworthy expected reply. Run a smoke test only.
+  return { id: 'sample', yaml: 'messages:\n  - text: hello\n' }
 }
 
 export const LOOP_RECIPES: readonly LoopRecipe[] = [
@@ -494,7 +500,7 @@ expect: [finished]
     titleKey: 'projects.recipe.schedule.title',
     summaryKey: 'projects.recipe.schedule.summary',
     teachesKey: 'projects.recipe.schedule.teaches',
-    requiredCapabilities: ['session.state', 'llm.chat'],
+    requiredCapabilities: ['session.state', 'scheduler', 'llm.chat'],
     standard: true,
     code: (v = 2) => `// af-prelude-version: ${v}
 import { loops } from "sandclave:loops/v1";
@@ -633,7 +639,7 @@ expect_ops: [agent.request, agent.request, llm.chat]
     titleKey: 'projects.recipe.monitor.title',
     summaryKey: 'projects.recipe.monitor.summary',
     teachesKey: 'projects.recipe.monitor.teaches',
-    requiredCapabilities: ['net.search', 'session.state'],
+    requiredCapabilities: ['net.search', 'session.state', 'scheduler'],
     standard: true,
     code: (v = 2) => `// af-prelude-version: ${v}
 import { loops } from "sandclave:loops/v1";
