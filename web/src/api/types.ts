@@ -144,6 +144,12 @@ export interface AgentDetail {
 }
 
 export interface TraceEvent {
+  capture?: 'off' | 'protected' | 'details' | 'payloads'
+  exit_code?: number
+  timed_out?: boolean
+  truncated?: boolean
+  job_state?: string
+  http_status?: number
   seq: number
   ts: string
   agent: string
@@ -289,6 +295,7 @@ export interface ApplyResult {
 }
 
 export interface ChatRequest {
+  trace_details?: boolean
   agent: string
   thread: string
   text: string
@@ -820,6 +827,7 @@ export interface StateStorage {
 }
 
 export interface State {
+  studio_trace_details?: boolean
   studio_shell?: string
   studio_shell_issue?: string
   ok: boolean

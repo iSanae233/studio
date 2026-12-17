@@ -3,7 +3,7 @@
 import type { ApprovalPrompt, MediaPart, TraceEvent } from '@/api/types'
 import type { Tone } from '@/components/ui'
 import { t, type Params } from '@/i18n'
-import { formatTraceDuration, type AggregatedTraceItem } from '@/lib/trace'
+import { formatTraceDuration, traceFailed, tracePreview, type AggregatedTraceItem } from '@/lib/trace'
 
 export interface Status {
   /** Text shown as is: already translated, or the runtime's own words. */
@@ -68,12 +68,12 @@ export function messageID(): number {
 
 export function matchesFilter(ev: TraceEvent, filter: TraceFilter): boolean {
   if (filter === 'Ops only') return !!ev.op
-  if (filter === 'Errors only') return !!ev.err || ev.kind === 'error'
+  if (filter === 'Errors only') return traceFailed(ev)
   return true
 }
 
 export function traceTone(ev: TraceEvent): Tone {
-  if ((!ev.ok && ev.err) || (ev.kind === 'op.end' && !ev.ok)) return 'danger'
+  if (traceFailed(ev)) return 'danger'
   if (ev.kind === 'turn.start' || ev.kind === 'turn.end') return 'neutral'
   if (ev.kind === 'reply') return 'success'
   return 'accent'
@@ -115,7 +115,7 @@ export function traceDetail(ev: TraceEvent): string {
 export function traceItemDetail(item: AggregatedTraceItem): string {
   if (!item.isOp) return traceDetail(item.event)
   const ev = item.event
-  const parts = [ev.tool, ev.model].filter(Boolean)
+  const parts = [ev.tool, ev.model, tracePreview(item)].filter(Boolean)
   if ((ev.tool_calls ?? 0) > 0) parts.push(t('playground.toolCalls', { n: ev.tool_calls ?? 0 }))
   return parts.join('  ')
 }

@@ -21,7 +21,8 @@ import {
 } from '@/components/ui'
 import { hasMessage, t } from '@/i18n'
 import { localDateTime } from '@/lib/format'
-import { aggregateTraceEvents, formatTraceDuration } from '@/lib/trace'
+import { TraceInspector } from '@/components/TraceInspector'
+import { aggregateTraceEvents, formatTraceDuration, traceFailed, tracePreview } from '@/lib/trace'
 import { useDebounced, useScreenActions } from '@/lib/hooks'
 import { useClient } from '@/state/session'
 import { eventTurnId, filterTraceForTurn } from './events/model'
@@ -173,10 +174,12 @@ export default function Events() {
   const selectedSession = selected?.session_id ?? ''
   const selectedTurn = eventTurnId(selected)
   const selectedHasTrace = selected?.has_trace ?? false
+  const [openKey, setOpenKey] = useState<string | null>(null)
   const aggregatedTrace = useMemo(() => aggregateTraceEvents(trace), [trace])
 
   useEffect(() => {
     const gen = ++traceGen.current
+    setOpenKey(null)
     setTrace([])
     setTraceError('')
     if (!selectedSession || !selectedHasTrace) {
@@ -409,7 +412,7 @@ export default function Events() {
                             const tone: Tone = item.isOp
                               ? item.running
                                 ? 'accent'
-                                : !ev.ok || ev.err
+                                : traceFailed(ev)
                                   ? 'danger'
                                   : 'neutral'
                               : (TRACE_KIND_TONE[ev.kind] ?? (ev.ok ? 'neutral' : 'danger'))
@@ -420,10 +423,13 @@ export default function Events() {
                               : typeof ev.duration_ms === 'number' && ev.duration_ms > 0
                                 ? formatTraceDuration(ev.duration_ms)
                                 : ''
+                            const preview = ev.err || (item.isOp ? tracePreview(item) : ev.text)
                             const tokCount = (ev.tokens_in || 0) + (ev.tokens_out || 0)
                             return (
-                              <div key={item.key} className="rounded-ctl border border-line/80 px-2.5 py-1.5 text-xs">
-                                <div className="flex flex-wrap items-center gap-1.5">
+                              <button type="button" key={item.key} onClick={() => setOpenKey(item.key)}
+                                title={t('playground.showRawEvent')}
+                                className="w-full rounded-ctl border border-line/80 px-2.5 py-1.5 text-left text-xs hover:bg-surface2 focus-visible:bg-surface2">
+                                <span className="flex flex-wrap items-center gap-1.5">
                                   <StatusChip tone={tone} pulse={item.running}>
                                     {item.isOp ? ev.op || ev.kind : ev.kind}
                                   </StatusChip>
@@ -445,18 +451,18 @@ export default function Events() {
                                       {durationText}
                                     </span>
                                   )}
-                                </div>
-                                {(ev.err || ev.text) && (
-                                  <div
+                                </span>
+                                {preview && (
+                                  <span
                                     className={cx(
-                                      'mt-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs',
+                                      'mt-1 line-clamp-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs',
                                       ev.err ? 'text-danger' : 'text-muted',
                                     )}
                                   >
-                                    {ev.err || ev.text}
-                                  </div>
+                                    {preview}
+                                  </span>
                                 )}
-                              </div>
+                              </button>
                             )
                           })}
                         </div>
@@ -469,6 +475,7 @@ export default function Events() {
           </div>
         </div>
       )}
+      <TraceInspector item={aggregatedTrace.find(item => item.key === openKey)} onClose={() => setOpenKey(null)} />
     </Page>
   )
 }

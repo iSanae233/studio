@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
-import { aggregateTraceEvents, formatTraceDuration } from './trace'
+import { aggregateTraceEvents, formatTraceDuration, traceFailed, tracePreview, traceRaw } from './trace'
 
 function ev(seq: number, kind: string, extra: Partial<TraceEvent> = {}): TraceEvent {
   return {
@@ -116,5 +116,38 @@ describe('aggregateTraceEvents', () => {
     expect(items[0].event.ok).toBe(false)
     expect(items[0].event.err).toBe('blocked')
     expect(items[1].event.kind).toBe('safety')
+  })
+})
+
+describe('operation inspector', () => {
+  it('shows an exact command even when the host succeeded and the command failed', () => {
+    const start = ev(1, 'op.start', { op: 'shell.run', ok: false, text: '{"cmd":"curl example.org","packages":["curl"]}' })
+    const end = ev(2, 'op.end', { op: 'shell.run', exit_code: 6, ok: true })
+    const [live] = aggregateTraceEvents([start])
+    const [item] = aggregateTraceEvents([start, end])
+    expect(live.key).toBe(item.key)
+    expect(traceFailed(live.event)).toBe(false)
+    expect(traceFailed(item.event)).toBe(true)
+    expect(tracePreview(item)).toContain('curl example.org')
+    expect(JSON.parse(traceRaw(item))).toEqual({ start, end })
+  })
+
+  it('handles metadata-only, truncated and incomplete operations', () => {
+    const end = ev(2, 'op.end', { op: 'http.request', http_status: 403, target: 'example.org' })
+    const [item] = aggregateTraceEvents([end])
+    expect(traceFailed(item.event)).toBe(true)
+    expect(tracePreview(item)).toBe('HTTP 403 · example.org')
+    expect(JSON.parse(traceRaw(item))).toEqual(end)
+    const [partial] = aggregateTraceEvents([ev(1, 'op.start', { op: 'shell.run', text: '{"cmd":"partial…' }), ev(2, 'turn.end')])
+    expect(tracePreview(partial)).toBe('')
+    expect(partial.running).toBe(false)
+    expect(traceFailed(ev(3, 'op.end', { op: 'shell.run', exit_code: 0 }))).toBe(false)
+    expect(traceFailed(ev(4, 'op.end', { op: 'shell.run', exit_code: 0, timed_out: true }))).toBe(true)
+  })
+
+  it('never pairs operations across sessions', () => {
+    const items = aggregateTraceEvents([ev(1, 'op.start', { op: 'shell.run' }), ev(2, 'op.end', { session: 'other', op: 'shell.run' })])
+    expect(items).toHaveLength(2)
+    expect(items[1].startEvent).toBeUndefined()
   })
 })

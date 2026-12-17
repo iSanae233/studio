@@ -5,7 +5,7 @@ import type { AgentDraft } from '@/screens/projects/model'
 import { extractLoopFlow } from '@/script/loopFlow'
 import { extractLoopModules } from '@/script/topology'
 import { lookup } from '@/script/api'
-import { aggregateTraceEvents } from './trace'
+import { aggregateTraceEvents, traceFailed } from './trace'
 
 export type TopologyNodeKind =
   | 'channel'
@@ -982,7 +982,7 @@ export function applyTraceToTopology(
     const bumpNode = (n: TopologyNode, ev: TraceEvent, isActive: boolean, running: boolean, durationMs?: number) => {
       n.live.calls++
       if (running) n.live.inFlightOps++
-      if (!ev.ok || ev.err) n.live.errors++
+      if (traceFailed(ev)) n.live.errors++
       if (durationMs !== undefined) {
         n.live.lastMs = durationMs
         n.live.totalMs += durationMs
@@ -994,7 +994,7 @@ export function applyTraceToTopology(
         if (e.to === n.id && e.kind !== 'loop') {
           e.live.count++
           if (running) e.live.inFlight++
-          if (!ev.ok || ev.err) e.live.errors++
+          if (traceFailed(ev)) e.live.errors++
           if (durationMs !== undefined) e.live.lastMs = durationMs
           if (isActive) e.live.active = true
         }
@@ -1059,7 +1059,7 @@ export function applyTraceToTopology(
     for (const item of aggregated) {
       const ev = item.event
       const isActive = activeSeq !== undefined && (ev.seq === activeSeq || item.startEvent?.seq === activeSeq || item.endEvent?.seq === activeSeq)
-      if (ev.kind === 'error' || (!ev.ok && ev.err)) sawError = true
+      if (traceFailed(ev)) sawError = true
 
       let matched: TopologyNode[] = []
       if (item.isOp && ev.op) {
@@ -1151,7 +1151,7 @@ export function applyTraceToTopology(
     if (item.isOp && ev.op) {
       srcNode.live.calls++
       if (item.running) srcNode.live.inFlightOps++
-      if (!ev.ok || ev.err) srcNode.live.errors++
+      if (traceFailed(ev)) srcNode.live.errors++
       if (isActive) srcNode.live.active = true
 
       const defaults = inferAgentDefaults(srcNodeId)
@@ -1175,7 +1175,7 @@ export function applyTraceToTopology(
 
       dstNode.live.calls++
       if (item.running) dstNode.live.inFlightOps++
-      if (!ev.ok || ev.err) dstNode.live.errors++
+      if (traceFailed(ev)) dstNode.live.errors++
       if (item.durationMs !== undefined) {
         dstNode.live.lastMs = item.durationMs
         dstNode.live.totalMs += item.durationMs
@@ -1204,7 +1204,7 @@ export function applyTraceToTopology(
       }
       matchedEdge.live.count++
       if (item.running) matchedEdge.live.inFlight++
-      if (!ev.ok || ev.err) matchedEdge.live.errors++
+      if (traceFailed(ev)) matchedEdge.live.errors++
       if (item.durationMs !== undefined) matchedEdge.live.lastMs = item.durationMs
       if (isActive) matchedEdge.live.active = true
       continue

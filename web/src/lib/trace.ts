@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import type { TraceEvent } from '@/api/types'
 
 export interface AggregatedTraceItem {
@@ -27,6 +28,7 @@ function matchPendingIndex(pending: { index: number; ev: TraceEvent }[], endEv: 
   const endTool = (endEv.tool ?? '').trim()
   for (let i = pending.length - 1; i >= 0; i--) {
     const startEv = pending[i].ev
+    if (startEv.session !== endEv.session) continue
     if ((startEv.op ?? '') !== endOp) continue
     const startTurn = (startEv.turn ?? '').trim()
     if (startTurn !== '' && endTurn !== '' && startTurn !== endTurn) continue
@@ -83,6 +85,8 @@ export function aggregateTraceEvents(events: TraceEvent[]): AggregatedTraceItem[
           key: out[index].key,
           event: {
             ...ev,
+            target: ev.target || startEv.target,
+            capture: ev.capture ?? startEv.capture,
             tool: ev.tool || startEv.tool,
             model: ev.model || startEv.model,
             messages: ev.messages ?? startEv.messages,
@@ -112,7 +116,7 @@ export function aggregateTraceEvents(events: TraceEvent[]): AggregatedTraceItem[
       const evTurn = (ev.turn ?? '').trim()
       for (let i = pending.length - 1; i >= 0; i--) {
         const pTurn = (pending[i].ev.turn ?? '').trim()
-        if (evTurn === '' || pTurn === '' || pTurn === evTurn) {
+        if (pending[i].ev.session === ev.session && (evTurn === '' || pTurn === '' || pTurn === evTurn)) {
           out[pending[i].index] = {
             ...out[pending[i].index],
             running: false,
@@ -131,4 +135,48 @@ export function aggregateTraceEvents(events: TraceEvent[]): AggregatedTraceItem[
   }
 
   return out
+}
+
+/** The host call can succeed even when the guest command or HTTP request fails. */
+export function traceFailed(ev: TraceEvent): boolean {
+  return Boolean((ev.err && !ev.ok) || ev.kind === 'error' || (ev.kind === 'op.end' && (
+    ev.ok === false || ev.timed_out || (ev.exit_code ?? 0) !== 0 || ev.job_state === 'failed' || (ev.http_status ?? 0) >= 400
+  )))
+}
+
+export function traceObject(text?: string): Record<string, unknown> | undefined {
+  if (!text?.trimStart().startsWith('{')) return
+  try {
+    const obj = JSON.parse(text)
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) return obj
+  } catch { /* A bounded trace can end mid-JSON. Retain the original text. */ }
+}
+
+export function tracePreview(item: AggregatedTraceItem): string {
+  const ev = item.event
+  const text = item.startEvent?.text
+  const input = traceObject(text)
+  const primary = input?.cmd ?? input?.url ?? input?.path ?? input?.query ?? input?.key ?? input?.selector
+  const parts: string[] = []
+  if (ev.timed_out) parts.push(t('playground.opTimeout'))
+  if (ev.exit_code !== undefined) parts.push(t('playground.exitCode', { code: ev.exit_code }))
+  if (ev.http_status !== undefined) parts.push('HTTP ' + ev.http_status)
+  if (ev.job_state) parts.push(ev.job_state)
+  if (typeof primary === 'string') {
+    parts.push(input?.method ? String(input.method) + ' ' + primary : primary)
+  } else if (ev.op === 'llm.chat' && ev.capture === 'details') {
+    const names = traceObject(item.endEvent?.text)?.requested_tools
+    if (Array.isArray(names) && names.length) parts.push(names.filter(n => typeof n === 'string').join(', '))
+  } else if (ev.target && ev.target !== ev.model && ev.target !== ev.tool) {
+    parts.push(ev.target)
+  } else if (text && ev.op === 'tools.run') {
+    parts.push(text.slice(0, 200))
+  }
+  return parts.join(' · ').slice(0, 300).replace(/\s+/g, ' ')
+}
+
+export function traceRaw(item: AggregatedTraceItem): string {
+  return JSON.stringify(item.startEvent && item.endEvent
+    ? { start: item.startEvent, end: item.endEvent }
+    : item.startEvent ?? item.endEvent ?? item.event, null, 2)
 }

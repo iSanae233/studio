@@ -38,7 +38,7 @@ export interface ChatSession {
   loadThreads: () => void
   stop: () => Promise<void>
   /** Starts a turn; false when one is already running or both text and attachments are blank. */
-  send: (text: string, actAs?: string, attachments?: MediaPart[]) => boolean
+  send: (text: string, actAs?: string, attachments?: MediaPart[], traceDetails?: boolean) => boolean
   /** Approves or denies an inline runtime approval prompt. */
   decideApproval: (id: string, approve: boolean) => Promise<void>
   /** True while a turn is in flight, readable before the next render. */
@@ -210,7 +210,7 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
     }
   }, [client])
 
-  const send = (text: string, actAs = '', attachments?: MediaPart[]): boolean => {
+  const send = (text: string, actAs = '', attachments?: MediaPart[], traceDetails = false): boolean => {
     const { agent: a, thread: th } = session.current
     const atts = attachments && attachments.length > 0 ? attachments : undefined
     if (inFlight.current || a === '' || (text.trim() === '' && !atts)) return false
@@ -382,6 +382,7 @@ export function useChatSession(client: Client, initialAgent: string, opts: { thr
           thread: th,
           text,
           ...(atts ? { attachments: atts } : {}),
+          ...(traceDetails ? { trace_details: true } : {}),
           ...(acting ? { act_as_user: acting } : {}),
         },
         onEvent,

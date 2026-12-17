@@ -62,11 +62,15 @@ func TestPairedWorkspace(t *testing.T) {
 		deadline := time.Now().Add(150 * time.Second)
 		for {
 			var state struct {
-				Shell string `json:"studio_shell"`
+				Shell        string `json:"studio_shell"`
+				TraceDetails bool   `json:"studio_trace_details"`
 			}
 			res := call("GET", "/admin/api/state", "")
 			if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil {
 				t.Fatal(err)
+			}
+			if !state.TraceDetails {
+				t.Fatal("paired workspace did not advertise one-turn trace capture")
 			}
 			if strings.HasSuffix(state.Shell, ":"+want) {
 				return
@@ -121,15 +125,15 @@ func TestPairedWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		command, want := `shell.run("wget -T 10 -qO- https://example.com | head -c 256")`, "Example Domain"
+		command, opts, want := "wget -T 10 -qO- https://example.com | head -c 256", "", "Example Domain"
 		if testNix {
-			command, want = `shell.run("hello", {packages: ["hello"]})`, "Hello, world!"
+			command, opts, want = "hello", `, {packages: ["hello"]}`, "Hello, world!"
 		}
 		script := `// af-prelude-version: 2
 function loop(): void {
   while (true) {
-    session.inbox();
-    const result = ` + command + `;
+    const msg = session.inbox();
+    const result = msg.text === "next" ? shell.run("echo ordinary") : shell.run("` + command + `"` + opts + `);
     session.send(result.stdout);
   }
 }`
@@ -138,9 +142,43 @@ function loop(): void {
 		}
 		change("open", "personal")
 		waitShell("ready")
-		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello"}`)
+		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello","trace_details":true}`)
 		if res.Code != 200 || !strings.Contains(res.Body.String(), want) {
 			t.Fatalf("shell chat %d: %.900s", res.Code, res.Body.String()[max(0, res.Body.Len()-900):])
+		}
+		trace := call("GET", "/admin/api/studio/trace/echo/shell", "")
+		var snapshot struct {
+			Events []struct {
+				Kind, Op, Text, Capture string
+				ExitCode                *int `json:"exit_code"`
+			}
+		}
+		if err := json.Unmarshal(trace.Body.Bytes(), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		var input, output bool
+		for _, ev := range snapshot.Events {
+			if ev.Op != "shell.run" || ev.Capture != "details" {
+				continue
+			}
+			if ev.Kind == "op.start" {
+				var opts struct {
+					Cmd      string
+					Packages []string
+				}
+				input = json.Unmarshal([]byte(ev.Text), &opts) == nil && opts.Cmd == command &&
+					(!testNix || strings.Join(opts.Packages, ",") == "hello")
+			}
+			if ev.Kind == "op.end" {
+				output = ev.ExitCode != nil && *ev.ExitCode == 0 && strings.Contains(ev.Text, want)
+			}
+		}
+		if !input || !output {
+			t.Fatalf("missing shell trace details (input=%v, output=%v, events=%d)", input, output, len(snapshot.Events))
+		}
+		next := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"next"}`)
+		if next.Code != 200 || !strings.Contains(next.Body.String(), "ordinary") || strings.Contains(next.Body.String(), "echo ordinary") || !strings.Contains(next.Body.String(), `"capture":"off"`) {
+			t.Fatal("the next message did not revert to metadata-only tracing")
 		}
 		change("stop", "personal")
 		if err := os.WriteFile(loop, original, 0600); err != nil {

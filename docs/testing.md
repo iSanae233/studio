@@ -107,6 +107,12 @@ If you want `/help` live on your local starter, review the pending files before 
 
 ## Read a trace
 
+Open an operation in **Playground → Trace** or **Event Center**. For `shell.run`, check the exit code and timeout first. The host can return `ok: true` when a command exits with code 1. The **Errors only** filter includes these commands and HTTP responses with status 400 or higher.
+
+To inspect a command in the bundled desktop workspace, select **Capture next turn** in **Playground → Trace**, confirm, then send one message. Open the shell row to copy the command, check packages and options, and read stdout and stderr separately. Model calls show the requested tools and finish reason when available. HTTP inputs omit headers, query strings and request bodies.
+
+The option resets after sending. Details stay in the session’s trace buffer until evicted or cleared. Anyone who can read that trace may see sensitive data, even with masking. Review it before sharing. An earlier trace cannot recover an unrecorded command.
+
 1. In **Flow**, identify the branch that ran. In **Trace**, find the first failed operation or safety decision. Check its duration and errors before investigating later events.
 2. Scrub through captured events to inspect their order. Moving the cursor does not reissue requests. Payload capture is optional, so a blank message in the trace alone cannot tell you what the model saw.
 3. Use **From thread** in **Replay & Eval** as a starting point. Review missing payloads, redact sensitive values and supply mock responses. Add `expect` for replies and `expect_ops` for operation order.

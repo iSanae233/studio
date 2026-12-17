@@ -43,6 +43,10 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const wantedThread = params.get('thread')
   const [filter, setFilter] = useState<TraceFilter>('All events')
   const scope = JSON.stringify([agent, s.thread])
+  const canCapture = useSession(s => s.runtime?.studio_trace_details === true)
+  const [captureScope, setCaptureScope] = useState('')
+  const capture = canCapture && captureScope === scope
+  useEffect(() => setCaptureScope(''), [scope, client])
   const [composers, setComposers] = useState<Partial<Record<string, Composer>>>({})
   const { draft, attachments, actAs: acting } = composers[scope] ?? { draft: '', attachments: [], actAs: '' }
   const actAs = showUsers ? acting : ''
@@ -105,7 +109,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   }
 
   const send = () => {
-    if (!s.send(draft, actAs, attachments)) return
+    if (!s.send(draft, actAs, attachments, capture)) return
+    setCaptureScope('')
     patch({ draft: '', attachments: [] })
     chat.current?.pinToEnd()
   }
@@ -218,19 +223,31 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
         }
         center={
           <Panel flush className="flex h-full min-h-0 flex-col">
-            <div role="tablist" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-              <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
-                {t('playground.tabTrace')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'flow'} onClick={() => setMainTab('flow')} className={tabClass(mainTab === 'flow')}>
-                {t('playground.tabFlow')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'replay'} onClick={openReplayTab} className={tabClass(mainTab === 'replay')}>
-                {t('playground.tabReplay')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'compare'} onClick={() => setMainTab('compare')} className={tabClass(mainTab === 'compare')}>
-                {t('playground.tabCompare', { n: runs.length })}
-              </button>
+            <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
+              <div role="tablist" className="flex flex-wrap items-center gap-1">
+                <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
+                  {t('playground.tabTrace')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'flow'} onClick={() => setMainTab('flow')} className={tabClass(mainTab === 'flow')}>
+                  {t('playground.tabFlow')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'replay'} onClick={openReplayTab} className={tabClass(mainTab === 'replay')}>
+                  {t('playground.tabReplay')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'compare'} onClick={() => setMainTab('compare')} className={tabClass(mainTab === 'compare')}>
+                  {t('playground.tabCompare', { n: runs.length })}
+                </button>
+              </div>
+              {canCapture && (mainTab === 'trace' || capture) && (
+                <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-muted" title={t('playground.captureWarning')}>
+                  <input type="checkbox" className="accent-accent" checked={capture}
+                    onChange={async () => {
+                      if (capture) { setCaptureScope(''); return }
+                      if (await confirm({ title: t('playground.captureNext'), message: t('playground.captureWarning'), confirmLabel: t('playground.captureEnable') })) setCaptureScope(scope)
+                    }} />
+                  {t('playground.captureNext')}
+                </label>
+              )}
             </div>
             <div className="min-h-0 flex-1">
               {mainTab === 'trace' && (

@@ -1185,3 +1185,49 @@ test('an older runtime with identity off shows setup instead of dead actions', a
   await expect(page).toHaveURL(/configuration\/identity$/)
   await expect(page.getByRole('button', { name: 'Review YAML changes' })).toBeDisabled()
 })
+
+test('inspect one captured shell turn in Playground and Event Center', async ({ page }) => {
+  await page.route('**/admin/api/state', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), studio_trace_details: true } })
+  })
+  await connectToMock(page)
+  await page.goto('/#/playground?agent=helper')
+  const capture = page.getByRole('checkbox', { name: 'Capture next turn' })
+  await capture.click()
+  await page.getByRole('button', { name: 'Capture once' }).click()
+  await expect(capture).toBeChecked()
+  await page.getByLabel('Message the agent').fill('check shell')
+  const streamed = page.waitForResponse(r => r.url().endsWith('/admin/api/studio/chat'))
+  await page.getByRole('button', { name: 'Send' }).click()
+  const body = await (await streamed).text()
+  const events = body.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)).trace).filter(Boolean)
+  const first = events[0]
+  await expect(capture).not.toBeChecked()
+
+  const inspect = async () => {
+    const row = page.getByRole('button', { name: /shell\.run.*Exit 6/ })
+    await expect(row).toContainText('curl https://example.org')
+    await row.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('Failed', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('curl https://example.org', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Could not resolve host', { exact: true })).toBeVisible()
+    await dialog.getByText('Raw JSON').click()
+    await expect(dialog.getByText(/"kind": "op.start"/)).toBeVisible()
+    await dialog.getByRole('button', { name: 'Done' }).click()
+  }
+  await inspect()
+  await page.getByLabel('Message the agent').fill('ordinary message')
+  const next = page.waitForRequest(r => r.url().endsWith('/admin/api/studio/chat'))
+  await page.getByRole('button', { name: 'Send' }).click()
+  expect((await next).postDataJSON().trace_details).toBeUndefined()
+
+  await page.route('**/admin/api/studio/events*', route => route.fulfill({ json: { ok: true, events: [{
+    id: first.turn, ts: 1700000000, direction: 'inbound', status: 'received', channel: 'studio',
+    chat: first.thread, sender: 'operator', agent: first.agent, session_id: first.session, has_trace: true, outcome: 'answered',
+  }] } }))
+  await page.route('**/admin/api/studio/session-trace*', route => route.fulfill({ json: { ok: true, events } }))
+  await page.goto('/#/events')
+  await inspect()
+})
