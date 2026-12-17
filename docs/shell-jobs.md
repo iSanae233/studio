@@ -2,6 +2,8 @@
 
 An agent can wait for messages across many turns. A shell runs one command in a sandbox when the loop asks for it. Keep the data you need for the next job in project files.
 
+Using Studio Desktop? [Enable the built-in shell](getting-started.md#local-workspaces) and test a command in Playground.
+
 ## Run a bounded check
 
 Send `/check` to look for `README.md` in project `app`. You need `shell.exec`, a shell profile and a configured execution backend. The command is fixed so user input stays out of the shell. For a simple file lookup without starting a job, use [`files.meta`](ops-reference.md#filesmeta).

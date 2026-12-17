@@ -10,6 +10,30 @@ Open **Settings → Local workspaces** to create or switch workspaces, show thei
 
 Switching connections leaves local servers running. Closing Studio stops them by default. Enable **Keep local workspaces running** to hide the window instead. Launch Studio again to bring it back. Choose **Quit Studio and stop all workspaces** for a full shutdown.
 
+### Run a shell command locally
+
+Open the agent’s **Config** tab. Choose **Shell profile → studio**, enable **shell.exec** under capabilities and save the agent. The starter `echo` has no shell access until you grant it. In a live loop, try this inside the message handler, then send a message in Playground.
+
+```ts
+const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
+session.send(check.stdout || check.stderr);
+```
+
+Expect `Linux` and the start of the page. The command uses the `workspace` project. Each job gets a fresh Alpine sandbox. Keep user input out of shell commands. See [Shell jobs and files](shell-jobs.md) for file changes and timeouts.
+
+Studio includes the Alpine filesystem. The sandbox runner installs separately.
+
+- **Windows and macOS** — Windows setup and the macOS `.pkg` download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. For a `.dmg`, portable executable, missing download or new runner version, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
+- **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
+
+| Desktop | Runner | Host requirements |
+| --- | --- | --- |
+| Linux x86-64 or ARM64 | gVisor | User namespaces for rootless execution, delegated cgroup v2 or a systemd scope for limits, and access to `/dev/net/tun` for networking |
+| Windows x86-64 or ARM64 | Microsandbox | Hardware virtualization and Windows Hypervisor Platform enabled |
+| macOS on Apple silicon | Microsandbox | Access to Hypervisor.framework |
+
+**Settings → Local workspaces** shows the active workspace’s status. The startup check runs a fixed command with filtered public networking and makes no web request. The default policy allows public TCP and DNS and blocks private destinations. If setup fails, Studio tests the same sandbox offline. If both attempts fail, the workspace remains usable without a shell. Studio never runs the command directly on the host. Check Logs, then restart the runtime to retry. Custom shell profiles and remote workers keep their own settings.
+
 To deploy a saved agent, choose **Deploy to Sandclave Cloud** in the same panel. Enter your trusted HTTPS runtime origin and a cell access token. Select a saved agent and model, inspect the source and remove any embedded secrets before validating. Validation sends the definition, loop files and instructions to the cell. Confirm activation separately. This requires a cell runtime supporting create-only import. Existing agents cannot be replaced. Configure dependencies and provider keys at the destination. History, memory, scenarios, project data and stored credentials stay local.
 
 ## Install Guide

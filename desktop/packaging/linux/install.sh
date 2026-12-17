@@ -24,3 +24,6 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 echo "Installed Sandclave Studio to $BIN_DIR/sandclave-studio"
+if [ ! -x /usr/bin/runsc ]; then
+  echo "For local shell jobs, install runsc from https://gvisor.dev/docs/user_guide/install/ and restart the workspace." >&2
+fi

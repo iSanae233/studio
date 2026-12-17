@@ -16,6 +16,8 @@ Build, test and debug TypeScript agents in a browser or desktop app. **Compose**
 
 Studio starts its bundled [Sandclave Runtime](https://github.com/sandclave/sandclave) on demand. Each workspace keeps its own files and SQLite database. **Settings → Local workspaces** lets you open another workspace, find its folder, view logs, stop it or keep it running with the window closed. For an existing runtime or the browser app, follow the steps below.
 
+For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows setup and the macOS `.pkg` download Microsandbox from GitHub. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status.
+
 ### 1. Start a local Runtime
 
 Already running Sandclave? [Open Studio](#2-open-studio). Otherwise, [download or build Sandclave](https://github.com/sandclave/sandclave#quick-start) and run these commands from the binary directory. Skip `init` if you already created `first-agent`.

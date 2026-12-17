@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { FolderOpen, Plus, Power, ScrollText, Square } from 'lucide-react'
+import { Download, FolderOpen, Plus, Power, ScrollText, Square } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { errorMessage } from '@/api/client'
 import { Button, Checkbox, Field, IconButton, Input, Section, StatusChip } from '@/components/ui'
 import { t } from '@/i18n'
+import { useStudioShell } from '@/lib/studioShell'
 import { openFolder, workspaces, type WorkspaceStatus } from '@/lib/desktop'
 import { useSession } from '@/state/session'
 import { confirm, confirmDiscardIfDirty } from '@/state/ui'
@@ -17,9 +18,11 @@ export function Workspaces({ disabled = false, onBusy, onAvailable }: {
   const navigate = useNavigate()
   const client = useSession((s) => s.client)
   const current = client?.workspace
+  const shell = useStudioShell()
   const [status, setStatus] = useState<WorkspaceStatus>()
   const [name, setName] = useState<string>()
   const [busy, setBusy] = useState(false)
+  const [installed, setInstalled] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
@@ -77,6 +80,15 @@ export function Workspaces({ disabled = false, onBusy, onAvailable }: {
     <Section title={t('workspace.title')} className={client ? 'col-span-full' : 'p-2'} subtitle={client ? t('workspace.intro') : undefined}>
       {!client && <p className="mb-3 text-sm text-muted">{t('workspace.intro')}</p>}
       <fieldset disabled={busy || disabled} className="flex min-w-0 flex-col gap-3">
+        {status.missing_msb ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <Button size="sm" icon={Download} onClick={() => void run(async () => {
+              setStatus(await workspaces.installMicrosandbox())
+              setInstalled(true)
+            })}>{t('workspace.installMSB', { version: status.missing_msb })}</Button>
+            <span>{t('workspace.installMSBHint')}</span>
+          </div>
+        ) : installed && running && <p role="status" className="text-xs text-muted">{t('workspace.restartMSB')}</p>}
         {status.items.map((item) => (
           <div key={item.name} className="rounded-ctl border border-line p-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -90,6 +102,9 @@ export function Workspaces({ disabled = false, onBusy, onAvailable }: {
                 ? <Button size="sm" icon={ScrollText} onClick={() => navigate('/logs')}>{t('nav.logs')}</Button>
                 : <Button size="sm" onClick={() => open(item.name)}>{t('workspace.open')}</Button>}
             </div>
+            {item.name === current && item.running && shell && (
+              <p role="status" className="mt-1 text-xs text-muted">{shell.message}</p>
+            )}
             {item.error && <p className="mt-1 break-words text-xs text-danger">{item.error}</p>}
           </div>
         ))}

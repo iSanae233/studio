@@ -820,6 +820,7 @@ export interface StateStorage {
 }
 
 export interface State {
+  studio_shell?: string
   ok: boolean
   version: string
   started_at: number

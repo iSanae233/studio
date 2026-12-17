@@ -70,6 +70,14 @@ that runs JavaScript in the window and resizes it, for scripted screen checks.
 
 From this directory, set `SANDCLAVE_DIR` to the Runtime checkout if it is outside the default sibling path `../../sandclave`. Run `npm ci` in `../web` first.
 
+Bundled builds need `curl` and, for Windows or macOS targets, `tar`. [bundle-sandbox.mjs](../web/scripts/bundle-sandbox.mjs) verifies the Alpine root filesystem and caches inputs under `~/.cache/sandclave-studio`. No registry pull is needed when launching the sandbox.
+
+Windows setup and the macOS `.pkg` invoke `sandclave-studio --install-microsandbox` as the desktop user. [microsandbox.go](microsandbox.go) pins the release, architecture-specific GitHub archive and both executable and firmware digests. The pair lives under the Studio data directory in `microsandbox/<version>-<target>`. Studio verifies a fresh private copy before starting the first workspace. Keep the version, hashes and license in sync when updating the pin. Run `SANDCLAVE_TEST_MSB_DOWNLOADS=1 make test` in this directory to verify all three upstream archives. On portable builds, unattended macOS installs and upgrades with a changed pin, use **Settings → Local workspaces → Install Microsandbox**.
+
+The Linux `.deb` depends on `runsc`. Use APT with a repository providing [gVisor](https://gvisor.dev/docs/user_guide/install/). The portable tarball also uses `/usr/bin/runsc`. Studio leaves APT sources and system packages under administrator control.
+
+On a supported machine with public HTTPS, run `SANDCLAVE_TEST_SHELL=1 make test-bundled` to exercise a live request to example.com through the private proxy. The regular paired test also verifies that removing the private sandbox leaves echo usable.
+
     make build        # embed frontend and a matching standalone runtime
     make run          # build and run
     make windows      # cross-compile Windows amd64 and arm64 .exe files (no cgo)
@@ -107,7 +115,7 @@ For tag releases, set the repository variable `SANDCLAVE_RUNTIME_REF` to the ful
 2. **Packaging & signing.** Cross-platform packaging scripts live under
    `desktop/packaging/{windows,macos,linux}` and are wired into
    `.github/workflows/release.yml` (Windows NSIS installer with WebView2
-   bootstrapper check, macOS `.app` / `.dmg` / `.tar.gz`, Linux `.deb` +
+   bootstrapper check, macOS `.app` / `.pkg` / `.dmg` / `.tar.gz`, Linux `.deb` +
    user-local `.tar.gz`, plus `SHA256SUMS.txt` used by the built-in updater).
    Windows Authenticode signing and Apple Developer signing / notarisation are
    not configured yet (macOS builds use ad-hoc `codesign`).

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -50,6 +51,26 @@ func TestPairedWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	waitShell := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(150 * time.Second)
+		for {
+			var state struct {
+				Shell string `json:"studio_shell"`
+			}
+			res := call("GET", "/admin/api/state", "")
+			if err := json.Unmarshal(res.Body.Bytes(), &state); err != nil {
+				t.Fatal(err)
+			}
+			if strings.HasSuffix(state.Shell, ":"+want) {
+				return
+			}
+			if !strings.HasSuffix(state.Shell, ":starting") || time.Now().After(deadline) {
+				t.Fatalf("shell state %q, want %s", state.Shell, want)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	change("create", "personal")
 	dir := filepath.Join(m.root(), "personal")
 	if _, err := os.Stat(filepath.Join(dir, "data", "sandclave.db")); err != nil {
@@ -72,6 +93,50 @@ func TestPairedWorkspace(t *testing.T) {
 	chat := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"paired","text":"hello"}`)
 	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: hello") {
 		t.Fatalf("chat %d: %.400s", chat.Code, chat.Body.String())
+	}
+	// Opt in only on a virtualization-capable host with public HTTPS.
+	if os.Getenv("SANDCLAVE_TEST_SHELL") == "1" {
+		waitShell("ready")
+		change("stop", "personal")
+		cfg := filepath.Join(dir, "sandclave.yaml")
+		raw, err := os.ReadFile(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg, append(raw, []byte("    shell: studio\n    capabilities: [shell.exec]\n")...), 0600); err != nil {
+			t.Fatal(err)
+		}
+		loop := filepath.Join(dir, "loops", "echo.ts")
+		original, err := os.ReadFile(loop)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := `// af-prelude-version: 2
+function loop(): void {
+  while (true) {
+    session.inbox();
+    const result = shell.run("wget -T 10 -qO- https://example.com | head -c 256");
+    session.send(result.stdout);
+  }
+}`
+		if err := os.WriteFile(loop, []byte(script), 0600); err != nil {
+			t.Fatal(err)
+		}
+		change("open", "personal")
+		waitShell("ready")
+		res := call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"shell","text":"hello"}`)
+		if res.Code != 200 || !strings.Contains(res.Body.String(), "Example Domain") {
+			t.Fatalf("shell chat %d: %.900s", res.Code, res.Body.String()[max(0, res.Body.Len()-900):])
+		}
+		change("stop", "personal")
+		if err := os.WriteFile(loop, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(cfg, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		change("open", "personal")
+		first = m.running["personal"]
 	}
 	change("create", "second")
 	if err := m.change(t.Context(), "background", "", true); err != nil || !m.keepRunning() {
@@ -98,7 +163,19 @@ func TestPairedWorkspace(t *testing.T) {
 	if _, _, err := m.resolve("second"); err != nil {
 		t.Fatal(err)
 	}
+	// Deliberately lose the private installation. Never pick a host
+	// executable from PATH, and keep non-shell agents usable.
+	change("stop", "second")
+	bin := filepath.Join(filepath.Dir(m.executable), "sandbox")
+	if err := os.Rename(bin, bin+"-missing"); err != nil {
+		t.Fatal(err)
+	}
 	change("open", "personal")
+	waitShell("unavailable")
+	chat = call("POST", "/admin/api/studio/chat", `{"agent":"echo","thread":"offline","text":"still here"}`)
+	if chat.Code != 200 || !strings.Contains(chat.Body.String(), "echo: still here") {
+		t.Fatalf("missing sandbox broke echo, status %d", chat.Code)
+	}
 	// A closed parent control pipe must not leave the server behind.
 	m.mu.Lock()
 	orphan := m.running["personal"]

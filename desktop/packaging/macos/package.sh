@@ -108,9 +108,17 @@ mkdir -p "$OUTDIR"
 TAR_NAME="sandclave-studio-darwin-${ARCH}.tar.gz"
 tar -C "$STAGE" -czf "$OUTDIR/$TAR_NAME" "Sandclave Studio.app"
 
+# A drag install cannot run postinstall. Offer a native installer as well.
+PKG_NAME="sandclave-studio-${VERSION}-darwin-${ARCH}.pkg"
+mkdir -p "$WORK/scripts"
+install -m 0755 "$SCRIPT_DIR/postinstall" "$WORK/scripts/postinstall"
+pkgbuild --root "$STAGE" --install-location /Applications \
+  --identifier dev.sandclave.studio.pkg --version "$BUNDLE_VER" \
+  --scripts "$WORK/scripts" "$OUTDIR/$PKG_NAME"
+
 ln -s /Applications "$STAGE/Applications"
 DMG_NAME="sandclave-studio-${VERSION}-darwin-${ARCH}.dmg"
 rm -f "$OUTDIR/$DMG_NAME"
 hdiutil create -volname "Sandclave Studio" -srcfolder "$STAGE" -ov -format UDZO "$OUTDIR/$DMG_NAME" >/dev/null
 
-echo "packaged $OUTDIR/$TAR_NAME and $OUTDIR/$DMG_NAME"
+echo "packaged $OUTDIR/$TAR_NAME and $OUTDIR/$DMG_NAME and $OUTDIR/$PKG_NAME"

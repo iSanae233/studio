@@ -108,3 +108,11 @@ Studio adapts the factory for editor validation and source export.
 ## Sandclave Runtime
 
 Paired desktop builds include the standalone [Sandclave Runtime](https://github.com/sandclave/sandclave) under Apache-2.0. The desktop build embeds the corresponding Runtime `LICENSE` and `NOTICE` alongside the executable and extracts them together on use.
+
+## Local workspace sandbox
+
+Desktop builds include separate executables and guest software. Each retains its own license.
+
+- Linux uses the separately installed [gVisor](https://gvisor.dev/docs/user_guide/install/) `runsc` package and its helpers, licensed under Apache-2.0.
+- The Windows and macOS installers download [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) under Apache-2.0 and the accompanying [libkrunfw](https://github.com/containers/libkrunfw) guest firmware, which includes the GPL-2.0 Linux kernel. The runner license is included alongside its executable.
+- The guest filesystem comes from [Alpine Linux 3.23.8](https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/). Individual packages retain their respective licenses, including BusyBox under GPL-2.0. The guest package database records versions and licenses. See [Alpine package recipes](https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.23-stable) and [upstream source archives](https://distfiles.alpinelinux.org/distfiles/v3.23/).

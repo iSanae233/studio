@@ -2,6 +2,8 @@
 
 智能体可以持续等待多轮消息。循环请求执行命令时，运行时才会启动沙箱作业。下一次作业需要的数据应保存在项目文件中。
 
+使用 Studio 桌面版时，可[启用内置 Shell](getting-started.md#local-workspaces)，然后在试验场中测试命令。
+
 ## 限时检查文件
 
 发送 `/check`，检查项目 `app` 中是否有 `README.md`。需要 `shell.exec`、Shell 方案和可用的执行后端。命令固定，用户输入不会进入 Shell。只需查看文件信息时，使用 [`files.meta`](ops-reference.md#filesmeta) 即可，无需启动任务。

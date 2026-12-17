@@ -132,7 +132,7 @@ jobs:
           cd web && npm ci && npm run build
           cd ..
           node web/scripts/desktop-assets.mjs sync
-      - name: Build desktop binary & package (.app/.dmg/.tar.gz)
+      - name: Build desktop binary & package (.app/.pkg/.dmg/.tar.gz)
         run: |
           VER="${{ inputs.version }}"
           VER="${VER:-$GITHUB_REF_NAME}"

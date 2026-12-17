@@ -10,6 +10,30 @@
 
 切换连接后本地服务器仍会运行。关闭 Studio 默认会停止服务器。启用**关闭窗口后继续运行本地工作区**即可隐藏窗口，再次启动 Studio 可恢复窗口。选择**退出 Studio 并停止所有工作区**可彻底退出。
 
+### 在本地运行 Shell 命令
+
+打开智能体的**配置**，选择 Shell 方案 `studio`，在能力列表中启用 `shell.exec` 并保存。初始的 `echo` 没有 Shell 权限。将下面的代码放入循环的消息处理逻辑，在试验场中发送消息进行实测。
+
+```ts
+const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
+session.send(check.stdout || check.stderr);
+```
+
+预期返回 `Linux` 和网页开头的内容。命令使用 `workspace` 项目，每次作业都会启动新的 Alpine 沙箱。不要把用户输入拼接到命令中。文件变更和超时处理见 [Shell 作业与文件](shell-jobs.md)。
+
+Studio 内置 Alpine 文件系统。沙箱运行器单独安装。
+
+- **Windows 和 macOS** — Windows 安装程序和 macOS 的 `.pkg` 会为当前用户从 GitHub 下载 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和对应固件。若使用 `.dmg` 或便携版、下载失败或运行器版本更新，请选择**设置 → 本地工作区 → 安装 Microsandbox**。安装后重启正在运行的工作区。
+- **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。
+
+| 桌面系统 | 运行器 | 主机要求 |
+| --- | --- | --- |
+| Linux x86-64 或 ARM64 | gVisor | 非特权运行需要用户命名空间，资源限制需要已委派的 cgroup v2 或 systemd 作用域，联网需要访问 `/dev/net/tun` |
+| Windows x86-64 或 ARM64 | Microsandbox | 启用硬件虚拟化和 Windows 虚拟机监控程序平台 |
+| 搭载 Apple 芯片的 macOS | Microsandbox | 能够使用 Hypervisor.framework |
+
+在**设置 → 本地工作区**查看当前工作区的状态。启动检查在启用公网过滤的沙箱中执行固定命令，不会访问网站。默认允许公网 TCP 和 DNS，阻止访问私有地址。启动失败后，Studio 会在同一沙箱中尝试离线启动。若两次均失败，工作区的其他功能仍可使用。Studio 不会在宿主机直接执行命令。请查看日志并重启运行时以重试。自定义 Shell 方案和远程工作节点保留原有配置。
+
 要部署已保存的智能体，在同一面板中选择**部署到 Sandclave Cloud**，输入可信的运行时 HTTPS 源地址和单元访问令牌。选择智能体和模型，检查源代码并在验证前移除敏感信息。验证时会将定义、循环文件和指令发送到云端单元。启用时需另行确认。目标运行时必须支持仅新建导入，已有智能体不会被覆盖。请在目标端配置依赖项和提供商密钥。历史记录、记忆、场景、项目数据和已存储的凭据会保留在本地。
 
 ## 安装指南

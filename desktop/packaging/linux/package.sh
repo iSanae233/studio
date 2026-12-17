@@ -55,7 +55,7 @@ Section: devel
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: Sandclave LLC <oss@sandclave.com>
-Depends: libgtk-3-0, libwebkit2gtk-4.1-0
+Depends: libgtk-3-0, libwebkit2gtk-4.1-0, runsc
 Description: Visual workbench for Sandclave LLM agents
  Build, apply live, chat and trace every turn of a Sandclave runtime.
 EOF

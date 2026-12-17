@@ -1,4 +1,5 @@
 // Package the standalone server, never the worker or any deployment secrets.
+import { bundleSandbox } from './bundle-sandbox.mjs'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,8 +10,8 @@ const cwd = path.resolve(process.argv[2] || process.env.SANDCLAVE_DIR || path.jo
 const dest = path.join(studio, 'desktop/bundle')
 const run = (cmd, ...args) => execFileSync(cmd, args, { cwd, encoding: 'utf8' }).trim()
 const revision = run('git', 'rev-parse', 'HEAD')
-if (!fs.existsSync(path.join(cwd, 'cmd/sandclave/studio_process.go'))) {
-  throw new Error('The selected runtime lacks Studio workspace support')
+if (!fs.existsSync(path.join(cwd, 'internal/config/studio.go'))) {
+  throw new Error('The selected runtime lacks Studio sandbox support')
 }
 for (const file of ['af.d.ts', 'standard_loops.d.ts', 'standard_tools.d.ts']) {
   const read = p => fs.readFileSync(p, 'utf8').replaceAll('\r\n', '\n')
@@ -26,4 +27,5 @@ execFileSync('go', ['build', '-trimpath', '-ldflags', `-s -w -X main.version=${l
   '-o', path.join(dest, 'sandclave'), './cmd/sandclave'],
 { cwd, env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'inherit' })
 for (const file of ['LICENSE', 'NOTICE']) fs.copyFileSync(path.join(cwd, file), path.join(dest, file))
+bundleSandbox(dest, os, arch)
 fs.writeFileSync(path.join(dest, 'revision'), `${label} ${os}/${arch}`)

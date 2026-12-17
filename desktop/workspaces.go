@@ -30,6 +30,7 @@ type workspaceInfo struct {
 }
 
 type workspaceStatus struct {
+	MissingMSB string          `json:"missing_msb,omitempty"`
 	Available  bool            `json:"available"`
 	Version    string          `json:"version"`
 	Background bool            `json:"background"`
@@ -80,6 +81,8 @@ func (p *localProcess) exitError() error {
 // Lifecycle transitions are serialized. Wait closes done before taking mu, so
 // an exit can always unblock a readiness or drain wait, even during shutdown.
 type workspaces struct {
+	installMu                  sync.Mutex
+	msbReady                   bool
 	mu                         sync.Mutex
 	base, revision, executable string
 	unpackDir                  string
@@ -128,8 +131,39 @@ func (m *workspaces) unpack() error {
 	if err := os.Chmod(exe, 0700); err != nil {
 		return err
 	}
+	// The image is embedded. A missing host runner must leave the rest
+	// of the workspace usable, including the desktop repair action.
+	sandbox := filepath.Join(dir, "bundle", "sandbox")
+	if err := os.CopyFS(dir, sandboxBundle); err != nil {
+		os.RemoveAll(sandbox)
+	} else if desktopMSB != nil {
+		m.msbReady = desktopMSB.materialize(m.base, sandbox) == nil
+	}
 	m.executable = exe
 	m.unpackDir = dir
+	return nil
+}
+
+func (m *workspaces) installMicrosandbox(ctx context.Context) error {
+	if desktopMSB == nil || m.revision == "" {
+		return errors.New("Microsandbox installation is unavailable on this platform")
+	}
+	if !m.installMu.TryLock() {
+		return errors.New("Microsandbox installation is already running")
+	}
+	defer m.installMu.Unlock()
+	// Never hold the process lifecycle lock during a network download.
+	if err := desktopMSB.install(ctx, m.base); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.closed && m.executable != "" && !m.msbReady {
+		if err := desktopMSB.materialize(m.base, filepath.Join(m.unpackDir, "bundle", "sandbox")); err != nil {
+			return err
+		}
+		m.msbReady = true
+	}
 	return nil
 }
 
@@ -139,7 +173,7 @@ func (m *workspaces) command(dir string, args ...string) *exec.Cmd {
 	// Keep the desktop's ambient provider credentials and deployment settings
 	// out of local deployments. Configure providers in the workspace itself.
 	cmd.Env = []string{}
-	for _, key := range []string{"HOME", "PATH", "USER", "USERPROFILE", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
+	for _, key := range []string{"HOME", "PATH", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "USER", "USERPROFILE", "SystemRoot", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
 		if v, ok := os.LookupEnv(key); ok {
 			cmd.Env = append(cmd.Env, key+"="+v)
 		}
@@ -350,6 +384,9 @@ func (m *workspaces) status() (workspaceStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := workspaceStatus{Available: m.revision != "", Version: m.revision, Background: m.background, Items: []workspaceInfo{}}
+	if desktopMSB != nil && !m.msbReady && (m.executable != "" || !desktopMSB.present(m.base)) {
+		s.MissingMSB = msbVersion
+	}
 	dirs, err := os.ReadDir(m.root())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return s, err
@@ -377,7 +414,13 @@ func (m *workspaces) serve(w http.ResponseWriter, r *http.Request, action string
 			refuse(w, 400, "invalid workspace request")
 			return
 		}
-		if err := m.change(r.Context(), strings.TrimPrefix(action, "/"), in.Name, in.Enabled); err != nil {
+		var err error
+		if action == "/install-microsandbox" {
+			err = m.installMicrosandbox(r.Context())
+		} else {
+			err = m.change(r.Context(), strings.TrimPrefix(action, "/"), in.Name, in.Enabled)
+		}
+		if err != nil {
 			refuse(w, 400, err.Error())
 			return
 		}

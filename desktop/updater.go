@@ -503,7 +503,7 @@ func (u *updater) apply(ctx context.Context, quit func()) error {
 	defer os.RemoveAll(tmpDir)
 
 	dlFile := filepath.Join(tmpDir, assetName)
-	gotSHA, err := u.downloadToFile(ctx, dlURL, dlFile)
+	gotSHA, err := downloadToFile(ctx, u.downloadClient, u.currentVersion, dlURL, dlFile, maxUpdateBytes)
 	if err != nil {
 		return fail(err)
 	}
@@ -542,13 +542,13 @@ func (u *updater) apply(ctx context.Context, quit func()) error {
 	return nil
 }
 
-func (u *updater) downloadToFile(ctx context.Context, url, dest string) (string, error) {
+func downloadToFile(ctx context.Context, client *http.Client, currentVersion, url, dest string, maxBytes int64) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "sandclave-studio/"+u.currentVersion)
-	res, err := u.downloadClient.Do(req)
+	req.Header.Set("User-Agent", "sandclave-studio/"+currentVersion)
+	res, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -562,7 +562,7 @@ func (u *updater) downloadToFile(ctx context.Context, url, dest string) (string,
 		return "", err
 	}
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, maxUpdateBytes+1))
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(res.Body, maxBytes+1))
 	closeErr := f.Close()
 	if err != nil {
 		return "", err
@@ -570,8 +570,8 @@ func (u *updater) downloadToFile(ctx context.Context, url, dest string) (string,
 	if closeErr != nil {
 		return "", closeErr
 	}
-	if n > maxUpdateBytes {
-		return "", fmt.Errorf("download exceeds %d bytes limit", maxUpdateBytes)
+	if n > maxBytes {
+		return "", fmt.Errorf("download exceeds %d bytes limit", maxBytes)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

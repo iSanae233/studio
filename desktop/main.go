@@ -80,6 +80,19 @@ func wantLinuxGPUPolicy() linux.WebviewGpuPolicy {
 }
 
 func main() {
+	// Both installers invoke the installed target binary as the desktop
+	// user. Do not start a webview, connect to a runtime or open a project.
+	if len(os.Args) == 2 && os.Args[1] == "--install-microsandbox" {
+		base, err := appDataDir()
+		if err == nil {
+			err = desktopMSB.install(context.Background(), base)
+		}
+		if err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		return
+	}
 	cleanupOldUpdateFiles()
 
 	assets, err := fs.Sub(embedded, "frontend/dist")

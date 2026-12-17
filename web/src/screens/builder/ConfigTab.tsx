@@ -5,6 +5,7 @@ import { ExternalLink, FileCode2 } from 'lucide-react'
 import { Banner, Button, Checkbox, Chip, Field, Input, MultiSelect, Panel, Section, Select, Textarea, csvToList, listToCsv, type Option } from '@/components/ui'
 import type { AgentRow, Catalog, StudioProject } from '@/api/types'
 import { t } from '@/i18n'
+import { useStudioShell } from '@/lib/studioShell'
 import { AgentMemory } from './AgentMemory'
 import { CapabilitiesPicker } from './CapabilitiesPicker'
 import {
@@ -111,6 +112,10 @@ export function ConfigTab({
   credentialServices?: string[]
 }) {
   const [draftNums, setDraftNums] = useState<Record<string, string>>({})
+  const studioShell = useStudioShell()
+  const shellProfiles = studioShell?.state === 'unavailable' && form.shell !== 'studio'
+    ? catalog.shell_profiles?.filter((name) => name !== 'studio')
+    : catalog.shell_profiles
   const models = catalog.models ?? []
   const modelOptions: Option[] = [{ value: '', label: t(DEFAULT_MODEL_LABEL_KEY) }, ...models]
   // A model or profile the definition names but the catalog no longer lists
@@ -261,6 +266,11 @@ export function ConfigTab({
           )}
           {(!isVirtualCell || !!catalog.shell_profiles?.length) && (
               <Field
+                hint={studioShell && (!form.shell || form.shell === 'studio') ? (
+                  <span role="status">
+                    {studioShell.message} {studioShell.state !== 'unavailable' && t('workspace.shellGrant')}
+                  </span>
+                ) : undefined}
                 label={
                   <span className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span>{t('builder.shellProfile')}</span>
@@ -272,7 +282,7 @@ export function ConfigTab({
                   mono
                   value={form.shell}
                   onChange={(shell) => patch({ shell })}
-                  options={namedProfileOptions(catalog.shell_profiles, form.shell)}
+                  options={namedProfileOptions(shellProfiles, form.shell)}
                 />
               </Field>
           )}
