@@ -83,16 +83,21 @@ func parseTarget(raw string) (target, error) {
 type proxy struct {
 	tcp     *http.Transport
 	desktop *desktop
+	streams *streamBridge
 }
 
 func newProxy() *proxy {
-	return &proxy{desktop: newDesktop(), tcp: &http.Transport{
+	p := &proxy{desktop: newDesktop(), tcp: &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 0, // streams (log tail, playground) wait as long as they need
 		IdleConnTimeout:       90 * time.Second,
 	}}
+	if runtime.GOOS == "windows" {
+		p.streams = &streamBridge{}
+	}
+	return p
 }
 
 func refuse(w http.ResponseWriter, status int, msg string) {
@@ -131,6 +136,10 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok": true, "proxy": true, "platform": platform(), "shell": "wails", "frameless": p.desktop.frameless, "version": version,
 		})
+		return
+	}
+	if rest == "/__desktop/stream" && p.streams != nil {
+		p.streams.serve(w, r)
 		return
 	}
 	if action, ok := strings.CutPrefix(rest, "/__desktop/"); ok {
@@ -184,11 +193,19 @@ func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if p.streams != nil && req.Header.Get("Accept") == "text/event-stream" {
+		p.streams.open(w, req, transport, tg)
+		return
+	}
 	res, err := transport.RoundTrip(req)
 	if err != nil {
 		refuse(w, http.StatusBadGateway, fmt.Sprintf("cannot reach %s: %s", tg.display, explain(err, tg.kind)))
 		return
 	}
+	forwardResponse(w, res)
+}
+
+func forwardResponse(w http.ResponseWriter, res *http.Response) {
 	defer res.Body.Close()
 
 	for _, h := range forwardRes {

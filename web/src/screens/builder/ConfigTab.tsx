@@ -268,7 +268,13 @@ export function ConfigTab({
               <Field
                 hint={studioShell && (!form.shell || form.shell === 'studio') ? (
                   <span role="status">
-                    {studioShell.message} {studioShell.state !== 'unavailable' && t('workspace.shellGrant')}
+                    {studioShell.message}{' '}
+                    {onNavigate && (studioShell.state === 'unavailable' || studioShell.state === 'offline') && (
+                      <button type="button" className="text-accent underline hover:no-underline" onClick={() => goTo('/logs')}>
+                        {t('workspace.viewLogs')}
+                      </button>
+                    )}{' '}
+                    {studioShell.state !== 'unavailable' && t('workspace.shellGrant')}
                   </span>
                 ) : undefined}
                 label={
@@ -320,7 +326,7 @@ export function ConfigTab({
             error={memoryNeedsCap ? t('builder.memoryNeedsCap') : undefined}
             hint={t('builder.memoryHint')}
           >
-            <Select value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
+            <Select aria-label={t('builder.memoryProfile')} value={form.memory} onChange={(memory) => patch({ memory })} options={memoryOptions(catalog, form.memory)} />
           </Field>
           <AgentMemory key={form.memory} form={form} onNavigate={onNavigate} />
         </div>

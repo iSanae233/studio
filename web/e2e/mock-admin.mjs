@@ -365,6 +365,19 @@ const server = http.createServer(async (req, res) => {
     const thread = body.thread || `th-${Date.now()}`
     const text = body.text || ''
     const events = makeChatTrace(agent, thread, text)
+    if (!body.trace_details && text === 'missing command') {
+      const shared = { agent, session: events[0].session, thread, turn: events[0].turn, op: 'shell.run', capture: 'off' }
+      events[1] = { ...shared, seq: 2, ts: nowISO(-55), kind: 'op.start', ok: false }
+      events[2] = { ...shared, seq: 3, ts: nowISO(-22), kind: 'op.end', target: 'studio', ok: true, exit_code: 127, duration_ms: 33 }
+    }
+    if (body.trace_details) {
+      const shared = { agent, session: events[0].session, thread, turn: events[0].turn, op: 'shell.run', capture: 'details' }
+      events[1] = { ...shared, seq: 2, ts: nowISO(-64), kind: 'op.start', ok: false,
+        text: JSON.stringify({ cmd: 'curl https://example.org', packages: ['curl'] }) }
+      events[2] = { ...shared, seq: 3, ts: nowISO(-22), kind: 'op.end', ok: true, exit_code: 6, duration_ms: 42,
+        text: JSON.stringify({ stdout: text === 'verbose' ? 'first line\n' + 'more output\n'.repeat(18) + 'last line' : '',
+          stderr: 'Could not resolve host', exit_code: 6 }) }
+    }
     const key = `${agent}/${thread}`
     tracesByThread.set(key, events)
     const existing = threadsByAgent.get(agent) || []

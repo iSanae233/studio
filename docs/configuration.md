@@ -9,14 +9,14 @@ Start with the setting you want to change. When a value surprises you, [inspect 
 
 ## Inspect effective settings
 
-Run these commands in the directory created by [Quick start](quick-start.md), with `sandclave` on your path. Replace `echo` with your agent’s name.
+Run these commands in the directory created by [Quick start](quick-start.md), with `sandclave` on your path. Replace `assistant` with your agent’s name.
 
 ```bash
-sandclave config explain -config . -agent echo
+sandclave config explain -config . -agent assistant
 sandclave config explain -config . -field runtime.sessions.idle_unload
 ```
 
-To compare environments, run `sandclave config diff -config . -against ../staging -agent echo`. Reports cover session and egress limits plus the agent’s model, history budget, capabilities, shell profile and persistent flag. A source of `resolved` means the decoded value cannot distinguish an omitted field from an explicit zero.
+To compare environments, run `sandclave config diff -config . -against ../staging -agent assistant`. Reports cover session and egress limits plus the agent’s model, history budget, capabilities, shell profile and persistent flag. A source of `resolved` means the decoded value cannot distinguish an omitted field from an explicit zero.
 
 In Studio, **Limits & Presets** shows host startup limits separately from saved YAML. Omitting `runtime.limits.ephemeral_per_tenant` selects 16 and omitting `runtime.sessions.idle_unload` selects 30 minutes. Explicit zero disables the corresponding cap or unload timer. Virtual cells have separate limits.
 
@@ -112,7 +112,8 @@ A `profiles/*.yaml` file is an agent config plus a `name` and a `spawn` flag: `s
 | `studio.workspace` | string | <config dir>/studio | Where a single-file deployment writes studio loops and prompts. A directory deployment writes its own `loops/`, `prompts/` and `profiles/` instead |
 | `studio.trace_events` | int | 2000 | Events retained per session for the trace timeline (bounded ring, oldest dropped) |
 | `studio.trace_sessions` | int | 200 | Session trace rings retained; the least recently active is evicted beyond this |
-| `studio.trace_payloads` | bool | false | Include message, reply and result text in trace events. Metadata (op, model, duration, tokens, errors) is always kept |
+| `studio.local_trace_details` | bool | true | Default operation details for bundled desktop workspaces only. Set to `false` for metadata only unless a Playground message requests details. Standalone servers ignore this setting. |
+| `studio.trace_payloads` | bool | false | Record messages, replies, operation inputs and results across sessions. Can expose secrets. Leave off for [local debugging](testing.md#read-a-trace). Exit codes, timeouts, HTTP status, latency and token counts remain available by default |
 | `studio.chat_timeout` | duration | 120s | How long one playground turn may wait before it returns with partial replies and `timed_out` |
 | `identity.enabled` | bool | false | Mint a stable user UUID per inbound; rewrites `from` to `user:<uuid>`, enabling `session.push_user`. Turning it on re-scopes existing state — see the note below the table |
 | `identity.persistence` | string | <persistence dir>/identity.db | SQLite path or PostgreSQL DSN for the identity registry (defaults to `runtime.persistence`) |
@@ -343,7 +344,7 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 **Sandclave Studio** is a desktop and web app for building and operating agents: write a loop and its instructions, validate them, apply the definition live, chat with it, inspect traces, flow graphs, and channel events, manage remote workers, and persist the result into the deployment config. It lives in its own repository, `sandclave/studio` — not embedded in the binary — and talks to `/admin/api/` with the admin bearer token.
 
 - **Overview** opens a [text assistant draft](built-in-loops.md) or an existing agent. Expand **Runtime details** for sessions, channels, storage, instance information and counters.
-- **Projects** — unified **Agents**, **Editor**, **Compose**, and **Topology** workbench: list, filter, create from standard assistant (`standard-chat-v1`, `standard-file-reader-v1`) or group chatbot templates or blank, chat, or delete agents and spawn profiles, compose `sandclave:loops/v1` loops with diff preview and undoable edits (or expand to `loops.turn`), browse **Standard tools** (with preset member checkboxes) and entry-targeted **Recipes**, run zero-write **Test draft** (`Unasserted` when 0 assertions, with model/instructions source chips), jump to symbols via `QuickOpen`, edit multi-file loop bundles/instructions/shared packages, and inspect the live topology graph (`/admin/api/studio/projects*`).
+- **Projects** — unified **Agents**, **Editor**, **Compose**, and **Topology** workbench: list, filter, create from standard assistant (`personal-assistant-v1`, `standard-chat-v1`, `standard-file-reader-v1`) or group chatbot templates or blank, chat, or delete agents and spawn profiles, compose `sandclave:loops/v1` loops with diff preview and undoable edits (or expand to `loops.turn`), browse **Standard tools** (with preset member checkboxes) and entry-targeted **Recipes**, run zero-write **Test draft** (`Unasserted` when 0 assertions, with model/instructions source chips), jump to symbols via `QuickOpen`, edit multi-file loop bundles/instructions/shared packages, and inspect the live topology graph (`/admin/api/studio/projects*`).
 - **Loop** shows **Compose** alongside editable TypeScript for new and saved static agents. Add commands and tools, edit the code or choose **Test draft**. Open **Config** for the name, model, profiles, capabilities, skills and budgets. Use **Instructions** for the prompt and **YAML** for the raw definition. Spawn profiles open in **Config**. Use **Files** for the explorer and shared packages. Open **Results** for diagnostics and test history. *Validate* checks the prelude directive and agent definition; *Apply* installs it in the runtime; *Apply & save* (default) persists it to config.
 - **Playground** — three-pane workspace with session list on the left, the main **Trace / Flow CFG / Replay & Eval / Compare** inspection pane in the center (rendering `loops.chat` / `loops.onText` / `loops.turn` flow nodes and marking 0-assertion runs `Unasserted`), and the **Chat** prompt on the right. Each thread is its own session (`<agent>|studio:<thread>`), with optional *act as user* UUID scoping.
 - **Channels** — manage `webhook`, `telegram`, `qq`, `feishu`, `wecom`, `discord`, `slack`, `onebot11`, `onebot12`, `email`, `github`, and `openai` channels; secrets stay write-only. Polling, WebSocket, Gateway, Socket, and Email channels hot-reload on save; HTTP webhook routes bind at the next restart.
@@ -360,7 +361,9 @@ Everything in this table (users, invites, quotas, tenancy, usage, workers, event
 
 **Language.** Studio defaults to **Automatic** under *Settings → Language*, following the desktop OS display language or the browser's language preferences (mapping any Chinese locale such as `zh-CN`, `zh-SG` or `zh-Hans` to Simplified Chinese and falling back to English). Choosing **English** or **简体中文** applies at once with no restart or reload and saves an override in local storage (the browser's, or in the desktop app its webview's); choosing **Automatic** clears the override. These guides follow the same switch, with English shown for any guide not yet translated. Config keys, identifiers, model and profile names, YAML, scripts, and anything the runtime returns — error messages included — appear exactly as the runtime wrote them.
 
-**Persistence is config-native.** With a directory config, Studio writes `profiles/<name>.yaml` (marked `# managed by sandclave studio`), `loops/<name>.ts` and `prompts/<name>.md`. With a single config file it replaces the `agents.<name>` key (comments and other sections preserved) and writes the loop/prompt under `studio.workspace`; the definition stores absolute paths so the persisted file does not depend on how the next process is started. Either way the change is applied live now and loaded from the config at the next boot. A profile Studio did not write is refused unless forced.
+**Where Apply & save writes files.** A directory config uses `profiles/<name>.yaml`, `loops/<name>.ts` and `prompts/<name>.md`. Studio asks before overwriting a profile without the `# managed by sandclave studio` marker.
+
+With a single `sandclave.yaml`, Studio updates `agents.<name>` and saves loops and prompts under `runtime.studio.workspace`. New desktop workspaces and `sandclave init` set it to `.`, so editing `assistant` updates `loops/assistant.ts` in place. If you omit this setting in a standalone config, Studio uses `studio/` beside the config file. When Studio asks to save a copy, the agent will use the new path after you confirm. Tests that specify `agent: assistant` follow the agent. Tests that open the old file directly keep reading that file.
 
 **Running it.** The client is a separate Go module in its own repository:
 
@@ -375,7 +378,7 @@ Enter the instance URL (`http://127.0.0.1:8080`, the `gateway.listen` address) a
 | Studio route | Does |
 | --- | --- |
 | `POST /admin/api/runtime/restart` | Host only when `can_restart` is true. Confirm with `{"confirm":true}`. HTTP 202 means accepted. Verify a later start time on the same instance. |
-| `GET /admin/api/studio/catalog` | Models, tools, capabilities, safety/memory profiles, prompt keys, prelude version, `standard_tools_digest`, `standard_loops_digest`, and templates (`standard-chat-v1`, `standard-file-reader-v1`, plus group chatbot starters). |
+| `GET /admin/api/studio/catalog` | Models, tools, capabilities, safety/memory profiles, prompt keys, prelude version, `standard_tools_digest`, `standard_loops_digest`, and templates (`personal-assistant-v1`, `standard-chat-v1`, `standard-file-reader-v1`, plus group chatbot starters). |
 | `GET /admin/api/studio/agents` · `/{name}` | Agent list; one agent with its YAML, loop, instructions and persisted-file metadata. |
 | `POST /admin/api/studio/agents/validate` | Side-effect-free validation of a posted definition and loop. |
 | `PUT /admin/api/studio/agents/{name}` | When supplied, echo `files.revision` as `expect_revision` on persistence. A changed managed profile, loop or prompt yields 409 before staging. Validate, install live (`apply`), optionally persist (`persist`); returns what applied and any persist error. |
@@ -714,6 +717,7 @@ Every setting has a default; a deployment that declares an environment and a she
 | `tenant_memory` · `max_task_memory` | — | Per-tenant and per-task memory ceilings for remote/sandboxed execution |
 | `daily_bandwidth` · `daily_cpu_time_ms` · `daily_memory_mb_min` | — | Daily egress bandwidth, vCPU-ms, and memory-MB-min budgets per tenant |
 | `intercept_apt` | true | Mount read-only `apt`/`apt-get`/`dpkg` shims inside sandboxes that fail fast with `shell.packages` hints |
+| `nix.enabled` | Detect at startup | Omit to enable packages when the evaluator passes `--version` and, for ordinary Nix, the store directory exists. Studio bundles Nova-Nix on Windows and on Apple Silicon with macOS 26 or newer. Set `false` to disable or `true` to enable explicitly. Remote workers have their own `-nix` flag. |
 | `nix.*` | — | Declarative Nix/nova-nix package resolution (`enabled`, `backend: auto \| nix \| nova-nix`, `nix_bin`, `guest_system`, `nixpkgs_ref`, `nixpkgs_url`, `nixpkgs_sha256`, `nixpkgs_dir`, `substituters`, `trusted_public_keys`, `allow_source_build`, `allow_packages`, `deny_packages`, `max_packages`, `max_profiles`, `store_dir`, `resolve_timeout`; caches per-package eval results in memory and `<cache_dir>/eval-cache/`) |
 
 **Requirements.** **`gvisor`** runs on Linux only (x86_64 and ARM64, kernel 5.6 or newer, with unprivileged user namespaces; works inside cloud VMs/containers without `/dev/kvm`). **`microsandbox`** runs on Linux (`/dev/kvm`), macOS (Apple Silicon Hypervisor.framework), and Windows (WHP) via the `msb` CLI (out-of-process — Sandclave remains pure Go `CGO_ENABLED=0`) and enforces unified `net` ACLs via `--net-rule`. When the configured runtime cannot run on the host, the engine still starts and every shell call fails with one sentence saying what is missing.

@@ -2,6 +2,7 @@
 // export, and side-by-side run comparison in the Playground.
 import { parse, stringify } from 'yaml'
 import type { LoopTestAssertion, TraceEvent } from '@/api/types'
+import { traceFailed } from '@/lib/trace'
 import { lex } from '@/script/lexer'
 import type { Message } from './model'
 import scenarioOps from '@/script/scenario-ops.generated.json'
@@ -132,9 +133,7 @@ export function sliceTraceAt(events: TraceEvent[], requestedStep: number): TimeT
     tokensIn += ev.tokens_in || 0
     tokensOut += ev.tokens_out || 0
     tokensReasoning += ev.tokens_reasoning || 0
-    if (ev.kind === 'error' || !ev.ok) {
-      if (ev.err || ev.kind === 'error') errorCount++
-    }
+    if (traceFailed(ev)) errorCount++
     if (ev.kind === 'safety') safetyCount++
     if (ev.kind === 'op.end') {
       opsSoFar++
@@ -527,7 +526,7 @@ export function buildRunFromLiveThread(
     }
   }
   const ops = events.filter((ev) => ev.kind === 'op.end' && ev.op).map((ev) => ev.op!)
-  const hasErr = events.some((ev) => ev.kind === 'error' || (!ev.ok && !!ev.err))
+  const hasErr = events.some(traceFailed)
   return {
     id: `live:${agent}:${thread}:${events.length}:${Date.now()}`,
     label: label ?? `${agent} · ${thread.slice(0, 8)} · ${events[0]?.turn || events[0]?.ts || ''}`,

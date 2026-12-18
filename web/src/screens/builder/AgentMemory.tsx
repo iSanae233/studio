@@ -30,8 +30,8 @@ export function AgentMemory({ form, onNavigate }: { form: BuilderForm; onNavigat
   const profile = form.memory
   const named = !!profile && profile !== MEMORY_BUILTIN && profile !== MEMORY_INLINE
   const visible = isPathVisible('/configuration/memory', runtime)
-  const profiles = useAsync(signal => client.memory(signal), [client], { enabled: named && visible })
-  const selected = profiles.data?.profiles?.find(p => p.name === profile)
+  const profiles = useAsync(signal => client.memory(signal), [client], { enabled: (named || profile === MEMORY_BUILTIN) && visible })
+  const selected = profile === MEMORY_BUILTIN ? profiles.data?.builtin_profile : profiles.data?.profiles?.find(p => p.name === profile)
   const stores = useMemo(() => profile === MEMORY_INLINE ? inlineStores(form.memoryInline) : selected?.stores ?? [],
     [profile, form.memoryInline, selected])
   const pools = [...new Set(stores.flatMap(s => s.pool ? [s.pool] : []))]
@@ -50,7 +50,7 @@ export function AgentMemory({ form, onNavigate }: { form: BuilderForm; onNavigat
             <Button size="sm" onClick={() => onNavigate('/configuration/identity')}>{t('identity.configure')}</Button>}
         </div>
       )}
-      {profile === MEMORY_BUILTIN && <span>{t('identity.conversation')}</span>}
+      {profile === MEMORY_BUILTIN && !selected && <span>{t('identity.conversation')}</span>}
       {stores.map(s => (
         <div key={s.name} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
           <code className="break-all text-text">{s.name}</code>

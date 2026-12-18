@@ -1,4 +1,5 @@
 import { parse } from 'yaml'
+import { PERSONAL_ASSISTANT, starterShell } from './templates'
 import type { AgentDetail, Catalog, Template, LoopTestResult, Mtime } from '@/api/types'
 import type { DraftTestSourceInfo } from '../playground/draftTest'
 import { inferLoopEntry } from '../builder/loopFiles'
@@ -86,6 +87,28 @@ export function draftSnapshot(d: AgentDraft) {
       spawn: d.form.spawn,
       project: String(config.project ?? '').trim() || undefined,
     },
+  }
+}
+
+// Mirror the runtime's one-file round trip. Only a managed file/folder
+// conversion replaces the current source. Other path changes save a copy.
+export function loopSaveChange(detail: AgentDetail | null, request: Pick<AgentDetail, 'loop_files' | 'loop_entry'>) {
+  if (!detail?.source_path) return null
+  const { loop_files: files, loop_entry: entry } = request
+  const single = !files || (Object.keys(files).length === 1 && detail.loop_mode === 'file' &&
+    detail.managed_file?.split(/[\\/]/).pop() === entry)
+  const source = detail.source_path
+  const destination = single ? detail.managed_file : detail.managed_dir
+  if (!destination || destination === source) return null
+  const replace = source === detail.managed_file || source === detail.managed_dir
+
+  // Shorten both paths only when they share the config file's directory.
+  const profile = detail.files?.mode === 'file' ? detail.files.profile_path : ''
+  const base = profile?.slice(0, Math.max(profile.lastIndexOf('/'), profile.lastIndexOf('\\')) + 1)
+  const skip = base && source.startsWith(base) && destination.startsWith(base) ? base.length : 0
+  return {
+    kind: replace ? (single ? 'file' : 'folder') : 'copy',
+    source, destination, current: source.slice(skip), next: destination.slice(skip),
   }
 }
 
@@ -197,6 +220,7 @@ export function newAgentDraft(catalog: Catalog, template: Template | null, proje
   const form = initialForm(template?.name ?? '', null, template, catalog)
   form.project = project
   form.spawn = spawn
+  if (template?.name === PERSONAL_ASSISTANT) form.shell = starterShell(catalog) ?? ''
   return {
     name: NEW_DRAFT, spawn: false, detail: null, form, loop: lf(template?.loop),
     loopFiles: null, loopEntry: 'loop.ts', instructions: lf(template?.instructions),

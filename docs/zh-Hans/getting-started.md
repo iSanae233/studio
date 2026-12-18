@@ -4,13 +4,13 @@
 
 ## Windows 便携版
 
-将 AMD64 或 ARM64 的 ZIP 解压到仅自己可写的文件夹，确认已安装 WebView2，再运行 `sandclave-studio-portable.exe`。如需执行 Shell 任务，请在**设置 → 本地工作区**中安装 Microsandbox。
+将 AMD64 或 ARM64 的 ZIP 解压到仅自己可写的文件夹，确认已安装 WebView2，再运行 `sandclave-studio-portable.exe`。请保留可执行文件旁的 `bundle/` 目录。
 
-移动文件夹前请停止本地工作区并退出 Studio。`Data` 包含工作区、设置和 WebView2 用户数据，请勿分享。运行时连接令牌只保存在当前窗口的内存中。重启 Studio 后需重新连接。便携版不会运行安装程序自动更新。升级前请备份 `Data`，然后只替换新版 ZIP 中的 EXE。
+移动文件夹前请停止本地工作区并退出 Studio。`Data` 包含工作区、设置和 WebView2 用户数据，请勿分享。运行时连接令牌只保存在当前窗口的内存中。重启 Studio 后需重新连接。便携版不会运行安装程序自动更新。升级前请备份 `Data`，然后将 EXE 和 `bundle/` 替换为新版 ZIP 中对应的文件。
 
 ## 本地工作区
 
-在 Studio 桌面版中选择**在本机启动**，即可创建 `personal`。打开工作区时，Studio 会启动内置的运行时。在试验场中向 `echo` 发送 `hello`。初始工作区没有接入渠道，也不需要模型密钥。管理连接由桌面版维护，下方的 Webhook 和令牌步骤仅适用于独立服务器。
+在 Studio 桌面版中选择**在本机启动**，即可创建 `personal`。打开工作区时，Studio 会启动内置的运行时。在试验场中向 `assistant` 发送 `/help`。初始工作区没有接入渠道，也不需要模型密钥。管理连接由桌面版维护，下方的 Webhook 和令牌步骤仅适用于独立服务器。
 
 在**设置 → 本地工作区**中创建或切换工作区、打开目录、停止服务器或查看日志。每个目录都包含 `sandclave.yaml`、循环、场景和独立的 SQLite 数据库。若启动失败，修复该目录中的配置后再次选择**打开**。要重启正在运行的服务器，请使用**设置 → 连接**。启动 Studio 时会恢复上次使用的工作区。
 
@@ -18,7 +18,7 @@
 
 ### 在本地运行 Shell 命令
 
-打开智能体的**配置**，选择 Shell 方案 `studio`，在能力列表中启用 `shell.exec` 并保存。初始的 `echo` 没有 Shell 权限。将下面的代码放入循环的消息处理逻辑，在试验场中发送消息进行实测。
+新建工作区中的 `assistant` 已绑定 `studio` 方案并启用 `shell.exec`。选择支持工具调用的模型后，可在调试台要求助手运行 `uname -s`。自行编写循环时，可在消息处理函数中使用以下代码。
 
 ```ts
 const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
@@ -27,18 +27,22 @@ session.send(check.stdout || check.stderr);
 
 预期返回 `Linux` 和网页开头的内容。命令使用 `workspace` 项目，每次作业都会启动新的 Alpine 沙箱。不要把用户输入拼接到命令中。文件变更和超时处理见 [Shell 作业与文件](shell-jobs.md)。
 
-Studio 内置 Alpine 文件系统。沙箱运行器单独安装。
+Studio 内置 Alpine 文件系统。
 
-- **Windows 和 macOS** — Windows 安装程序会为当前用户从 GitHub 下载 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和对应固件。在 macOS 上，请将 `.dmg` 中的 Studio 拖入“应用程序”文件夹。当前构建使用临时签名，未经过 Apple 公证，从互联网下载的副本首次启动时可能被系统拦截。首次在 macOS 上安装运行器、重试下载或升级运行器时，请选择**设置 → 本地工作区 → 安装 Microsandbox**。安装后重启正在运行的工作区。
-- **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。
+- **Windows 和 macOS** — Studio 自带 [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) 和匹配的固件。首次使用本地工作区时，Studio 会在本地校验并解压这两个文件。运行器随 Studio 一起更新，启动本地 Shell 无需连接 GitHub。在 macOS 上，请将 `.dmg` 中的 Studio 拖入“应用程序”文件夹。当前构建使用临时签名，未经 Apple 公证，从互联网下载的副本首次启动时可能被系统拦截。
+- **Linux** — 将文件名替换为实际下载的名称，执行 `sudo apt install ./sandclave-studio_<version>_<arch>.deb`。若 APT 找不到 `runsc`，请先按 [gVisor APT 指南](https://gvisor.dev/docs/user_guide/install/) 配置软件源。便携版需要另行安装 `runsc`。Studio 使用 `/usr/bin/runsc`。安装后请以普通用户身份运行 Studio。虚拟网卡在 gVisor 内创建，流量经过运行时的网络过滤器，无需 sudo 或访问宿主机的 `/dev/net/tun`。
 
 | 桌面系统 | 运行器 | 主机要求 |
 | --- | --- | --- |
-| Linux x86-64 或 ARM64 | gVisor | 非特权运行需要用户命名空间，资源限制需要已委派的 cgroup v2 或 systemd 作用域，联网需要访问 `/dev/net/tun` |
+| Linux x86-64 或 ARM64 | gVisor | 允许 `runsc` 创建用户命名空间，资源限制需要已委派的 cgroup v2 或 systemd 作用域 |
 | Windows x86-64 或 ARM64 | Microsandbox | 启用硬件虚拟化和 Windows 虚拟机监控程序平台 |
 | 搭载 Apple 芯片的 macOS | Microsandbox | 能够使用 Hypervisor.framework |
 
 在**设置 → 本地工作区**查看当前工作区的状态。启动检查在启用公网过滤的沙箱中执行固定命令，不会访问网站。默认允许公网 TCP 和 DNS，阻止访问私有地址。启动失败后，Studio 会在同一沙箱中尝试离线启动。若两次均失败，工作区的其他功能仍可使用。Studio 不会在宿主机直接执行命令。请查看日志并重启运行时以重试。自定义 Shell 方案和远程工作节点保留原有配置。
+
+运行时启动时若检测到可用的 Nix 或 Nova-Nix，会自动启用 **Shell 软件包**。Windows 安装程序和便携 ZIP 自带 Nova-Nix。ARM64 设备需要 Windows 11 的 x64 仿真支持。在运行 macOS 26 或更高版本的 Apple 芯片 Mac 上，Studio 自带原生 Nova-Nix，存储目录位于工作区内。如需使用已安装的 Nix，请设置 `runtime.sandbox.nix.backend: nix`。Linux 和较早版本的 macOS 使用宿主机的 [Nix](https://nixos.org/download/)。安装后请重启工作区。无需软件包的命令仍可在没有 Nix 的情况下运行。
+
+在授予 `shell.exec` 权限的循环中，使用 `shell.run("hello", { packages: ["hello"] })` 测试。首次使用时，宿主机会下载所需的 Linux 软件包并缓存。将 `runtime.sandbox.nix.enabled` 设为 `false` 可关闭软件包解析。
 
 要部署已保存的智能体，在同一面板中选择**部署到 Sandclave Cloud**，输入可信的运行时 HTTPS 源地址和单元访问令牌。选择智能体和模型，检查源代码并在验证前移除敏感信息。验证时会将定义、循环文件和指令发送到云端单元。启用时需另行确认。目标运行时必须支持仅新建导入，已有智能体不会被覆盖。请在目标端配置依赖项和提供商密钥。历史记录、记忆、场景、项目数据和已存储的凭据会保留在本地。
 
@@ -71,13 +75,14 @@ Windows 用户请改用 `go build -o sandclave.exe ./cmd/sandclave`。在 PowerS
 
 ### 验证安装
 
-保持示例运行，另开一个终端。就绪探针应返回 HTTP 200，Webhook 响应应包含 `echo: hello`。注意保留路径末尾的斜杠。
+就绪探针应返回 HTTP 200。如果需要本地 Webhook，在启动运行时之前设置随机的 `WEBHOOK_TOKEN`，并在另一个终端使用相同的令牌。发送 `/help` 即可查看助手功能。所有持有该令牌的人都能以同一身份使用助手及其工具，请妥善保管。
 
 ```bash
 curl -i http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/webhook/local/ \
+  -H "Authorization: Bearer $WEBHOOK_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"from":"alice","text":"hello"}'
+  -d '{"from":"alice","text":"/help"}'
 ```
 
 ## 连接和使用 Studio

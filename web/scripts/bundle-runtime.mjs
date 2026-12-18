@@ -28,4 +28,9 @@ execFileSync('go', ['build', '-trimpath', '-ldflags', `-s -w -X main.version=${l
 { cwd, env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'inherit' })
 for (const file of ['LICENSE', 'NOTICE']) fs.copyFileSync(path.join(cwd, file), path.join(dest, file))
 bundleSandbox(dest, os, arch)
+if (os === 'linux') {
+  execFileSync('go', ['build', '-trimpath', '-ldflags', '-s -w',
+    '-o', path.join(dest, 'sandbox', 'studio-net'), './cmd/studio-net'],
+  { cwd, env: { ...process.env, CGO_ENABLED: '0' }, stdio: 'inherit' })
+}
 fs.writeFileSync(path.join(dest, 'revision'), `${label} ${os}/${arch}`)

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
-import { standardLoopsDigest } from '@/script/standardLoops.generated'
+import { preferredTemplate } from './projects/templates'
 import type { Catalog, Template } from '@/api/types'
 import { Button, Chip, Modal } from '@/components/ui'
 import { useCatalog } from '@/state/session'
@@ -20,11 +20,6 @@ export const REMOVED_TEMPLATES = new Set([
   'single-turn-api',
   'openai-passthrough',
 ])
-
-export function supportsTextDraft(catalog: Catalog) {
-  return catalog.prelude_version === 2 && catalog.standard_loops_digest === standardLoopsDigest &&
-    catalog.templates?.some((tpl) => tpl.name === 'standard-chat-v1')
-}
 
 export function visibleTemplates(templates: readonly Template[] | null | undefined): Template[] {
   return (templates ?? []).filter((tpl) => !REMOVED_TEMPLATES.has(tpl.name))
@@ -58,10 +53,11 @@ export function NewAgentDialog() {
   const [search, setSearch] = useState('')
   const close = () => { setSearch(''); setOpen(false) }
   const query = search.toLowerCase().trim()
+  const preferred = preferredTemplate(catalog)
   const templates = visibleTemplates(catalog.templates).filter(tpl =>
     [tpl.name, templateTitle(tpl), templateDescription(tpl), ...(tpl.capabilities ?? [])]
       .join(' ').toLowerCase().includes(query))
-  const use = (template?: string) => {
+  const use = (template: string) => {
     close()
     navigate(newAgentPath(template, project))
   }
@@ -71,7 +67,7 @@ export function NewAgentDialog() {
     tag: string,
     tone: 'neutral' | 'accent',
     description: string,
-    template?: string,
+    template: string,
   ) => (
     <div key={key} className="flex items-center gap-3 rounded-ctl border border-line bg-surface2 px-3 py-2.5">
       <div className="min-w-0 flex-1">
@@ -85,6 +81,10 @@ export function NewAgentDialog() {
         {t('agents.use')}
       </Button>
     </div>
+  )
+  const templateCard = (tpl: Template) => card(
+    `tpl:${tpl.name}`, templateTitle(tpl), tpl === preferred ? t('agents.recommended') : tpl.name,
+    'accent', templateDescription(tpl), tpl.name,
   )
   return (
     <Modal
@@ -100,10 +100,9 @@ export function NewAgentDialog() {
           aria-label={t('agents.searchTemplates')} placeholder={t('agents.searchTemplates')}
           value={search} onChange={event => setSearch(event.target.value)} />
         {query && !templates.length && <p role="status">{t('common.noMatches')}</p>}
-        {!query && card('blank', t('agents.blankTitle'), t('agents.blankTag'), 'neutral', t('agents.blankDescription'))}
-        {templates.map((tpl) =>
-          card(`tpl:${tpl.name}`, templateTitle(tpl), tpl.name, 'accent', templateDescription(tpl), tpl.name),
-        )}
+        {preferred && templates.includes(preferred) && templateCard(preferred)}
+        {!query && card('blank', t('agents.blankTitle'), t('agents.blankTag'), 'neutral', t('agents.blankDescription'), 'blank')}
+        {templates.filter(tpl => tpl !== preferred).map(templateCard)}
       </div>
     </Modal>
   )

@@ -4,13 +4,13 @@ If a runtime is already running, [connect Studio](#connecting--using-studio). Fo
 
 ## Windows portable
 
-Extract the AMD64 or ARM64 ZIP to a private writable folder and run `sandclave-studio-portable.exe` with WebView2 installed. For shell jobs, install Microsandbox under **Settings → Local workspaces**.
+Extract the AMD64 or ARM64 ZIP to a private writable folder and run `sandclave-studio-portable.exe` with WebView2 installed. Keep the bundled `bundle/` directory beside the executable.
 
-Quit Studio and stop local workspaces before moving the folder. Keep `Data` private. It contains workspaces, settings and the WebView2 profile. Runtime connection tokens stay in memory for the current window. Reconnect after restarting Studio. To upgrade, back up `Data` and replace only the EXE from the new ZIP. The portable build never runs the setup updater.
+Quit Studio and stop local workspaces before moving the folder. Keep `Data` private. It contains workspaces, settings and the WebView2 profile. Runtime connection tokens stay in memory for the current window. Reconnect after restarting Studio. To upgrade, back up `Data` and replace the EXE and `bundle/` with those from the new ZIP. The portable build never runs the setup updater.
 
 ## Local workspaces
 
-In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `hello` to `echo` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
+In Studio Desktop choose **Start locally** to create `personal`. The bundled server starts when you open a workspace. Send `/help` to `assistant` in Playground. The starter has no inbound channel or model key. It uses a private admin connection, so the webhook and token steps below apply only to standalone servers.
 
 Open **Settings → Local workspaces** to create or switch workspaces, show their folders, stop a server or open its logs. Each folder holds `sandclave.yaml`, loops, scenarios and a separate SQLite database. For startup failures, fix the configuration in that folder and choose **Open** again. Use **Settings → Connection** to restart a running server. Studio restores the last active workspace on launch.
 
@@ -18,7 +18,7 @@ Switching connections leaves local servers running. Closing Studio stops them by
 
 ### Run a shell command locally
 
-Open the agent’s **Config** tab. Choose **Shell profile → studio**, enable **shell.exec** under capabilities and save the agent. The starter `echo` has no shell access until you grant it. In a live loop, try this inside the message handler, then send a message in Playground.
+The starter `assistant` already has the `studio` shell profile and `shell.exec`. After selecting a tool-capable model, ask it to run `uname -s` in Playground. For a custom loop, try the following inside the message handler.
 
 ```ts
 const check = shell.run("uname -s && wget -qO- https://example.com | head -c 120", { timeout: 15 });
@@ -27,18 +27,22 @@ session.send(check.stdout || check.stderr);
 
 Expect `Linux` and the start of the page. The command uses the `workspace` project. Each job gets a fresh Alpine sandbox. Keep user input out of shell commands. See [Shell jobs and files](shell-jobs.md) for file changes and timeouts.
 
-Studio includes the Alpine filesystem. The sandbox runner installs separately.
+Studio includes the Alpine filesystem.
 
-- **Windows and macOS** — Windows setup downloads [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware from GitHub for the current user. On macOS, drag Studio from the `.dmg` into Applications. The current build uses an ad-hoc signature and is not notarized, so Gatekeeper can block the first launch of a downloaded copy. For initial macOS setup, retries and runner upgrades, choose **Settings → Local workspaces → Install Microsandbox**. Restart active workspaces after installation.
-- **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`.
+- **Windows and macOS** — Studio includes [Microsandbox v0.8.5](https://github.com/superradcompany/microsandbox/releases/tag/v0.8.5) and its matching firmware. Studio verifies and unpacks both locally on first workspace use. Updating Studio updates the runner. No GitHub connection is needed to start a local shell. On macOS, drag Studio from the `.dmg` into Applications. The ad-hoc signed build is not notarized, so Gatekeeper can block the first launch of a downloaded copy.
+- **Linux** — Install the `.deb` with `sudo apt install ./sandclave-studio_<version>_<arch>.deb`, substituting the downloaded filename. If APT has no candidate for `runsc`, follow the [gVisor APT instructions](https://gvisor.dev/docs/user_guide/install/) first. For the portable tarball, install `runsc` separately. Studio uses `/usr/bin/runsc`. Once it is installed, run Studio as your normal user. Studio creates the virtual network interface inside gVisor and routes traffic through the runtime’s network filter. This needs no sudo or host `/dev/net/tun` access.
 
 | Desktop | Runner | Host requirements |
 | --- | --- | --- |
-| Linux x86-64 or ARM64 | gVisor | User namespaces for rootless execution, delegated cgroup v2 or a systemd scope for limits, and access to `/dev/net/tun` for networking |
+| Linux x86-64 or ARM64 | gVisor | Permission for `runsc` to create user namespaces and a delegated cgroup v2 or systemd scope for limits |
 | Windows x86-64 or ARM64 | Microsandbox | Hardware virtualization and Windows Hypervisor Platform enabled |
 | macOS on Apple silicon | Microsandbox | Access to Hypervisor.framework |
 
 **Settings → Local workspaces** shows the active workspace’s status. The startup check runs a fixed command with filtered public networking and makes no web request. The default policy allows public TCP and DNS and blocks private destinations. If setup fails, Studio tests the same sandbox offline. If both attempts fail, the workspace remains usable without a shell. Studio never runs the command directly on the host. Check Logs, then restart the runtime to retry. Custom shell profiles and remote workers keep their own settings.
+
+**Shell packages** turn on automatically when the runtime detects a working Nix or Nova-Nix installation at startup. Windows setup and the portable ZIP include Nova-Nix. ARM64 devices need Windows 11 x64 emulation. On Apple Silicon with macOS 26 or newer, Studio includes native Nova-Nix and keeps its store inside the workspace. To use your own Nix instead, set `runtime.sandbox.nix.backend: nix`. On Linux and earlier macOS versions, install [Nix](https://nixos.org/download/) on the host and restart the workspace. Commands that request no packages can run without Nix.
+
+Try `shell.run("hello", { packages: ["hello"] })` in a loop with `shell.exec`. The host downloads and caches the Linux packages on first use. Set `runtime.sandbox.nix.enabled` to `false` to disable package resolution.
 
 To deploy a saved agent, choose **Deploy to Sandclave Cloud** in the same panel. Enter your trusted HTTPS runtime origin and a cell access token. Select a saved agent and model, inspect the source and remove any embedded secrets before validating. Validation sends the definition, loop files and instructions to the cell. Confirm activation separately. This requires a cell runtime supporting create-only import. Existing agents cannot be replaced. Configure dependencies and provider keys at the destination. History, memory, scenarios, project data and stored credentials stay local.
 
@@ -71,13 +75,14 @@ Check an existing deployment before starting it. Validation compiles the loops. 
 
 ### Verify the install
 
-With the starter running, open another terminal. The readiness probe should return HTTP 200. The webhook response should include `echo: hello`. Keep the trailing slash on the webhook path.
+Expect HTTP 200 from the readiness probe. To use the optional webhook, set a random `WEBHOOK_TOKEN` before starting the server and use the same secret in the second terminal. Send `/help` to see the assistant’s capabilities. Everyone with this token shares one principal and access to the assistant’s tools.
 
 ```bash
 curl -i http://127.0.0.1:8080/readyz
 curl http://127.0.0.1:8080/webhook/local/ \
+  -H "Authorization: Bearer $WEBHOOK_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"from":"alice","text":"hello"}'
+  -d '{"from":"alice","text":"/help"}'
 ```
 
 ## Connecting & using Studio

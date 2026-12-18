@@ -1,23 +1,21 @@
 // Right pane: the live execution trace of the open thread, with interactive
 // step-by-step time-travel scrubbing across recorded events.
-import { memo, useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, FlaskConical, Pause, Pin, Play, RotateCw, SkipForward } from 'lucide-react'
+import { type ReactNode, memo, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, FlaskConical, Pause, Pin, Play, RotateCw, SkipForward } from 'lucide-react'
 import type { TraceEvent } from '@/api/types'
-import { Button, Dot, IconButton, Modal, Panel, Segmented, Select, cx } from '@/components/ui'
-import { CodeEditor } from '@/components/ui/CodeEditor'
+import { Dot, IconButton, Panel, Segmented, Select, cx } from '@/components/ui'
+import { TraceInspector } from '@/components/TraceInspector'
 import { TopologyCanvas } from '@/components/topology/TopologyCanvas'
 import { t, useLang } from '@/i18n'
-import { copyText } from '@/lib/format'
 import { applyTraceToTopology, buildLoopFlowTopology, buildLoopTopology, type LoopFlowSource } from '@/lib/topology'
 import { aggregateTraceEvents, type AggregatedTraceItem } from '@/lib/trace'
-import { toast } from '@/state/ui'
 import { FILTERS, FILTER_LABEL_KEY, eventKey, matchesFilter, traceItemCost, traceItemDetail, traceTokens, traceTone, type TraceFilter } from './model'
 import { sliceTraceAt } from './replay'
 import { useStickToBottom } from './useStickToBottom'
 
 // One event as a two-line entry: sequence and kind on the first line with the
 // cost on the right, the op/tool/model (and the error) beneath. The whole row
-// opens the raw event.
+// opens the trace inspector.
 const TraceRow = memo(function TraceRow({
   item,
   state = 'normal',
@@ -25,7 +23,7 @@ const TraceRow = memo(function TraceRow({
 }: {
   item: AggregatedTraceItem
   state?: 'normal' | 'active' | 'future'
-  onOpen: (item: AggregatedTraceItem) => void
+  onOpen: (key: string) => void
 }) {
   // memo() skips the tree's re-render on a language change; this subscribes.
   useLang()
@@ -37,7 +35,7 @@ const TraceRow = memo(function TraceRow({
   return (
     <button
       type="button"
-      onClick={() => onOpen(item)}
+      onClick={() => onOpen(item.key)}
       title={t('playground.showRawEvent')}
       className={cx(
         'flex w-full shrink-0 flex-col gap-0.5 rounded-[7px] border px-2 py-1.5 text-left transition-colors duration-100 hover:bg-surface2 focus-visible:bg-surface2 active:bg-pressed',
@@ -59,46 +57,6 @@ const TraceRow = memo(function TraceRow({
   )
 })
 
-function EventModal({ item, onClose }: { item: AggregatedTraceItem | null; onClose: () => void }) {
-  // The event exactly as the runtime sent it, including fields the typed
-  // model does not name (a safety verdict, say).
-  const raw = useMemo(() => {
-    if (!item) return ''
-    if (item.startEvent && item.endEvent) {
-      return JSON.stringify({ start: item.startEvent, end: item.endEvent }, null, 2)
-    }
-    return JSON.stringify(item.event, null, 2)
-  }, [item])
-  const subtitle = item ? (item.isOp ? item.event.op || item.event.kind : item.event.kind) : undefined
-  return (
-    <Modal
-      open={item !== null}
-      onClose={onClose}
-      title={item ? t('playground.eventTitle', { seq: item.event.seq }) : ''}
-      subtitle={subtitle}
-      width={680}
-      footer={
-        <>
-          <Button
-            icon={Copy}
-            onClick={async () => {
-              if (await copyText(raw)) toast(t('playground.eventCopied'), 'success')
-              else toast(t('common.copyFailed'), 'danger')
-            }}
-          >
-            {t('playground.copyJson')}
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            {t('common.done')}
-          </Button>
-        </>
-      }
-    >
-      <CodeEditor value={raw} language="json" readOnly lineWrapping className="h-[400px]" />
-    </Modal>
-  )
-}
-
 export function TracePane({
   events,
   scope,
@@ -111,6 +69,7 @@ export function TracePane({
   loopSource,
   onPinRun,
   onExportScenario,
+  captureAction,
 }: {
   /** null while nothing has been traced or loaded for this thread yet. */
   events: TraceEvent[] | null
@@ -125,8 +84,10 @@ export function TracePane({
   loopSource?: LoopFlowSource
   onPinRun?: () => void
   onExportScenario?: () => void
+  captureAction?: ReactNode
 }) {
-  const [open, setOpen] = useState<AggregatedTraceItem | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  useEffect(() => setOpenKey(null), [scope])
   const [view, setView] = useState<'list' | 'map'>('list')
   const [scrubStep, setScrubStep] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -200,7 +161,6 @@ export function TracePane({
         {events !== null && events.length > 0 && (
           <span className="font-mono text-[11px] text-faint">
             {`${new Set(events.map((e) => e.turn || e.session)).size}t`}
-            {events.some((e) => e.kind === 'op.end' && !e.text) && ` · ${t('playground.payloadNotCaptured')}`}
           </span>
         )}
         {showMap && total > 0 && (
@@ -293,11 +253,11 @@ export function TracePane({
               if (k === cutoffKey) state = 'active'
               else if (!activeKeySet.has(k)) state = 'future'
             }
-            return <TraceRow key={item.key} item={item} state={state} onOpen={setOpen} />
+            return <TraceRow key={item.key} item={item} state={state} onOpen={setOpenKey} />
           })}
         </div>
       )}
-      <EventModal item={open} onClose={() => setOpen(null)} />
+      <TraceInspector captureAction={captureAction} item={aggregated?.find(item => item.key === openKey)} onClose={() => setOpenKey(null)} />
     </>
   )
 

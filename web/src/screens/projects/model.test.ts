@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  draftSnapshot, tryDraftSnapshot, adoptTab, NEW_DRAFT, tabId,
+  draftSnapshot, tryDraftSnapshot, loopSaveChange, adoptTab, NEW_DRAFT, tabId,
   buildOrchestratorWorkerScaffold,
   closeAgentTabs,
   closeTab,
@@ -10,6 +10,7 @@ import {
   type PackageFileDraft,
   type ProjectTab,
 } from './model'
+import type { AgentDetail } from '@/api/types'
 import { initialForm } from '../builder/model'
 
 const testForm = () => initialForm('a', null, null, {
@@ -22,6 +23,37 @@ const testForm = () => initialForm('a', null, null, {
   prompt_keys: [],
   prelude_version: 2,
   templates: [],
+})
+
+describe('loop save paths', () => {
+  const request = { loop_files: { 'echo.ts': 'code' }, loop_entry: 'echo.ts' }
+  const detail = (base: string, sep: string) => ({
+    files: { mode: 'file', profile_path: base + 'sandclave.yaml' },
+    source_path: base + 'loops' + sep + 'echo.ts',
+    managed_file: base + 'studio' + sep + 'loops' + sep + 'echo.ts',
+    managed_dir: base + 'studio' + sep + 'loops' + sep + 'echo',
+    loop_mode: 'file',
+  } as AgentDetail)
+
+  it.each([['/home/user/', '/'], ['C:\\Users\\User Name\\', '\\']])('shows only real path changes under %s', (base, sep) => {
+    const d = detail(base, sep)
+    expect(loopSaveChange(d, request)).toMatchObject({
+      kind: 'copy', current: 'loops' + sep + 'echo.ts', next: ['studio', 'loops', 'echo.ts'].join(sep),
+    })
+    d.source_path = d.managed_file
+    expect(loopSaveChange(d, request)).toBeNull()
+    expect(loopSaveChange(d, { ...request, loop_files: { ...request.loop_files, 'lib.ts': '' } })?.kind).toBe('folder')
+    d.source_path = d.managed_dir
+    d.loop_mode = 'dir'
+    expect(loopSaveChange(d, request)).toBeNull()
+    expect(loopSaveChange(d, {})?.kind).toBe('file')
+  })
+
+  it('keeps full paths when the source is outside the config directory', () => {
+    const d = detail('/app/', '/')
+    d.source_path = '/app-other/echo.ts'
+    expect(loopSaveChange(d, request)).toMatchObject({ current: d.source_path, next: d.managed_file })
+  })
 })
 
 describe('projects/model', () => {

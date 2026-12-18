@@ -1,7 +1,7 @@
 // Pure helpers for the Memory screen, shared with the desktop Studio's
 // internal/ui/memory.go so both apps read and build drafts the same way.
 // Builders throw an Error whose message is the text the form shows.
-import type { MemoryBackend, MemoryBackendDraft, MemoryProfile, MemoryProfileDraft, MemoryStoreDraft } from '@/api/types'
+import type { MemoryBackend, MemoryBackendDraft, MemoryList, MemoryProfile, MemoryProfileDraft, MemoryStoreDraft } from '@/api/types'
 import { t } from '@/i18n'
 import { splitList } from '@/lib/format'
 
@@ -223,6 +223,12 @@ export function storeRow(s: MemoryStoreDraft | null, backend = ''): StoreRow {
     pool: s?.pool ?? '',
     localityOk: s?.locality_ok ?? false,
   }
+}
+
+/** Offer a private first profile only when its built-in backend is present. */
+export function defaultProfileSeed(list: MemoryList): MemoryProfile | undefined {
+  if (list.profiles?.length || !list.backends?.some(b => b.name === 'main_db')) return
+  return list.builtin_profile
 }
 
 /**

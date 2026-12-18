@@ -9,14 +9,14 @@
 
 ## 查看生效配置
 
-在[快速入门](quick-start.md)创建的目录下运行以下命令，确保能从命令行找到 `sandclave`。将 `echo` 换成你的智能体名称。
+在[快速入门](quick-start.md)创建的目录下运行以下命令，确保能从命令行找到 `sandclave`。将 `assistant` 换成你的智能体名称。
 
 ```bash
-sandclave config explain -config . -agent echo
+sandclave config explain -config . -agent assistant
 sandclave config explain -config . -field runtime.sessions.idle_unload
 ```
 
-用 `sandclave config diff -config . -against ../staging -agent echo` 比较环境。报告涵盖会话和出站限制，以及智能体模型、历史预算、能力、Shell 方案和常驻标志。来源为 `resolved` 时，解码后的值无法区分字段缺省和显式的零值。
+用 `sandclave config diff -config . -against ../staging -agent assistant` 比较环境。报告涵盖会话和出站限制，以及智能体模型、历史预算、能力、Shell 方案和常驻标志。来源为 `resolved` 时，解码后的值无法区分字段缺省和显式的零值。
 
 Studio 的“限制和预设”分别显示主机启动时的限制和已保存的 YAML。省略 `runtime.limits.ephemeral_per_tenant` 时默认值为 16，省略 `runtime.sessions.idle_unload` 时默认为 30 分钟。显式零值会禁用相应的上限或空闲卸载。虚拟单元有独立限制。
 
@@ -112,7 +112,8 @@ YAML 定义*拓扑* —— 有什么、怎么连。行为放在 TypeScript/JS �
 | `studio.workspace` | string | <config dir>/studio | 单文件部署把 Studio 的循环和提示词写在这里。目录部署则写自己的 `loops/`、`prompts/` 和 `profiles/` |
 | `studio.trace_events` | int | 2000 | 每个会话为追踪时间线保留的事件数（有界环形缓冲，最旧的先丢） |
 | `studio.trace_sessions` | int | 200 | 保留多少个会话的追踪环；超过就淘汰最久未活动的 |
-| `studio.trace_payloads` | bool | false | 在追踪事件里带上消息、回复和结果文本。元数据（操作、模型、耗时、Token、错误）始终保留 |
+| `studio.local_trace_details` | bool | true | 仅适用于桌面版内置工作区。设为 `false` 后默认只记录元数据，仍可在调试台手动记录详情。独立服务器忽略此设置。 |
+| `studio.trace_payloads` | bool | false | 记录各会话的消息、回复、操作输入和结果，可能暴露敏感信息。[本地调试](testing.md#read-a-trace)无需开启。默认保留退出码、超时状态、HTTP 状态码、耗时和 Token 数量 |
 | `studio.chat_timeout` | duration | 120s | 调试台一轮最多等多久，超时则带着部分回复和 `timed_out` 返回 |
 | `identity.enabled` | bool | false | 为每个入站生成稳定的用户 UUID；把 `from` 改写为 `user:<uuid>`，`session.push_user` 也随之可用。开启会重新划定现有状态的范围 —— 见表格下方的说明 |
 | `identity.persistence` | string | <persistence dir>/identity.db | 身份注册表的 SQLite 路径或 PostgreSQL DSN（默认跟随 `runtime.persistence`） |
@@ -300,7 +301,7 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 **Sandclave Studio** 是一个用于构建和运维智能体的桌面与网页应用：写循环和指令、校验、把定义实时应用、与之对话、查看追踪、流程拓扑图与渠道事件、管理远程 Worker，并把结果持久化进部署配置。它住在自己的仓库 `sandclave/studio` 里 —— 没有嵌进二进制 —— 用管理员 Bearer 令牌与 `/admin/api/` 通信。
 
 - **概览**可[新建文本助手草稿](built-in-loops.md)或打开已有智能体。展开**运行时详情**可查看会话、渠道、存储、实例与计数器。
-- **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
+- **项目工作台** —— 集成**智能体**、**编辑器**、**组合**（Compose）与**拓扑图**的统一工作台：按项目筛选、从标准助手模板（`personal-assistant-v1`、`standard-chat-v1`、`standard-file-reader-v1`）、群聊模板或空白创建、对话或删除智能体与派生方案，引导式组合 `sandclave:loops/v1` 并支持差异预览与可撤销编辑（或展开为 `loops.turn`），浏览**标准工具**（支持预设成员复选框）与面向入口文件的**配方**，运行零写入**测试草稿**（0 断言显示 `未断言` / `Unasserted`，并标明模型与指令来源），通过 `QuickOpen` 跳转到符号，编辑多文件循环包、指令与共享包，并查看实时拓扑图（`/admin/api/studio/projects*`）。
 - 新建或打开静态智能体时，**循环**页会同时显示**组合**面板和可编辑的 TypeScript。可以添加命令和工具、直接编辑代码或**测试草稿**。在**配置**中设置名称、模型、能力、技能和预算，在**指令**中编辑提示词，在 **YAML** 中直接编辑定义。派生方案默认打开**配置**。点击**文件**管理文件和共享包，在**结果面板**中查看诊断与测试记录。*校验*会检查 prelude 指令与智能体定义；*应用*装进运行时；*应用并保存*（默认）写进配置。
 - **调试台** —— 三栏工作区：左侧会话列表、中间主区域（**追踪 / 流程图 / 回放与评测 / 对比**，支持紧凑渲染 `loops.chat` / `loops.onText` / `loops.turn` 节点并将 0 断言运行标记为 `未断言`）、右侧**对话**提示框。每条对话串是一个独立会话（`<agent>|studio:<thread>`），支持可选的*以用户身份* UUID 作用域。
 - **渠道** —— 管理 `webhook`、`telegram`、`qq`、`feishu`、`wecom`、`discord`、`slack`、`onebot11`、`onebot12`、`email`、`github` 和 `openai` 渠道；密钥保持只写。轮询、WebSocket、Gateway、Socket 和邮件渠道在保存后热重载；HTTP webhook 路由在下次重启时绑定。
@@ -317,7 +318,9 @@ sandclave migrate blobs ./data/media -kind media -config sandclave.yaml
 
 **语言。** Studio 默认使用*设置 → 语言*中的**自动**模式，跟随桌面操作系统的显示语言或浏览器的语言偏好（将 `zh-CN`、`zh-SG`、`zh-Hans` 等中文区域映射为简体中文，其他回退英文）。选择**英文**或**简体中文**会立即生效且无需重启或刷新，并在本地存储（浏览器或桌面应用 webview 的本地存储）保存覆盖；切回**自动**会清除覆盖。这些指南跟着同一个开关走，尚未翻译的指南显示英文。配置键、标识符、模型和方案名、YAML、脚本，以及运行时返回的任何内容 —— 包括错误消息 —— 都按运行时的原样显示。
 
-**持久化是配置原生的。** 目录配置下，Studio 写 `profiles/<name>.yaml`（标上 `# managed by sandclave studio`）、`loops/<name>.ts` 和 `prompts/<name>.md`。单配置文件下，它替换 `agents.<name>` 键（保留注释和其他小节），并把循环/提示词写到 `studio.workspace`；定义里存的是绝对路径，所以持久化的文件不依赖下一个进程怎么启动。两种方式都是当下实时应用、下次启动时从配置加载。不是 Studio 写的方案会被拒绝，除非强制覆盖。
+**应用并保存时，文件写到哪里？** 使用目录配置时，Studio 写入 `profiles/<name>.yaml`、`loops/<name>.ts` 和 `prompts/<name>.md`。覆盖没有 `# managed by sandclave studio` 标记的配置文件前，Studio 会要求确认。
+
+使用单个 `sandclave.yaml` 时，Studio 更新 `agents.<name>`，并把循环和提示词保存在 `runtime.studio.workspace` 指定的目录中。新建的桌面工作区和 `sandclave init` 都将该选项设为 `.`，因此编辑 `assistant` 会直接更新 `loops/assistant.ts`。独立运行的实例若未指定该选项，默认使用配置文件旁的 `studio/` 目录。如果 Studio 提示保存副本，确认后智能体将改用新路径。指定 `agent: assistant` 的测试会跟随智能体切换，直接读取旧文件的测试仍会使用旧文件。
 
 **运行它。** 客户端是自己仓库里的独立 Go 模块：
 
@@ -332,7 +335,7 @@ make desktop
 | Studio 路由 | 作用 |
 | --- | --- |
 | `POST /admin/api/runtime/restart` | 仅限提供 `can_restart` 的宿主实例。确认后发送 `{"confirm":true}`。202 表示已接受，需检查同一实例的新启动时间。 |
-| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本、`standard_tools_digest`、`standard_loops_digest` 和模板（`standard-chat-v1`、`standard-file-reader-v1` 及群聊机器人模板）。 |
+| `GET /admin/api/studio/catalog` | 模型、工具、能力、安全/记忆方案、提示词键、prelude 版本、`standard_tools_digest`、`standard_loops_digest` 和模板（`personal-assistant-v1`、`standard-chat-v1`、`standard-file-reader-v1` 及群聊机器人模板）。 |
 | `GET /admin/api/studio/agents` · `/{name}` | 智能体列表；单个智能体连同其 YAML、循环、指令和持久化文件元数据。 |
 | `POST /admin/api/studio/agents/validate` | 对提交的定义和循环做无副作用校验。 |
 | `PUT /admin/api/studio/agents/{name}` | 若返回 `files.revision`，持久化时回传 `expect_revision`。配置、循环或提示词文件冲突会返回 409。 校验、实时安装（`apply`）、可选持久化（`persist`）；返回实际应用了什么以及任何持久化错误。 |
@@ -664,6 +667,7 @@ environments:
 | `tenant_memory` · `max_task_memory` | — | 远程/沙箱执行的按租户及单任务内存上限 |
 | `daily_bandwidth` · `daily_cpu_time_ms` · `daily_memory_mb_min` | — | 每个租户的每日出站带宽、vCPU-ms 与内存 MB-min 预算 |
 | `intercept_apt` | true | 在沙箱内挂载只读 `apt`/`apt-get`/`dpkg` 垫片，快速失败并提示改用 `shell.packages` |
+| `nix.enabled` | 启动时自动检测 | 省略时，若求值器通过 `--version` 检查且普通 Nix 的存储目录存在，则自动启用。Windows 和运行 macOS 26 或更高版本的 Apple 芯片 Mac 上的 Studio 自带 Nova-Nix，无需宿主机的 Nix 存储目录。设为 `false` 可禁用，设为 `true` 可显式启用。远程工作节点使用独立的 `-nix` 开关。 |
 | `nix.*` | — | 声明式 Nix/nova-nix 包解析（`enabled`、`backend: auto \| nix \| nova-nix`、`nix_bin`、`guest_system`、`nixpkgs_ref`、`nixpkgs_url`、`nixpkgs_sha256`、`nixpkgs_dir`、`substituters`、`trusted_public_keys`、`allow_source_build`、`allow_packages`、`deny_packages`、`max_packages`、`max_profiles`、`store_dir`、`resolve_timeout`；会在内存和 `<cache_dir>/eval-cache/` 缓存单包求值结果） |
 
 **要求。** **`gvisor`** 只在 Linux 上跑（x86_64 和 ARM64，内核 5.6 或更新，需要非特权用户命名空间；在没有 `/dev/kvm` 的云主机/容器里也能用）。**`microsandbox`** 通过 `msb` CLI 在 Linux（`/dev/kvm`）、macOS（Apple Silicon Hypervisor.framework）和 Windows（WHP）上跑（进程外 —— Sandclave 仍是纯 Go `CGO_ENABLED=0`），并通过 `--net-rule` 强制执行统一 `net` ACL。配置的运行时在主机上跑不起来时，引擎仍会启动，每次 Shell 调用都以一句说明缺什么的话失败。

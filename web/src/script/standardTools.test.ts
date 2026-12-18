@@ -49,6 +49,14 @@ describe('standard tools', () => {
     expect(request.loop_source).toContain('tools.run("files_read"')
   })
 
+  it('uses the HTTP host operation for fetch mocks and requires stable fact keys', () => {
+    const req = mockToolRequest('http.get', {}, { url: 'https://example.org/' }, { status: 200, body: 'test' })
+    expect(parse(req.yaml).ops['http.request']).toContain('test')
+    const write = configure('memory.write', {})
+    expect(() => write.handler({ text: 'Use UTF-8' })).toThrow(/key/)
+    expect(() => write.handler({ key: 'encoding', text: 'Use UTF-8' })).not.toThrow()
+  })
+
   it('recognizes selected groups and missing grants without changing the agent', () => {
     expect(declaredStandardNames(['tool.use("files", {"only":["read","meta"],"exclude":["meta"]});'])).toEqual(['files_read'])
     expect(declaredStandardNames([`tool.use('files', { only: ['read', 'meta'], exclude: ['meta'], /* keep */ })`])).toEqual(['files_read'])

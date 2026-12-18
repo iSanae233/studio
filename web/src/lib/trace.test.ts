@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TraceEvent } from '@/api/types'
-import { aggregateTraceEvents, formatTraceDuration } from './trace'
+import { traceDetails, traceExcerpt } from './traceDetails'
+import { aggregateTraceEvents, formatTraceDuration, traceFailed, tracePreview, traceRaw } from './trace'
 
 function ev(seq: number, kind: string, extra: Partial<TraceEvent> = {}): TraceEvent {
   return {
@@ -116,5 +117,97 @@ describe('aggregateTraceEvents', () => {
     expect(items[0].event.ok).toBe(false)
     expect(items[0].event.err).toBe('blocked')
     expect(items[1].event.kind).toBe('safety')
+  })
+})
+
+describe('operation inspector', () => {
+  it('shows an exact command even when the host succeeded and the command failed', () => {
+    const start = ev(1, 'op.start', { op: 'shell.run', ok: false, text: '{"cmd":"curl example.org","packages":["curl"]}' })
+    const end = ev(2, 'op.end', { op: 'shell.run', exit_code: 6, ok: true })
+    const [live] = aggregateTraceEvents([start])
+    const [item] = aggregateTraceEvents([start, end])
+    expect(live.key).toBe(item.key)
+    expect(traceFailed(live.event)).toBe(false)
+    expect(traceFailed(item.event)).toBe(true)
+    expect(tracePreview(item)).toContain('curl example.org')
+    expect(JSON.parse(traceRaw(item))).toEqual({ start, end })
+  })
+
+  it('handles metadata-only, truncated and incomplete operations', () => {
+    const end = ev(2, 'op.end', { op: 'http.request', http_status: 403, target: 'example.org' })
+    const [item] = aggregateTraceEvents([end])
+    expect(traceFailed(item.event)).toBe(true)
+    expect(tracePreview(item)).toBe('HTTP 403 · example.org')
+    expect(JSON.parse(traceRaw(item))).toEqual(end)
+    const [partial] = aggregateTraceEvents([ev(1, 'op.start', { op: 'shell.run', text: '{"cmd":"partial…' }), ev(2, 'turn.end')])
+    expect(tracePreview(partial)).toBe('')
+    expect(partial.running).toBe(false)
+    expect(traceFailed(ev(3, 'op.end', { op: 'shell.run', exit_code: 0 }))).toBe(false)
+    expect(traceFailed(ev(4, 'op.end', { op: 'shell.run', exit_code: 0, timed_out: true }))).toBe(true)
+  })
+
+  it('never pairs operations across sessions', () => {
+    const items = aggregateTraceEvents([ev(1, 'op.start', { op: 'shell.run' }), ev(2, 'op.end', { session: 'other', op: 'shell.run' })])
+    expect(items).toHaveLength(2)
+    expect(items[1].startEvent).toBeUndefined()
+  })
+})
+
+describe('operation-specific details', () => {
+  function operation(op: string, request?: unknown, response?: unknown, extra: Partial<TraceEvent> = {}) {
+    const [item] = aggregateTraceEvents([
+      ev(1, 'op.start', { op, ok: false, text: JSON.stringify(request) }),
+      ev(2, 'op.end', { op, text: JSON.stringify(response), ...extra }),
+    ])
+    return traceDetails(item)
+  }
+
+  it('distinguishes disabled capture, an empty result and an absent executable', () => {
+    const off = operation('shell.run', undefined, undefined, { capture: 'off', exit_code: 127, target: 'studio' })
+    expect(off.off).toBe(true)
+    expect(off.hint).toContain('127')
+    expect(off.blocks).toEqual([])
+    expect(off.facts).toEqual([['Environment', 'studio']])
+    const empty = operation('shell.run', { cmd: 'true' }, { stdout: '', stderr: '' }, { exit_code: 0 })
+    expect(empty.off).toBe(false)
+    expect(empty.facts).toContainEqual(['Output', 'No stdout or stderr'])
+    expect(empty.hint).toBe('')
+  })
+
+  it('keeps shell command, package and streams while dropping duplicate transport data', () => {
+    const view = operation('shell.run', { cmd: 'curl example.org', packages: ['curl'] },
+      { stdout: 'response', stderr: 'note', duration_ms: 32, ok: true, changed: [], truncated: true }, { exit_code: 0 })
+    expect(view.blocks.map(b => b.text)).toEqual(['curl example.org', 'note', 'response'])
+    expect(view.facts).toEqual([['Packages', 'curl']])
+    expect(view.truncated).toBe(true)
+  })
+
+  it('limits both line and character counts without breaking Unicode or losing the tail', () => {
+    const text = '🍁'.repeat(1100) + 'end'
+    const excerpt = traceExcerpt(text)
+    expect(excerpt.endsWith('end')).toBe(true)
+    expect(excerpt).toBe('🍁'.repeat(600) + '\n…\n' + '🍁'.repeat(397) + 'end')
+    expect(traceExcerpt('x\n'.repeat(15) + 'last')).toBe('x\n'.repeat(3) + '…\n' + 'x\n'.repeat(2) + 'last')
+    expect(traceExcerpt('short')).toBe('short')
+  })
+
+  it('presents model summaries, including zero temperature, without exposing provider internals', () => {
+    const view = operation('llm.chat', { temperature: 0, tools: ['read', 'edit'] },
+      { finish_reason: 'tool_calls', tool_calls: [{ name: 'read', args: { secret: 'hidden' } }] },
+      { model: 'test', tokens_in: 24, tokens_out: 13 })
+    expect(view.facts).toContainEqual(['Temperature', '0'])
+    expect(view.facts).toContainEqual(['Tool calls', 'read'])
+    expect(JSON.stringify(view)).not.toContain('hidden')
+    const chat = operation('llm.chat', [{ role: 'user', content: 'question' }], { text: 'answer' })
+    expect(chat.blocks.map(b => b.text)).toEqual(['user\nquestion', 'answer'])
+  })
+
+  it('selects operation fields for HTTP, tools, files and storage', () => {
+    const http = operation('http.request', { method: 'GET', url: 'https://example.org' }, { body: 'ok', headers: { private: true } })
+    expect(http.blocks.map(b => b.text)).toEqual(['GET https://example.org', 'ok'])
+    expect(operation('tools.run', { city: 'Rome' }, { result: 'sunny' }, { tool: 'weather' }).blocks[1].text).toBe('sunny')
+    expect(operation('files.read', { path: 'notes.md' }, { content: 'notes', ok: true }).blocks[0].text).toBe('notes')
+    expect(operation('store.get', { key: 'token_count' }, { value: 0 }).blocks[0].text).toBe('0')
+    expect(operation('credential.get', {}, 'secret', { capture: 'protected' }).blocks).toEqual([])
   })
 })

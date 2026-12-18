@@ -100,7 +100,28 @@ cat <<EOF > "$APP/Contents/Info.plist"
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP"
+# Keep the upstream signed runner and firmware intact in their release archive.
+test -s "$DESKTOP_DIR/bundle/microsandbox/runtime.tar.gz"
+cp -R "$DESKTOP_DIR/bundle/microsandbox" "$APP/Contents/Resources/microsandbox"
+
+# Keep the evaluator next to its data files in both the installer and updater.
+# Sign each executable before sealing the enclosing app.
+NOVA="$APP/Contents/Resources/nova-nix"
+cp -R "$DESKTOP_DIR/bundle/nova-nix" "$NOVA"
+for tool in nova-nix nova-nix-sandbox; do
+  lipo "$NOVA/bin/$tool" -verify_arch arm64
+  codesign --force --sign - "$NOVA/bin/$tool"
+  codesign --verify --strict "$NOVA/bin/$tool"
+done
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+
+# Exercise the installed layout with a private store and no system Nix.
+if [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ]; then
+  result=$("$NOVA/bin/nova-nix" eval --strict --no-allow-import-from-derivation \
+    --expr 'if builtins.pathExists <nix/fetchurl.nix> then 42 else 0' --store "$WORK/test store")
+  [ "$result" = 42 ] || { echo "Bundled Nova-Nix evaluation failed" >&2; exit 1; }
+fi
 
 mkdir -p "$OUTDIR"
 

@@ -64,7 +64,13 @@ run: build
 	$(RUN_BIN)
 
 test-bundled: bundle
+ifeq ($(HOSTOS),darwin)
+	@# Keep the test binary beside bundle/ so it finds the staged Nova-Nix.
+	@set -e; bin=$$(mktemp ./studio-test.XXXXXXXX); trap 'rm -f "$$bin"' EXIT; \
+	  go test -c -tags $(TAGS),bundled -o "$$bin" .; "$$bin" -test.run Workspace
+else
 	go test -tags $(TAGS),bundled -run Workspace ./...
+endif
 
 test:
 	go test -tags $(TAGS) ./...

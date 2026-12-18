@@ -14,11 +14,11 @@ Build, test and debug TypeScript agents in a browser or desktop app. **Compose**
 
 **Windows portable** · Extract the matching `-portable.zip` into a private writable folder and run `sandclave-studio-portable.exe`. WebView2 is required. [Moving data and updating](docs/getting-started.md#windows-portable).
 
-**Desktop** · Open a [desktop build](https://github.com/sandclave/studio/releases) with **Local workspaces**. Keep the name `personal` and choose **Start locally**. In **Playground**, select `echo` and send `hello`. Expect `echo: hello` without a model key. [Try editing the loop](#3-test-a-change-before-applying-it).
+**Desktop** · Open a [desktop build](https://github.com/sandclave/studio/releases) with **Local workspaces**. Keep the name `personal` and choose **Start locally**. In **Playground**, select `assistant` and send `/help`. This works without a model key. Choose a tool-capable model in the agent’s **Config** tab for live tasks. [Try editing the loop](#3-test-a-change-before-applying-it).
 
 Studio starts its bundled [Sandclave Runtime](https://github.com/sandclave/sandclave) on demand. Each workspace keeps its own files and SQLite database. **Settings → Local workspaces** lets you open another workspace, find its folder, view logs, stop it or keep it running with the window closed. For an existing runtime or the browser app, follow the steps below.
 
-For [local shell jobs](docs/getting-started.md#local-workspaces), select the `studio` shell profile in the agent’s **Config** tab and grant `shell.exec`. Studio includes Alpine. Windows setup downloads Microsandbox from GitHub. On macOS, drag Studio from the `.dmg` to Applications and choose **Settings → Local workspaces → Install Microsandbox** for shell jobs. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status.
+New workspaces already grant the assistant [local shell access](docs/getting-started.md#local-workspaces) through the `studio` profile. Studio includes Alpine. Windows and macOS builds include Microsandbox and its matching firmware for offline shell startup. On Linux, install the `.deb` with APT so it can resolve the `runsc` dependency. Check **Settings → Local workspaces** for shell and network status. Studio enables local shell packages when it detects a working evaluator at startup. Windows and Apple Silicon Macs running macOS 26 or newer use bundled Nova-Nix. On Linux and earlier macOS versions, install [Nix](https://nixos.org/download/) to use packages.
 
 ### 1. Start a local Runtime
 
@@ -26,11 +26,11 @@ Already running Sandclave? [Open Studio](#2-open-studio). Otherwise, [download o
 
 ```sh
 ./sandclave init first-agent
-./sandclave loop test first-agent/scenarios/echo.yaml
+./sandclave loop test first-agent/scenarios/assistant.yaml
 ./sandclave run -config first-agent
 ```
 
-The test prints `echo: hello`. Leave the server running. The starter prints a temporary admin token unless you configured credentials.
+The test reads a mock file and recalls the project name, `Juniper`. Leave the server running. The starter prints a temporary admin token unless you configured credentials.
 
 ### 2. Open Studio
 
@@ -51,18 +51,20 @@ In either app, set **Instance URL** to the Runtime address (`http://127.0.0.1:80
 
 ### 3. Test a change before applying it
 
-Open **Playground**, select `echo` and send `hello`. You should get `echo: hello`. If your Runtime has no `echo` agent, [start with a text assistant](#add-a-command-to-a-text-assistant).
+Open **Playground**, select `assistant` and send `/help`. The starter can edit files, run sandboxed commands, fetch public URLs and remember past conversations and preferences. The [quick start](docs/quick-start.md) explains what goes into each memory layer.
 
-1. Open **Projects → Agents** and edit the loop for `echo`. Choose **Test draft** to see the starter scenario pass.
-2. In **Loop**, replace `"echo: "` with `"received: "`. Run **Test draft** again. The failed assertion shows the old expectation and the new reply.
-3. Choose **Edit mock** in **Results**. Change the expected reply to `"received: hello"` and rerun the test. The draft now passes. The live agent still says `echo: hello`.
-4. Choose **Apply & save** for the agent and **Save scenario** for the test. Send `hello` again in **Playground** and check for `received: hello`.
+1. In **Projects → Agents**, edit the loop for `assistant`. Choose **Test draft** and check the three replies.
+2. Change the text returned by `/help` to `Ask me about your project.` and rerun the test. The first expectation should fail.
+3. In **Edit mock**, change only the first expected reply to match. Run **Test draft** again. Playground still serves the original help text.
+4. Choose **Apply & save** and **Save scenario**. Send `/help` again to verify the new reply.
 
-From the Runtime directory, run `./sandclave loop test first-agent/scenarios/echo.yaml` again. The CLI should print `received: hello`. It uses the same saved scenario and looks up the loop by agent name.
+For a standalone project, run `./sandclave loop test first-agent/scenarios/assistant.yaml` again to check the saved loop and scenario together.
 
 ## Choose and test a behavior
 
-Open **Projects → New agent** and search by task or capability. A matching Runtime offers **13 behaviors**. On a standard draft you can also use **Compose → Behavior** beside the TypeScript editor.
+On the bundled runtime, **Overview → Start a draft** opens a **Personal assistant** with the same loop and mock scenario as `sandclave init`. Existing agents keep their own code. Choose **Test draft** to try the assistant without a model key.
+
+For other starting points, open **Projects → New agent** and search by task or capability. A matching Runtime offers **13 behaviors**. On a standard draft you can also use **Compose → Behavior** beside the TypeScript editor.
 
 | You want to… | Choose |
 | --- | --- |
@@ -76,7 +78,7 @@ Try **Reviewer**. Set **Revision passes** to `2`, choose **Review changes → Up
 
 ## Add a command to a text assistant
 
-To build the example in the screenshot, choose **Overview → Start a draft**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.
+To build the example in the screenshot, choose **Projects → New agent → Text assistant**. The Text assistant sends ordinary messages to a model. Give it one command it can handle locally.
 
 1. In **Compose**, choose **Add a command**. Keep `/help` and enter `Send a sentence to rewrite.` as the reply.
 2. Choose **Review changes → Update draft**. In **Loop**, find the new `loops.onText` handler. It returns the fixed reply for `/help` and calls `loops.turn` for other text.

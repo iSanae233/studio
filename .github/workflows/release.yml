@@ -118,10 +118,24 @@ jobs:
             try {
               go build -tags "desktop,production,bundled" -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver" -o $bin .
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              $portable = Join-Path $env:RUNNER_TEMP "sandclave-studio-portable.exe"
+              $portableDir = Join-Path $env:RUNNER_TEMP "sandclave-studio-portable-$arch"
+              $portableBundle = Join-Path $portableDir "bundle"
+              New-Item -ItemType Directory -Path $portableBundle | Out-Null
+              Copy-Item -LiteralPath @("bundle/microsandbox", "bundle/nova-nix") -Destination $portableBundle -Recurse
+              $portable = Join-Path $portableDir "sandclave-studio-portable.exe"
               go build -tags "desktop,production,bundled" -trimpath -ldflags "-s -w -H windowsgui -X main.version=$ver -X main.distribution=portable" -o $portable .
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              Compress-Archive -LiteralPath $portable -DestinationPath (Join-Path $outDir "sandclave-studio-$ver-windows-$arch-portable.zip")
+              $archive = Join-Path $outDir "sandclave-studio-$ver-windows-$arch-portable.zip"
+              Compress-Archive -LiteralPath @($portable, $portableBundle) -DestinationPath $archive
+              $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+              try {
+                $entries = $zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') }
+                foreach ($path in @("sandclave-studio-portable.exe", "bundle/microsandbox/runtime.tar.gz", "bundle/nova-nix/bin/nova-nix.exe")) {
+                  if ($path -notin $entries) { throw "Missing $path in $archive" }
+                }
+              } finally {
+                $zip.Dispose()
+              }
             } finally {
               Pop-Location
             }
@@ -244,8 +258,26 @@ jobs:
           path: release-out/*
           if-no-files-found: error
 
+  microsandbox-sources:
+    needs: [candidate, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Collect corresponding kernel, firmware and runner sources
+        run: |
+          node --input-type=module -e "import { bundleMicrosandboxSources } from './web/scripts/bundle-sandbox.mjs'; bundleMicrosandboxSources('release-out')"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-artifacts
+          path: release-out/microsandbox-v0.8.5-sources.tar
+          compression-level: 0
+          if-no-files-found: error
+
   publish:
-    needs: [candidate, verify, windows, macos, linux]
+    needs: [candidate, verify, windows, macos, linux, microsandbox-sources]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -261,6 +293,7 @@ jobs:
           VER: ${{ needs.candidate.outputs.version }}
         run: |
           assets=(
+            microsandbox-v0.8.5-sources.tar
             sandclave-studio-"$VER"-windows-{amd64,arm64}-{setup.exe,portable.zip}
             sandclave-studio-"$VER"-darwin-arm64.dmg
             sandclave-studio-darwin-arm64.tar.gz

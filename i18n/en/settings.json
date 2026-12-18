@@ -95,7 +95,7 @@
   "settings.updateChecking": "Checking…",
   "settings.updateAutoCheck": "Check automatically on launch and in background",
   "settings.updateAutoInstall": "Auto-update (download & restart automatically)",
-  "settings.updatePortableHint": "Close Studio and replace the executable from the latest portable ZIP to update.",
+  "settings.updatePortableHint": "Close Studio and replace the executable and bundle folder from the latest portable ZIP to update.",
   "settings.updateAutoInstallHint": "Periodically fetches GitHub's latest release and installs verified updates automatically.",
   "settings.updateAutoInstalling": "Auto-updating to {version}…",
   "settings.updateCurrent": "Current version",

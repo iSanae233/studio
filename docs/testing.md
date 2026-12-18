@@ -35,9 +35,9 @@ Use `expect_ops_exact` to catch unexpected calls, including extra model passes. 
 
 ## Edit the draft
 
-The rest of this exercise uses the [Quick start](quick-start.md) echo agent. It runs entirely without a model. To keep working on your text assistant instead, [inspect its trace](#read-a-trace).
+The rest of this exercise uses the [Quick start](quick-start.md) assistant. It runs entirely without a model. To keep working on your text assistant instead, [inspect its trace](#read-a-trace).
 
-In **Projects → Agents**, open the loop file for `echo`. In the editor, replace the starter loop with this draft. Leave it unsaved.
+In **Projects → Agents**, open the loop file for `assistant`. In the editor, replace the starter loop with this draft. Leave it unsaved.
 
 ```ts
 // af-prelude-version: 2
@@ -73,9 +73,9 @@ Keep `loop:` and `loop_source:` out of draft scenarios. The editor supplies the 
 
 ## Run the same scenario locally
 
-In a project created by `sandclave init`, **Edit mock** opens the managed starter at `scenarios/echo.yaml`. **Test draft** uses your editor contents. **Apply & save** updates the agent. Review any captured messages or tool results before choosing **Save scenario** to write the test separately. Run `sandclave loop test scenarios/echo.yaml` from the project directory. The test follows the configured agent even if its loop becomes a directory.
+In a project created by `sandclave init`, **Edit mock** opens the managed starter at `scenarios/assistant.yaml`. **Test draft** uses your editor contents. **Apply & save** updates the agent. Review any captured messages or tool results before choosing **Save scenario** to write the test separately. Run `sandclave loop test scenarios/assistant.yaml` from the project directory. The test follows the configured agent even if its loop becomes a directory.
 
-Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads only marked files and refuses stale revisions. Download your edits before reloading a conflict. On connections without project scenario storage, use **Download YAML** and run `sandclave loop test -config . -agent echo downloaded.yaml` against the saved agent.
+Additional saved checks live under `scenarios/<agent>/<id>.yaml`. Studio reads only marked files and refuses stale revisions. Download your edits before reloading a conflict. On connections without project scenario storage, use **Download YAML** and run `sandclave loop test -config . -agent assistant downloaded.yaml` against the saved agent.
 
 In **Replay & Eval**, choose **Export for CLI** and supply a loop path relative to the downloaded file. Check captured data, mocked tools, and missing inputs before sharing it. Restore local package references if needed. Run `sandclave loop test scenario.yaml` or `sandclave loop test -json scenario.yaml`.
 
@@ -106,6 +106,16 @@ Use one YAML document per scenario. Check delivery through replies. Omitting `ex
 If you want `/help` live on your local starter, review the pending files before **Save all**. Otherwise discard only this exercise's edits. A hot reload lets an in-flight turn finish on the old loop and restarts at a [safe park point](session-lifecycle.md#park-points-and-restarts). Use a new thread for a clean check.
 
 ## Read a trace
+
+Open an operation in **Playground → Trace** or **Event Center**. For `shell.run`, check the exit code and timeout first. The host can return `ok: true` when a command exits with code 1. The **Errors only** filter includes these commands and HTTP responses with status 400 or higher.
+
+Bundled desktop workspaces record operation details automatically for Playground, channel and background activity. Open a shell row to copy the command, check packages, and read stdout and stderr. Model calls show the tools and stop reason when available. This mode omits chat messages, model prompts, HTTP headers and request bodies.
+
+In **Playground → Trace**, click **Operation details on** to disable capture for the open thread. **Capture details** lets you resume for one message or for this thread. Leaving the thread restores the workspace default. To start with capture off throughout the workspace, set `runtime.studio.local_trace_details` to `false` and restart. Standalone servers default to metadata only.
+
+Long output previews show the beginning and end. Expand a stream to see all recorded text. A **Truncated** badge means the runtime discarded some data. **Raw JSON** reveals the original event pair.
+
+Details stay in the session’s trace buffer until evicted or cleared. Anyone who can read that trace may see sensitive data, even with masking. Review it before sharing. An earlier trace cannot recover an unrecorded command.
 
 1. In **Flow**, identify the branch that ran. In **Trace**, find the first failed operation or safety decision. Check its duration and errors before investigating later events.
 2. Scrub through captured events to inspect their order. Moving the cursor does not reissue requests. Payload capture is optional, so a blank message in the trace alone cannot tell you what the model saw.

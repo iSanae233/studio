@@ -2,6 +2,12 @@
 
 For a follow-up like “Make it shorter”, give the model the previous answer. Use [`assistant`](standard-loops.md#loopsassistant) to do that automatically. For a job ID or a counter that only your code reads, use [session state](session-lifecycle.md#sessionstate).
 
+## Starter profile
+
+New Studio workspaces and `sandclave init` create an editable profile named `default`. The personal assistant uses its two private stores on `main_db`. The `dialogue` store keeps recent conversation for 30 days with a 1,000-record window. The `facts` store keeps searchable facts indefinitely. Neither requires embeddings.
+
+Open **Configuration → Memory** to edit the profile. If an older workspace has only the built-in `conversational` profile, choose **Create default profile → Save** and restart the runtime. Existing agents keep their profiles. To switch one, select **Projects → Config → Memory → default** and apply the change.
+
 ## Remember a conversation
 
 Save this as `loops/chat.ts`. The assistant includes up to six recent turns within the token budget and saves each successful exchange.

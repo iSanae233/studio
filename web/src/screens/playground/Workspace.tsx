@@ -2,10 +2,10 @@
 // in the main pane beside a compact chat panel on the right.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { Plus, ScanLine, X } from 'lucide-react'
 import type { Client } from '@/api/client'
 import type { MediaPart } from '@/api/types'
-import { Button, Page, Panel, cx } from '@/components/ui'
+import { Button, Modal, Page, Panel, cx } from '@/components/ui'
 import { t } from '@/i18n'
 import { useAsync, useScreenActions } from '@/lib/hooks'
 import type { TopologyJumpTarget } from '@/lib/topology'
@@ -43,6 +43,22 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   const wantedThread = params.get('thread')
   const [filter, setFilter] = useState<TraceFilter>('All events')
   const scope = JSON.stringify([agent, s.thread])
+  const canCapture = useSession(s => s.runtime?.studio_trace_details === true)
+  const defaultCapture = useSession(s => s.runtime?.studio_trace_details_default === true)
+  // Only override the runtime default for the currently open thread.
+  type CaptureMode = 'choose' | 'off' | 'once' | 'thread'
+  const [details, setDetails] = useState<{ scope: string; client: Client; mode: CaptureMode }>()
+  useEffect(() => setDetails(undefined), [scope, client, canCapture, defaultCapture])
+  const setMode = (mode: CaptureMode) => setDetails({ scope, client, mode })
+  const mode = details?.scope === scope && details.client === client ? details.mode : defaultCapture ? 'thread' : 'off'
+  const capture = canCapture && (mode === 'once' || mode === 'thread')
+  const captureButton = canCapture && (
+    <Button size="sm" icon={capture ? X : ScanLine} aria-pressed={capture}
+      title={capture ? t('playground.stopCapture') : t('playground.captureWarning')}
+      onClick={() => setMode(capture ? 'off' : 'choose')}>
+      {t(mode === 'thread' ? 'playground.capturingThread' : mode === 'once' ? 'playground.capturingOnce' : 'playground.captureDetails')}
+    </Button>
+  )
   const [composers, setComposers] = useState<Partial<Record<string, Composer>>>({})
   const { draft, attachments, actAs: acting } = composers[scope] ?? { draft: '', attachments: [], actAs: '' }
   const actAs = showUsers ? acting : ''
@@ -105,7 +121,9 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
   }
 
   const send = () => {
-    if (!s.send(draft, actAs, attachments)) return
+    const override = canCapture && capture !== defaultCapture ? capture : undefined
+    if (!s.send(draft, actAs, attachments, override)) return
+    if (mode === 'once') setMode('off')
     patch({ draft: '', attachments: [] })
     chat.current?.pinToEnd()
   }
@@ -218,25 +236,29 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
         }
         center={
           <Panel flush className="flex h-full min-h-0 flex-col">
-            <div role="tablist" className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
-              <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
-                {t('playground.tabTrace')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'flow'} onClick={() => setMainTab('flow')} className={tabClass(mainTab === 'flow')}>
-                {t('playground.tabFlow')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'replay'} onClick={openReplayTab} className={tabClass(mainTab === 'replay')}>
-                {t('playground.tabReplay')}
-              </button>
-              <button type="button" role="tab" aria-selected={mainTab === 'compare'} onClick={() => setMainTab('compare')} className={tabClass(mainTab === 'compare')}>
-                {t('playground.tabCompare', { n: runs.length })}
-              </button>
+            <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-1 border-b border-line px-2 py-1.5">
+              <div role="tablist" className="flex flex-wrap items-center gap-1">
+                <button type="button" role="tab" aria-selected={mainTab === 'trace'} onClick={() => setMainTab('trace')} className={tabClass(mainTab === 'trace')}>
+                  {t('playground.tabTrace')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'flow'} onClick={() => setMainTab('flow')} className={tabClass(mainTab === 'flow')}>
+                  {t('playground.tabFlow')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'replay'} onClick={openReplayTab} className={tabClass(mainTab === 'replay')}>
+                  {t('playground.tabReplay')}
+                </button>
+                <button type="button" role="tab" aria-selected={mainTab === 'compare'} onClick={() => setMainTab('compare')} className={tabClass(mainTab === 'compare')}>
+                  {t('playground.tabCompare', { n: runs.length })}
+                </button>
+              </div>
+              {canCapture && (mainTab === 'trace' || capture) && <div className="ml-auto">{captureButton}</div>}
             </div>
             <div className="min-h-0 flex-1">
               {mainTab === 'trace' && (
                 <TracePane
                   embedded
                   showMap={false}
+                  captureAction={capture ? <span>{t('playground.captureReady')}</span> : captureButton}
                   events={s.events}
                   scope={agent + '\n' + s.thread}
                   filter={filter}
@@ -292,7 +314,8 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
             messages={s.messages}
             sending={s.sending}
             stopping={s.stopping}
-            hint={actAs ? t('playground.acting', { user: actAs }) : undefined}
+            hint={[capture && t(mode === 'once' ? 'playground.capturingOnce' : 'playground.capturingThread'),
+              actAs && t('playground.acting', { user: actAs })].filter(Boolean).join(' · ') || undefined}
             draft={draft}
             onDraft={(draft) => patch({ draft })}
             attachments={attachments}
@@ -304,6 +327,16 @@ export function Workspace({ client, agents, reloadAgents }: { client: Client; ag
           />
         }
       />
+      <Modal open={canCapture && mode === 'choose'} onClose={() => setMode('off')}
+        title={t('playground.captureDetails')} width={520}
+        footer={<>
+          <Button variant="ghost" className="mr-auto" onClick={() => setMode('off')}>{t('common.cancel')}</Button>
+          <Button onClick={() => setMode('thread')}>{t('playground.captureThread')}</Button>
+          <Button variant="primary" onClick={() => setMode('once')}>{t('playground.captureEnable')}</Button>
+        </>}>
+        <p className="text-sm leading-relaxed">{t('playground.captureWarning')}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{t('playground.captureScope')}</p>
+      </Modal>
     </Page>
   )
 }

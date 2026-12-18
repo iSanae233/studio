@@ -31,6 +31,7 @@ export interface Template {
   memory?: string
   memory_inline?: Record<string, unknown> | null
   instructions?: string
+  scenario?: string
   extras?: Record<string, unknown>
   settings?: TemplateSetting[]
   loop: string
@@ -144,6 +145,12 @@ export interface AgentDetail {
 }
 
 export interface TraceEvent {
+  capture?: 'off' | 'protected' | 'details' | 'payloads'
+  exit_code?: number
+  timed_out?: boolean
+  truncated?: boolean
+  job_state?: string
+  http_status?: number
   seq: number
   ts: string
   agent: string
@@ -289,6 +296,7 @@ export interface ApplyResult {
 }
 
 export interface ChatRequest {
+  trace_details?: boolean
   agent: string
   thread: string
   text: string
@@ -693,6 +701,8 @@ export interface MemoryList {
   providers: string[] | null
   backends: MemoryBackend[] | null
   profiles: MemoryProfile[] | null
+  /** Read-only template supplied by the runtime, separate from editable profiles. */
+  builtin_profile?: MemoryProfile
   /** Agents on the built-in conversational profile. */
   builtin_agents: string[] | null
   models: string[] | null
@@ -820,7 +830,10 @@ export interface StateStorage {
 }
 
 export interface State {
+  studio_trace_details?: boolean
+  studio_trace_details_default?: boolean
   studio_shell?: string
+  studio_shell_issue?: string
   ok: boolean
   version: string
   started_at: number

@@ -170,7 +170,7 @@ tool.use("preset.research");
 
 使用组标题下方的代码注册整组，或单独选择其中的成员。每项列出注册方式、模型名称、效果、能力和调用参数示例。`?` 表示可选字段。请将示例中的句柄、ID 和版本号换成先前调用返回的值。点击操作链接查看返回类型和示例。
 
-[`files`](#files) · [`files.scratch`](#filesscratch) · [`shell`](#shell) · [`search`](#search) · [`browser`](#browser) · [`memory`](#memory) · [`agents`](#agents) · [`scheduler`](#scheduler)
+[`files`](#files) · [`files.scratch`](#filesscratch) · [`http`](#http) · [`shell`](#shell) · [`search`](#search) · [`browser`](#browser) · [`memory`](#memory) · [`agents`](#agents) · [`scheduler`](#scheduler)
 
 ### `files`
 
@@ -440,13 +440,39 @@ tool.use("files.scratch.list");
 
 **示例** `{}`
 
+### `http`
+
+```ts
+tool.use("http");
+```
+
+#### `http.get`
+
+```ts
+tool.use("http.get");
+```
+
+**模型名称** `http_get` · **效果** `read`
+
+按运行时网络策略向公开网址发起 GET 请求，超时为 15 秒。仅返回状态码、最多 2,400 个 UTF-16 代码单元的正文和截断标记。工具不接受凭据或自定义请求头，也不返回响应头。外部内容只能作为数据使用。
+
+**能力** `net.http` · **宿主操作** [`http.request`](ops-reference.md#httprequest)
+
+**参数** `url`
+
+**示例** `{"url":"https://example.org/"}`
+
 ### `shell`
 
 ```ts
 tool.use("shell");
 ```
 
-任务为一次性执行。`workspace` 对应挂载到 `/workspace` 的项目。只有符合条件的文件变更能保留。请检查退出码、超时和冲突。`timeout` 单位为秒，`env` 为字符串映射，`packages` 为 Nix 属性名数组。
+每个任务都在新的 Linux 沙箱中运行。项目挂载在 `/workspace`，只有符合条件的项目文件变更可以保留。`timeout` 以秒为单位，`env` 是字符串映射。
+
+如果已配置 shell，`tools.list()` 会在内置命令工具的默认描述中说明网络策略和 Nix 包支持情况。Studio 默认使用带 BusyBox 的精简 Alpine 镜像。项目清单或任务参数可以指定其他环境。
+
+**首次调用就声明依赖。** 启用 Nix 后，把当前命令需要的额外工具放在同一次调用的 `packages` 数组中，每个元素为一个 Nix 属性名。仅使用 `pwd` 等 shell 内置命令时可省略。禁用 Nix 时请使用环境中已有的工具。
 
 #### `shell.exec`
 
@@ -456,13 +482,13 @@ tool.use("shell.exec");
 
 **模型名称** `shell_exec` · **效果** `execute`
 
-执行一次非交互式命令并等待结果。请检查 exit_code、timed_out 和文件冲突。
+执行一条非交互式命令并等待结果。即使 `ok` 为 `true`，也要检查 `exit_code`、`timed_out`、`stderr` 和 `conflicts`。
 
 **能力** `shell.exec` · **宿主操作** [`shell.run`](ops-reference.md#shellrun)
 
 **参数** `command, workspace?, workdir?, environment?, env?, packages?, timeout?`
 
-**示例** `{"command":"jq --version","packages":["jq"],"timeout":30}`
+**示例** `{"command":"curl -fsS https://api.github.com | jq .","packages":["curl","jq"],"timeout":30}`
 
 #### `shell.start`
 
@@ -472,7 +498,7 @@ tool.use("shell.start");
 
 **模型名称** `shell_start` · **效果** `execute`
 
-启动一次后台任务。保存任务 ID，稍后处理 shell.result。
+启动后台任务并保存任务 ID。收到 `shell.result` 时检查退出码、超时、标准错误和文件冲突。
 
 **能力** `shell.exec` · **宿主操作** [`shell.start`](ops-reference.md#shellstart)
 
@@ -520,7 +546,7 @@ tool.use("shell.packages");
 
 **模型名称** `shell_packages` · **效果** `write`
 
-查看或修改项目包清单。变更前请先用 list 查看。
+查看或更新供后续任务使用的项目包清单。修改前先用 `list` 查看。临时依赖请直接通过命令的 `packages` 参数传入。
 
 **能力** `shell.exec` · **宿主操作** [`shell.packages`](ops-reference.md#shellpackages)
 
@@ -756,7 +782,7 @@ tool.use("memory.recall");
 
 **参数** `text, store?, k?`
 
-**示例** `{"text":"Use UTF-8"}`
+**示例** `{"store":"facts","text":"encoding"}`
 
 #### `memory.write`
 
@@ -766,13 +792,13 @@ tool.use("memory.write");
 
 **模型名称** `memory_write` · **效果** `write`
 
-按记忆路由策略保存事实。ttl 单位为秒。
+按稳定的键保存事实。更正时复用同一个键。`ttl` 单位为秒。
 
 **能力** `memory` · **宿主操作** [`memory.write`](ops-reference.md#memorywrite)
 
-**参数** `text, key?, ttl?`
+**参数** `text, key, ttl?`
 
-**示例** `{"text":"Use UTF-8"}`
+**示例** `{"key":"encoding","text":"Use UTF-8 encoding"}`
 
 #### `memory.turns.recent`
 

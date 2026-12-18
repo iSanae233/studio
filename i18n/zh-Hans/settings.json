@@ -95,7 +95,7 @@
   "settings.updateChecking": "检查中…",
   "settings.updateAutoCheck": "启动时及后台自动检查更新",
   "settings.updateAutoInstall": "自动更新（自动下载并重启）",
-  "settings.updatePortableHint": "更新便携版时，请退出 Studio，并用最新便携 ZIP 中的可执行文件替换旧版本。",
+  "settings.updatePortableHint": "更新便携版时，请退出 Studio，并用最新便携 ZIP 中的可执行文件和 bundle 文件夹替换旧版本。",
   "settings.updateAutoInstallHint": "定期获取 GitHub 最新 Release，并在校验通过后自动安装。",
   "settings.updateAutoInstalling": "正在自动更新到 {version}…",
   "settings.updateCurrent": "当前版本",

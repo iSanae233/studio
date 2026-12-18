@@ -1,4 +1,7 @@
 {
+  "agents.recommended": "Recommended",
+  "agents.template.personal-assistant-v1.title": "Personal assistant",
+  "agents.template.personal-assistant-v1.description": "Remember recent conversations and saved facts, edit project files, run sandboxed commands and fetch web pages.",
   "agents.searchTemplates": "Search templates or capabilities",
   "agents.template.standard-researcher-v1.title": "Researcher",
   "agents.template.standard-researcher-v1.description": "Search the web and answer from the returned snippets with source links. Requires a search provider.",

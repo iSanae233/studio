@@ -83,19 +83,6 @@ func wantLinuxGPUPolicy() linux.WebviewGpuPolicy {
 }
 
 func main() {
-	// Windows setup invokes the installed target binary as the desktop
-	// user. Do not start a webview, connect to a runtime or open a project.
-	if len(os.Args) == 2 && os.Args[1] == "--install-microsandbox" {
-		base, err := appDataDir()
-		if err == nil {
-			err = desktopMSB.install(context.Background(), base)
-		}
-		if err != nil {
-			log.Print(err)
-			os.Exit(1)
-		}
-		return
-	}
 	if distribution != "portable" {
 		cleanupOldUpdateFiles()
 	}
@@ -192,6 +179,9 @@ func main() {
 			return false
 		},
 		OnShutdown: func(context.Context) {
+			if proxy.streams != nil {
+				proxy.streams.shutdown()
+			}
 			locals.shutdown()
 			proxy.tcp.CloseIdleConnections()
 		},

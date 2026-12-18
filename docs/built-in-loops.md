@@ -6,7 +6,11 @@ Prefer to start in code? [Write a loop](loops.md) walks through the same change 
 
 ## Try it without writing code
 
-1. In **Overview**, choose **Start a draft**. Studio opens a Text assistant. You can leave the name and model alone for this test.
+On the bundled runtime, **Start a draft** opens a **Personal assistant**. Choose **Test draft** to try its built-in `/help` command, a simulated file read and a follow-up question. The assistant uses recent conversation history and a separate store for facts. You can edit its TypeScript directly.
+
+To build a command from scratch with **Compose**, start with a simpler loop.
+
+1. Choose **Projects → New agent → Text assistant**. You can leave the name and model alone for this test.
 2. Click **Test draft**. Look for **Mocked** and **Passed**. Studio supplies both the messages and simulated model replies. Open **Mock scenario** to see the sample conversation.
 3. Choose **Add a command**. Keep `/help`, enter `Send a sentence to rewrite.` as the reply, then click **Review changes → Update draft**.
 4. Click **Test draft** again. The selected `/help` test should show your exact reply. Choose **Starter scenario** to test ordinary messages again.
